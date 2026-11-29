@@ -13,6 +13,7 @@ import {
   filterWeightOutliers,
   foodMacros,
   isWeighDay,
+  mealServingGrams,
   mealTotals,
   mealTotalsFromMap,
   macroKcal,
@@ -98,6 +99,13 @@ describe('食物换算与当日汇总', () => {
     const mealItems = [{ foodId: chicken.id, grams: 120 }]
     const foodIndex = new Map([[chicken.id, chicken]])
     expect(mealTotalsFromMap(mealItems, foodIndex)).toEqual(mealTotals(mealItems, [chicken]))
+  })
+
+  it('套餐标准份量取当前配方各项克数之和，配方无效时不提供份数', () => {
+    expect(mealServingGrams([{ grams: 180 }, { grams: 270 }])).toBe(450)
+    expect(mealServingGrams([])).toBeNull()
+    expect(mealServingGrams([{ grams: 180 }, { grams: 0 }])).toBeNull()
+    expect(mealServingGrams([{ grams: Number.NaN }])).toBeNull()
   })
 
   it('三大营养素反推热量', () => {

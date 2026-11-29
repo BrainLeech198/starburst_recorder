@@ -29,7 +29,7 @@ import IntakeEditChoiceDialog from './IntakeEditChoiceDialog'
 import DayNav from '@/shared/ui/DayNav'
 import BackButton from '@/shared/ui/BackButton'
 import { useDaySwipe } from '@/shared/ui/useDaySwipe'
-import { formatNum } from './healthMath'
+import { formatNum, mealServingGrams } from './healthMath'
 import {
   exportAllData,
   healthFoodBriefs,
@@ -266,10 +266,29 @@ export default function IntakesPage() {
               (intake.components?.length ?? 0) === 0
                 ? intakeFood
                 : undefined
-            const portionCount =
+            const foodPortion =
               portionFood?.servingGrams && portionFood.servingGrams > 0 && intake.grams > 0
-                ? intake.grams / portionFood.servingGrams
+                ? {
+                    count: intake.grams / portionFood.servingGrams,
+                    name: portionFood.servingName || t('foods.standardServing'),
+                    grams: portionFood.servingGrams,
+                  }
                 : null
+            const mealGrams = intakeMeal ? mealServingGrams(intakeMeal.items) : null
+            const mealPortion =
+              !foodPortion &&
+              intake.source === 'library' &&
+              intake.mealId &&
+              (intake.components?.length ?? 0) > 0 &&
+              mealGrams !== null &&
+              intake.grams > 0
+                ? {
+                    count: intake.grams / mealGrams,
+                    name: t('foods.standardServing'),
+                    grams: mealGrams,
+                  }
+                : null
+            const portion = foodPortion ?? mealPortion
             const componentFood = (intake.components ?? [])
               .map((part) => (part.foodId ? foodById.get(part.foodId) : undefined))
               .find((food) => food?.hasPhoto)
@@ -323,15 +342,15 @@ export default function IntakesPage() {
                     </p>
                     <p className="m-0 mt-0.5 flex flex-wrap items-baseline gap-x-2 text-xs tabular-nums text-muted">
                       <span>{intake.time}</span>
-                      {portionCount !== null && portionFood && (
+                      {portion && (
                         <>
                           <span className="rounded-md bg-brand/10 px-1.5 py-0.5 text-brand">
-                            {t('intake.portion', { n: formatNum(portionCount) })}
+                            {t('intake.portion', { n: formatNum(portion.count) })}
                           </span>
                           <span>
                             {t('intake.servingOf', {
-                              name: portionFood.servingName || t('foods.standardServing'),
-                              grams: formatNum(portionFood.servingGrams),
+                              name: portion.name,
+                              grams: formatNum(portion.grams),
                             })}
                           </span>
                         </>
@@ -474,6 +493,11 @@ export default function IntakesPage() {
             (editing.intake.components?.length ?? 0) === 0 &&
             editing.intake.foodId
               ? foodById.get(editing.intake.foodId) ?? null
+              : null
+          }
+          servingMeal={
+            editing.intake.source === 'library' && editing.intake.mealId
+              ? mealById.get(editing.intake.mealId) ?? null
               : null
           }
           syncLibrary={editing.syncLibrary}

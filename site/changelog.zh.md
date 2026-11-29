@@ -1,3 +1,17 @@
+## 0.23.17 · 2026-11-29
+
+套餐摄入卡现在也显示相当于食物库当前配方的份数，编辑套餐时可直接调整份数并同步缩放成分。
+
+### 改进
+
+- **按份查看与编辑套餐**：以当前套餐配方的成分克数总和作为一份；摄入卡显示记录份数，编辑份数会同比缩放成分并重算营养。套餐配方变更后，历史记录的份数按新配方重新计算。
+- **清楚显示适用范围**：只对仍关联食物库且配方克数有效的套餐显示份数；手动摄入仍按克数编辑，混合餐或找不到标准配方的套餐仍按成分编辑。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.17-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe) · [GitHub 备用](https://github.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.17.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk)
+
 ## 0.23.16 · 2026-11-29
 
 摄入卡片显示食物库标准份量的对应份数，编辑时可按份数修改；同时修复 Android/Web 食物列表缩略图显示异常。

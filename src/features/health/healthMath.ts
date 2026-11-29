@@ -210,6 +210,15 @@ export interface MealTotals extends Macros {
   count: number
 }
 
+/** 套餐库保存的是一份配方；各项克数必须有效，才能作为标准份量使用。 */
+export function mealServingGrams(items: { grams: number }[]): number | null {
+  if (items.length === 0 || items.some((item) => !Number.isFinite(item.grams) || item.grams <= 0)) {
+    return null
+  }
+  const grams = items.reduce((total, item) => total + item.grams, 0)
+  return grams > 0 ? grams : null
+}
+
 /**
  * 套餐的营养一律按当前食物库实时算：
  * 食物改名、改营养都跟着走，缺了的项先跳过并记个数，由页面提示替换。
