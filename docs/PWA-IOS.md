@@ -408,7 +408,7 @@ Web Push 只覆盖网页版 / PWA。**安卓与 Windows 安装包的用户收不
 
 ---
 
-## 10. 当前部署状态（2026-11-23）
+## 10. 当前部署状态（2026-11-29）
 
 | 项目 | 值 |
 | --- | --- |
@@ -519,3 +519,5 @@ Web Push 只覆盖网页版 / PWA。**安卓与 Windows 安装包的用户收不
 - **2026-11-23 v0.23.14**：标签 v0.23.14（发布准备提交 b465085）已部署到生产 Pages，地址 https://887bf3d6.starburst-recorder.pages.dev，部署 ID 887bf3d6-2b8d-4936-8475-3e751995d83a，构建号 mwt3p34n；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 /health 通过，测试订阅已删除。Wrangler 4.161.0。
 - **2026-11-23 v0.23.15**：标签 v0.23.15（发布准备提交 fab2445）已部署到生产 Pages，地址 https://7669f5ae.starburst-recorder.pages.dev，部署 ID 7669f5ae-dd0c-4886-b360-b4689c49210d，构建号 mwt9g818；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 /health 通过，测试订阅已删除。Wrangler 4.161.0。
 - **2026-11-29 v0.23.16**：标签 v0.23.16（发布准备提交 ec20708）已部署到生产 Pages，地址 https://d5e63ce8.starburst-recorder.pages.dev，部署 ID d5e63ce8-f587-41a0-b54f-6207a267cbb1，构建号 mx1i90n2；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 /health 通过，测试订阅已删除。Wrangler 4.161.0。
+
+- **2026-11-29 v0.23.17**：标签 `v0.23.17`（发布准备提交 `0f286da`）已部署到生产 Pages，地址 `https://a4237955.starburst-recorder.pages.dev`，部署 ID `a4237955-67d1-49e0-9f88-2af440a23029`，构建号 `mx1s0yjf`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。Wrangler 4.161.0。
