@@ -13,7 +13,7 @@ import Modal from '@/shared/ui/Modal'
 import { GHOST_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
 import { INPUT } from '@/shared/ui/inputStyles'
-import { round2, sumMacros } from './healthMath'
+import { formatNum, round2, sumMacros } from './healthMath'
 import { saveHealthFood, saveIntake } from './healthRepo'
 
 interface ComponentDraft {
@@ -41,12 +41,15 @@ function macroNumber(text: string) {
 export default function IntakeEditDialog({
   intake,
   linkedFood = null,
+  servingFood = null,
   syncLibrary = false,
   onClose,
 }: {
   intake: HealthIntake
   /** 这条摄入来自食物库时对应的食物；同步编辑要把数值写回去 */
   linkedFood?: HealthFood | null
+  /** 食物库里当前定义的标准份量；用于按份数编辑历史摄入 */
+  servingFood?: Pick<HealthFood, 'servingName' | 'servingGrams'> | null
   /** 用户选了「同时更新食物库」 */
   syncLibrary?: boolean
   onClose: () => void
@@ -54,9 +57,18 @@ export default function IntakeEditDialog({
   const { t } = useI18n()
   const { showToast } = useToast()
   const hasComponents = (intake.components?.length ?? 0) > 0
+  const servingGrams =
+    servingFood?.servingGrams && servingFood.servingGrams > 0
+      ? servingFood.servingGrams
+      : null
   const [name, setName] = useState(intake.name)
   const [time, setTime] = useState(intake.time)
   const [gramsText, setGramsText] = useState(String(intake.grams))
+  const [servingsText, setServingsText] = useState(
+    servingGrams && intake.grams > 0
+      ? String(round2(intake.grams / servingGrams))
+      : '',
+  )
   const [kcalText, setKcalText] = useState(String(intake.kcal))
   const [proteinText, setProteinText] = useState(String(intake.protein))
   const [carbsText, setCarbsText] = useState(String(intake.carbs))
@@ -98,9 +110,7 @@ export default function IntakeEditDialog({
     else setFatText(value)
   }
 
-  function handleGramsChange(value: string) {
-    setGramsText(value)
-    const nextGrams = positiveNumber(value)
+  function updateMacrosForGrams(nextGrams: number | null) {
     if (nextGrams === null || intake.grams <= 0) return
 
     const ratio = nextGrams / intake.grams
@@ -108,6 +118,33 @@ export default function IntakeEditDialog({
     if (!manualMacros.protein) setProteinText(String(round2(intake.protein * ratio)))
     if (!manualMacros.carbs) setCarbsText(String(round2(intake.carbs * ratio)))
     if (!manualMacros.fat) setFatText(String(round2(intake.fat * ratio)))
+  }
+
+  function handleGramsChange(value: string) {
+    setGramsText(value)
+    const nextGrams = positiveNumber(value)
+    if (servingGrams !== null) {
+      const parsed = Number(value)
+      setServingsText(
+        value.trim() !== '' && Number.isFinite(parsed) && parsed >= 0
+          ? String(round2(parsed / servingGrams))
+          : '',
+      )
+    }
+    updateMacrosForGrams(nextGrams)
+  }
+
+  function handleServingsChange(value: string) {
+    setServingsText(value)
+    if (servingGrams === null) return
+    const servings = positiveNumber(value)
+    if (servings === null) {
+      setGramsText('')
+      return
+    }
+    const nextGrams = round2(servings * servingGrams)
+    setGramsText(String(nextGrams))
+    updateMacrosForGrams(nextGrams)
   }
 
   const grams = positiveNumber(gramsText)
@@ -200,8 +237,26 @@ export default function IntakeEditDialog({
             className={INPUT + ' mt-1 w-full tabular-nums'}
           />
         </label>
-        {!hasComponents && (
+        {!hasComponents && servingGrams !== null && (
           <label className="block">
+            <span className="text-xs text-muted">{t('intake.servings')}</span>
+            <input
+              value={servingsText}
+              onChange={(event) => handleServingsChange(event.target.value)}
+              inputMode="decimal"
+              aria-label={t('intake.servings')}
+              className={INPUT + ' mt-1 w-full tabular-nums'}
+            />
+            <span className="mt-1 block text-[11px] text-muted">
+              {t('intake.servingOf', {
+                name: servingFood?.servingName || t('foods.standardServing'),
+                grams: formatNum(servingGrams),
+              })}
+            </span>
+          </label>
+        )}
+        {!hasComponents && (
+          <label className={servingGrams !== null ? 'col-span-2 block' : 'block'}>
             <span className="text-xs text-muted">{t('intake.grams')}</span>
             <input
               value={gramsText}

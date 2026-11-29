@@ -1,3 +1,17 @@
+## 0.23.16 · 2026-11-29
+
+摄入卡片显示食物库标准份量的对应份数，编辑时可按份数修改；同时修复 Android/Web 食物列表缩略图显示异常。
+
+### 新增与修复
+
+- **按份查看与编辑**：关联食物库标准份量的普通食物显示摄入份数；修改份数会同步克数和营养值。手动记录和套餐仍按克数或成分编辑。
+- **恢复食物缩略图**：修复 Android/Web 食物列表缩略图灰框或消失的问题。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.16-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.16.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)
+
 ## 0.23.15 · 2026-11-23
 
 摄入食物库新增「常用」标签，按历史摄入频次列出常用食物和套餐，方便快速选择。

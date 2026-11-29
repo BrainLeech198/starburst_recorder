@@ -1,5 +1,19 @@
 A local-first personal recorder with built-in AI: jot down today and AI turns it into a full diary entry. No sign-up, no cloud — everything stays on your device. AI runs on your own model and key.
 
+## 0.23.16 · 2026-11-29
+
+Intake cards show servings based on the food library's standard portion, and entries can be edited by serving count. This release also fixes food thumbnail display on Android and web.
+
+### Added and fixed
+
+- **View and edit by servings** — library-linked foods with a standard serving show the recorded serving count; changing it updates grams and nutrition values. Manual entries and meals remain editable by grams or components.
+- **Restore food thumbnails** — fixes food list thumbnails appearing as gray placeholders or disappearing on Android and web.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.23.16-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe)
+- Android 10+: [starburst-recorder-0.23.16.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)
+
 ## 0.23.15 · 2026-11-23
 
 The intake food library now has a Common tab that surfaces frequently logged foods and meals for quicker selection.
