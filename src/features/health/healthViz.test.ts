@@ -6,6 +6,7 @@ import {
   intakeReviewKey,
   midnightPercent,
   offsetFromMidnight,
+  profileWeighIns,
   sleepBarColor,
   sleepBarLayout,
   sleepBarScore,
@@ -73,8 +74,82 @@ describe('体重趋势', () => {
     ).toEqual([weight('2026-11-20', 61.8), weight('2026-11-19', 62.2)])
   })
 
+  it('近7天包含起始日和今天，30天切换使用对应日历边界', () => {
+    const list = [
+      weight('2026-09-25', 63),
+      weight('2026-10-25', 62.8),
+      weight('2026-11-16', 62.6),
+      weight('2026-11-17', 62.5),
+      weight('2026-11-23', 62.3),
+      weight('2026-11-24', 62.2),
+    ]
+
+    expect(trendWeighIns(list, 7, '2026-11-23').map((item) => item.dateKey)).toEqual([
+      '2026-11-17',
+      '2026-11-23',
+    ])
+    expect(trendWeighIns(list, 30, '2026-11-23').map((item) => item.dateKey)).toEqual([
+      '2026-10-25',
+      '2026-11-16',
+      '2026-11-17',
+      '2026-11-23',
+    ])
+  })
+
+  it('健康概览可统一排除尚未结束的今天', () => {
+    const list = [
+      weight('2026-10-26', 62),
+      weight('2026-10-27', 62),
+      weight('2026-10-28', 62),
+      weight('2026-10-29', 62),
+    ]
+    expect(trendWeighIns(list, 3, '2026-10-28', { excludeToday: true }).map((item) => item.dateKey))
+      .toEqual(['2026-10-26', '2026-10-27'])
+  })
+
   it('未来日期不画进趋势', () => {
     expect(trendWeighIns([weight('2026-10-29', 62)], 7, '2026-10-28')).toHaveLength(0)
+  })
+
+  it('今天的称重进入趋势，全部区间包含所有已留存日期', () => {
+    const list = [
+      weight('2026-10-01', 63),
+      weight('2026-10-27', 62),
+      weight('2026-10-28', 61.8),
+      weight('2026-10-29', 61.7),
+    ]
+    expect(trendWeighIns(list, 3, '2026-10-28').map((item) => item.dateKey)).toEqual([
+      '2026-10-27',
+      '2026-10-28',
+    ])
+    expect(trendWeighIns(list, 90, '2026-10-28').map((item) => item.dateKey)).toEqual([
+      '2026-10-01',
+      '2026-10-27',
+      '2026-10-28',
+    ])
+  })
+
+  it('把旧档案里的当前体重补成缺失的历史点', () => {
+    const weightAt = new Date(2026, 10, 21, 8).getTime()
+    expect(
+      profileWeighIns({
+        weightKg: 61.8,
+        weightAt,
+        weighIns: [weight('2026-11-20', 62)],
+      }),
+    ).toEqual([
+      { dateKey: '2026-11-21', weightKg: 61.8, createdAt: weightAt },
+      weight('2026-11-20', 62),
+    ])
+  })
+
+  it('同一天再次称重时替换旧点，并按日期倒序保留', () => {
+    expect(
+      upsertWeighIn(
+        [weight('2026-11-20', 62), weight('2026-11-19', 62.2)],
+        weight('2026-11-20', 61.8),
+      ),
+    ).toEqual([weight('2026-11-20', 61.8), weight('2026-11-19', 62.2)])
   })
 
   it('单点落在正中；值全相同给一条中线', () => {
@@ -104,6 +179,37 @@ describe('体重趋势', () => {
     expect(stats!.average).toBe(63)
     expect(stats!.spanDays).toBe(19)
     expect(stats!.weekly).toBeLessThan(0)
+    expect(stats!.weekly).not.toBeNull()
+  })
+
+  it('今天的真实称重值计入统计，平均值按原始记录计算', () => {
+    const completed = [
+      weight('2026-11-20', 62.8),
+      weight('2026-11-21', 62.9),
+      weight('2026-11-22', 63.1),
+    ]
+    const stats = weightTrendStats([...completed, weight('2026-11-23', 62.3)])
+
+    expect(stats?.latest).toBe(62.3)
+    expect(stats?.average).toBe(62.77)
+  })
+
+  it('折线统计保留每笔记录的原始值，不平滑或排除突变点', () => {
+    const raw = [
+      weight('2026-10-01', 62),
+      weight('2026-10-02', 62),
+      weight('2026-10-03', 62),
+      weight('2026-10-04', 64.5),
+      weight('2026-10-05', 62),
+      weight('2026-10-06', 62),
+      weight('2026-10-07', 62),
+    ]
+    const stats = weightTrendStats(raw)
+    expect(stats?.latest).toBe(62)
+    expect(stats?.min).toBe(62)
+    expect(stats?.max).toBe(64.5)
+    expect(stats?.average).toBe(62.36)
+    expect(raw.find((item) => item.dateKey === '2026-10-04')?.weightKg).toBe(64.5)
   })
 
   it('只有一个点或同一天多次称重时不给周均', () => {

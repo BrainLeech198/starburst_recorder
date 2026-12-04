@@ -38,7 +38,7 @@ export function financeTrendScale(values: number[]): FinanceTrendScale {
   const positiveValues = amounts.filter((value) => value > 0).sort((a, b) => a - b)
   const typicalValue = positiveValues[Math.floor((positiveValues.length - 1) / 4)] ?? 0
   const compressed = positiveValues.length > 1 && maximum >= typicalValue * 8
-  // 低四分位的 1/16 作为对数单位，比原先的 1/4 显著抬高普通金额。
+  // 低四分位的 1/16 作为对数单位，比旧刻度更能抬高普通金额。
   const compressionUnit = compressed ? niceMaximum(typicalValue / 16) : 1
   const scaleAmount = (value: number) =>
     compressed ? Math.log1p(Math.max(0, value) / compressionUnit) : Math.max(0, value)

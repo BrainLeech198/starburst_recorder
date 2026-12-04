@@ -18,6 +18,21 @@ export interface DailyPostcardData {
 const POSTCARD_PHOTO_WIDTH = 872
 const POSTCARD_PHOTO_MAX_HEIGHT = 1000
 
+export interface PostcardPhotoSize {
+  width: number
+  height: number
+}
+
+/** 保持原图比例，并限制单张图片在明信片里的最大尺寸。 */
+export function fitPostcardPhoto(naturalWidth: number, naturalHeight: number): PostcardPhotoSize {
+  const scale = Math.min(
+    POSTCARD_PHOTO_WIDTH / naturalWidth,
+    POSTCARD_PHOTO_MAX_HEIGHT / naturalHeight,
+  )
+  return { width: naturalWidth * scale, height: naturalHeight * scale }
+}
+
+
 /** 从所选日期的日程中汇总已完成任务，明信片不另存一份派生数据。 */
 export function buildDailyPostcardData(items: ScheduleItem[], dateKey: string): DailyPostcardData {
   const dailyItems = occurrencesOn(items, dateKey)
@@ -95,17 +110,10 @@ export async function renderDailyPostcard(data: DailyPostcardData, dateLabel: st
     title: entry.title,
     image: await loadImage(entry.url),
   })))).filter((photo): photo is { title: string; image: HTMLImageElement } => photo.image !== null)
-  const photoLayouts = photos.map((photo) => {
-    const scale = Math.min(
-      POSTCARD_PHOTO_WIDTH / photo.image.naturalWidth,
-      POSTCARD_PHOTO_MAX_HEIGHT / photo.image.naturalHeight,
-    )
-    return {
-      ...photo,
-      width: photo.image.naturalWidth * scale,
-      height: photo.image.naturalHeight * scale,
-    }
-  })
+  const photoLayouts = photos.map((photo) => ({
+    ...photo,
+    ...fitPostcardPhoto(photo.image.naturalWidth, photo.image.naturalHeight),
+  }))
   const hiddenPhotoCount = Math.max(0, allPhotos.length - photos.length)
   const photoHeight = photoLayouts.reduce((total, photo) => total + Math.ceil(photo.height) + 84, 0)
   const hiddenPhotoHeight = photos.length > 0 && hiddenPhotoCount > 0 ? 48 : 0

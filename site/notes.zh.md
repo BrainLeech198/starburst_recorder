@@ -1,5 +1,351 @@
 本地优先的个人记录工具，内置 AI：随手记一句今天，AI 会把它整理成一篇完整的日记。不用注册、没有云端，每一条记录都留在这台设备上。AI 用的是你自己准备的模型和 Key。
 
+## 0.23.17 · 2026-11-29
+
+套餐摄入卡现在也显示相当于食物库当前配方的份数，编辑套餐时可直接调整份数并同步缩放成分。
+
+### 改进
+
+- **按份查看与编辑套餐**：以当前套餐配方的成分克数总和作为一份；摄入卡显示记录份数，编辑份数会同比缩放成分并重算营养。套餐配方变更后，历史记录的份数按新配方重新计算。
+- **清楚显示适用范围**：只对仍关联食物库且配方克数有效的套餐显示份数；手动摄入仍按克数编辑，混合餐或找不到标准配方的套餐仍按成分编辑。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.17-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.17.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk)
+
+## 0.23.16 · 2026-11-29
+
+摄入卡片显示食物库标准份量的对应份数，编辑时可按份数修改；同时修复 Android/Web 食物列表缩略图显示异常。
+
+### 新增与修复
+
+- **按份查看与编辑**：关联食物库标准份量的普通食物显示摄入份数；修改份数会同步克数和营养值。手动记录和套餐仍按克数或成分编辑。
+- **恢复食物缩略图**：修复 Android/Web 食物列表缩略图灰框或消失的问题。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.16-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.16.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)
+
+## 0.23.15 · 2026-11-23
+
+摄入食物库新增「常用」标签，按历史摄入频次列出常用食物和套餐，方便快速选择。
+
+### 新增
+
+- **常用食物与套餐**：切换「食物 / 套餐 / 常用」标签；常用项按使用次数排序，次数相同则最近使用的排在前面。
+- **直接继续记录**：常用项根据未删除的摄入记录统计，不另存收藏数据；搜索与份量编辑沿用原有流程。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.15-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.15.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15.apk)
+
+## 0.23.14 · 2026-11-23
+
+体重趋势恢复按真实称重记录绘制并修复区间切换；摄入卡新增当天汇总图分享，以及 AI 饮食评价和下一餐建议。
+
+### 新增与修复
+
+- **核对真实体重趋势**：折线和统计直接使用记录中的体重值，不平滑或剔除突变记录；详情页可切换近 7 / 30 / 90 天。
+- **分享当天摄入汇总**：生成包含当日食物条目、热量与三大营养素的图片，保存在本机。
+- **获得饮食建议**：按当天摄入和目标生成简短评价与下一餐建议；需配置 AI 模型并由用户主动点击。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.14-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.14.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14.apk)
+
+## 0.23.13 · 2026-11-23
+
+记录摄入时顺便记支出，现在会按本次实际支出金额入账，不再随食物份数放大。
+
+### 改进
+
+- **按实际总额记支出**：填写金额直接作为这次收支记录的金额，不论食物或套餐份数多少都不再相乘，并按分取整。
+- **金额含义更清楚**：输入框标明填写本次支出金额；留空时仍只保存摄入记录。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.13-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.13.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13.apk)
+
+## 0.23.12 · 2026-11-23
+
+体重趋势按真实日期间隔绘制，今天记录与趋势总览采用一致的均值口径；7/30/90 天筛选按钮更容易在手机上点选。
+
+### 改进
+
+- **按真实时间看折线**：日期间隔长短会体现在横轴上，日期刻度与圆点对齐，完整历史仍可左右滑动。
+- **统一今日数据口径**：当天称重同时进入当天七日均值与趋势总览；记录圆点仍显示原始体重。
+- **改善区间切换**：7/30/90 天按钮扩大触控区域并支持窄屏换行。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.12-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.12.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12.apk)
+
+## 0.23.11 · 2026-11-23
+
+体重趋势图现在同时显示每次称重的实际记录值和七日平滑趋势；可以横向浏览完整历史，点选日期对照记录与趋势均值。
+
+### 改进
+
+- **记录值与趋势线分开看**：每次称重都显示为独立数据点；七日平滑值仍显示为趋势线，并配有图例。
+- **完整历史可横向浏览**：详情图按记录日期展开，长时间记录可左右滑动查看。
+- **选中日期可核对数值**：点选后同时显示原始称重和七日均值；被判定为孤立突变的记录仍保留，并标明未纳入平滑计算。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.11-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.11.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11.apk)
+
+## 0.23.10 · 2026-11-22
+
+助手会提示检索覆盖范围并统一套餐营养算法；食物和套餐操作卡片能查看细节、修改后再确认，悬浮助手多选也能清楚导出所选消息。
+
+### 改进
+
+- **完整检索与分类**：食物库支持按名称或标签查找，分页显示总数、当前页和是否还有结果；需要完整清单时可继续翻到末页。
+- **营养数值一致**：食物保留库内精度，套餐使用与健康页相同的成分计算；缺失食材会标明营养合计不完整，估算和推断会明确区分。
+- **写入先审阅**：食物和套餐卡片显示具体成分、份量与营养；修改卡片逐项显示原值和新值。支持编辑的待确认草稿可以直接调整。详情读取失败时可重试，加载成功前不能确认写入。
+- **悬浮助手多选导出**：所选消息的导出按钮更醒目；可在弹窗选择格式、范围，以及是否包含工具轨迹和动作卡片。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.10-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.10.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10.apk)
+
+## 0.23.9 · 2026-11-22
+
+遇到大额收支时，近几周趋势仍能看清日常金额；分类统计新增收入饼图。
+
+### 改进
+
+- **日常趋势更清楚**：大额收入或支出出现时压缩刻度，普通金额仍能辨认；点选周查看的仍是原金额。
+- **收入分类图**：可在收入与支出之间切换，并分别查看饼图或进度条；占比只按所选方向计算。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.9-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.9.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9.apk)
+
+## 0.23.8 · 2026-11-22
+
+食物库热量更醒目；编辑记录份量会自动重算营养，记录时图片加载期间也能继续操作。
+
+### 改进
+
+- **一份热量突出显示**：食物卡片按常用份量折算热量，未设置常用份量时显示每 100g；套餐卡片突出显示整份配方的热量。
+- **编辑份量自动重算**：普通摄入记录改克数后，未手动调整的营养值会按原记录比例更新并计入当天热量；手动改过的字段会保留。
+- **照片加载时继续交互**：记录页食物库的照片占位加载中即可点击查看，不必等图片读取完成才能操作。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.8-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.8.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8.apk)
+
+## 0.23.7 · 2026-11-22
+
+修复 Android 称重提醒没有稳定排程的问题。
+
+### 修复
+
+- **称重提醒自动同步**：应用启动、称重日 / 时间变化，以及从系统设置返回时都会重新同步提醒；首次设置时会请求通知权限。
+- **精确闹钟状态可见**：未获准精确闹钟时仍会安排提醒，并提示可能延迟；可从体重页继续打开系统授权。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.7-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.7.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7.apk)
+
+## 0.23.6 · 2026-11-22
+
+修复体重趋势图未反映最近称重的问题。
+
+### 修复
+
+- **显示最新称重**：当天读数会参与七日趋势均值；后续称重出现前，不再只凭更早记录把最新读数从趋势图中排除。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.6-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.6.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6.apk)
+
+## 0.23.5 · 2026-11-22
+
+修复 Windows 版更新后启动黑屏；应用数据仍保存在原有本机位置。
+
+### 修复
+
+- **Windows 启动黑屏**：安装包现在包含应用页面入口和 JavaScript 资源；更新后可正常打开，现有本地记录与 AI 配置保留在原用户资料目录。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.5-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.5.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5.apk)
+
+## 0.23.4 · 2026-11-22
+
+分享记录卡片新增官网二维码，收到图片的人扫码即可查看网页版、Windows 和 Android 获取入口。
+
+### 改进
+
+- **分享图片增加下载入口**：记录卡片右下角的二维码会打开官网下载安装区，只包含下载页地址；弹窗里的分享二维码仍用于导入记录。
+
+### 下载
+
+- Windows 10/11：**此版本的 Windows 安装包会启动黑屏，请改用 v0.23.5。**[下载修复版](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.4.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.4/starburst-recorder-0.23.4.apk)（正式签名）
+
+## 0.23.3 · 2026-11-21
+
+今日体重会及时进入趋势图；趋势详情默认展示全部保留记录，可左右滑动浏览，并提供体重总览。
+
+### 改进
+
+- **显示当天称重**：在健康首页或趋势详情录入的当天体重会立即进入曲线；旧档案中仅保存在身体资料里的当前体重也会补到历史中。
+- **浏览完整体重历史**：趋势详情默认展示全部保留记录，可切换近 7 / 30 / 90 天；曲线支持左右滑动，下面同步显示最新体重、整体变化、周均变化和平均范围。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.3-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.3.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3.apk)
+## 0.23.2 · 2026-11-21
+
+日程支持每周、每月、每年的多日期重复，并按开始与截止日期触发桌面、Android 和已开启推送的网页提醒。
+
+### 改进
+
+- **多日期重复**：每周可选多个星期；每月可选 1–31 号；每年可选多个具体月日。某月不存在的日期会跳过，2 月 29 日只在闰年触发，规则从开始日期持续到截止日期。
+- **提醒覆盖更多日期规则**：桌面应用保持打开时可按时通知；Android 授权后由系统排程，包含一次性日程；网页关闭后的提醒需要在设置的提醒页开启推送。
+- **规则同步**：日程备份导入导出及 AI 创建、编辑日程都会保留所选日期规则。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.2-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.2.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2.apk)
+
+## 0.23.1 · 2026-11-21
+
+把健康目标和健康分析收进同一个入口，在一页管理目标并查看近 30 天数据。
+
+### 改进
+
+- **统一健康分析入口**：健康首页将「健康分析」移到「身体测量」同一行；目标设置与近 30 天分析集中在健康分析页。
+- **保留旧目标地址**：旧 `/health/goals` 书签会自动打开合并后的健康分析页。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.1-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.1/starburst-recorder-0.23.1-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.1/starburst-recorder-0.23.1.apk)（正式签名）
+
+## 0.23.0 · 2026-11-21
+
+日程打卡可修改，健康趋势口径更可靠，内置 AI 也能按需读取应用功能指南。
+
+### 改进
+
+- **打卡记录可修改**：可调整每日打卡的内容、照片和实际时间；重复任务只在安排生效的日期显示，历史清单更清楚。
+- **健康趋势更一致**：趋势与推算排除今天，过滤有邻近数据支持的体重突变并使用 7 日滚动均值；样本不足或推算低于基础代谢保护线时不显示推算值，周趋势与区间变化使用同一口径。
+- **助手了解应用功能**：新增内置应用指南，覆盖主要页面、关键规则、提醒平台差异和代码入口；助手按问题需要读取，不会因此自动读取个人记录。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.23.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0.apk)
+
+## 0.22.1 · 2026-11-20
+
+首页切换更容易找到，窄屏与宽屏排版更协调，悬浮助手不再压住底部导航。
+
+### 改进
+
+- **切换入口更清楚**：首页与今日清单切换移到内容区左上角，选中状态明确，也支持键盘切换。
+- **首屏更舒展**：调整首页与今日清单的起始位置和卡片间距；窄屏下菜单与切换入口保持分开。
+- **导航不再被悬浮球遮挡**：悬浮助手会停在手机底部导航上方，自动贴边时也会保持间距。
+- **空状态操作更可靠**：未配置 AI 时图片导入和 AI 整理仍可点开配置提示；没有记录时不显示无效的批量操作，搜索提示也不再提到不存在的标签。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.22.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1-setup.exe)
+- Android 10 以上：[starburst-recorder-0.22.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1.apk)
+
+## 0.22.0 · 2026-11-20
+
+首页分为两个视图；日程、提醒权限和更新操作更清楚。
+
+### 改进
+
+- **首页与今日清单分开**：首页只保留品牌与四张入口卡片，今日清单单独显示；右上角菜单固定可用。
+- **日程表单按类型显示日期**：一次性日程填写日期；重复任务不再要求填写开始日期，只需设置截止日期。打卡记录显示七位十六进制编号，并随备份保存。
+- **提醒权限更明确**：安卓可从设置申请系统通知权限并同步本地提醒；Windows 可设置登录后隐藏启动，让桌面提醒继续运行。
+- **检查更新直接进入下载流程**：发现新版本后打开更新弹窗，可以选择下载来源。
+- **官网内容精简**：移除重复介绍，并把本地记录、AI 服务和网页提醒会发送的数据说清楚。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.22.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0-setup.exe)
+- Android 10 以上：[starburst-recorder-0.22.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0.apk)
+
+## 0.21.5 · 2026-11-20
+
+当天页新建日记可直接保存并回到原日期；训练空表单会说明需要补充什么。
+
+### 改进
+
+- **当天日记直接保存**：从当天页新建的日记会存到所选日期并返回当天；保存弹窗和成功提示会说明结果。普通日记的「另存为」仍可自行选择日期。
+- **训练提示更具体**：点选记提示添加动作、填写时长或写备注；快速有氧提示填写时长或距离。动态错误会由屏幕阅读器播报。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.21.5-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5-setup.exe)
+- Android 10 以上：[starburst-recorder-0.21.5.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5.apk)
+
+## 0.21.4 · 2026-11-20
+
+日程卡片可直接打开打卡和历史记录；明信片完整保留照片比例，重复计划清楚显示起止日期。
+
+### 改进
+
+- **整张日程卡片可打卡**：点击卡片或勾选框都会打开记录窗；可查看逐日打卡历史和具体时间。
+- **记录准确的打卡时间**：新打卡保存 Unix 毫秒时间戳，编辑记录不刷新原时间；旧数据缺少真实时间时会明确标出未记录。
+- **重复日程显示起止范围**：表单明确标注开始日期；管理列表隐藏已过截止日的计划，截止当天仍有效。没有截止日的旧任务继续沿用原规则。
+- **明信片照片不再裁切**：图片按原始比例完整展示，并按照片高度扩展明信片画布。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.21.4-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.4/starburst-recorder-0.21.4-setup.exe)
+- Android 10 以上：[starburst-recorder-0.21.4.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.4/starburst-recorder-0.21.4.apk)（正式签名）
+
+## 0.21.3 · 2026-11-19
+
+训练时长输入现在会明确标出单位是分钟。
+
+### 改进
+
+- **训练时长单位明确**：快捷新增、整次训练和单个动作的时长字段均标明“分钟”；输入与保存方式不变。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.21.3-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.3/starburst-recorder-0.21.3-setup.exe)
+- Android 10 以上：[starburst-recorder-0.21.3.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.3/starburst-recorder-0.21.3.apk)（正式签名）
+
+## 0.21.2 · 2026-11-19
+
+首页清单更紧凑，扫码和分享码导入集中到右上角菜单。
+
+### 改进
+
+- **今日清单默认收起**：首页先显示前三项，可展开查看剩余任务，也可随时收起。
+- **分享入口更集中**：点右上角三点，可直接扫码或导入分享码。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.21.2-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.2/starburst-recorder-0.21.2-setup.exe)
+- Android 10 以上：[starburst-recorder-0.21.2.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.2/starburst-recorder-0.21.2.apk)（正式签名）
+
 ## 0.21.1 · 2026-11-19
 
 从当天页快速新增记录后，保存会回到正在查看的日期。
@@ -11,8 +357,8 @@
 
 ### 下载
 
-- Windows 10/11：[starburst-recorder-0.21.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.21.1/starburst-recorder-0.21.1-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.1/starburst-recorder-0.21.1-setup.exe)
-- Android 10 以上：[starburst-recorder-0.21.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.21.1/starburst-recorder-0.21.1.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.1/starburst-recorder-0.21.1.apk)
+- Windows 10/11：[starburst-recorder-0.21.1-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.1/starburst-recorder-0.21.1-setup.exe)
+- Android 10 以上：[starburst-recorder-0.21.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.1/starburst-recorder-0.21.1.apk)（正式签名）
 
 ## 0.21.0 · 2026-11-19
 
@@ -27,7 +373,7 @@
 
 ### 下载
 
-- Windows 10/11：[starburst-recorder-0.21.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0-setup.exe)
+- Windows 10/11：[starburst-recorder-0.21.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0-setup.exe)
 - Android 10 以上：[starburst-recorder-0.21.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0.apk)
 
 ## 0.20.0 · 2026-11-18
@@ -42,7 +388,7 @@
 
 ### 下载
 
-- Windows 10/11：[starburst-recorder-0.20.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0-setup.exe)
+- Windows 10/11：[starburst-recorder-0.20.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0-setup.exe)
 - Android 10 以上：[starburst-recorder-0.20.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0.apk)
 
 ## 0.19.2 · 2026-11-15
@@ -57,7 +403,7 @@
 
 ### 下载
 
-- Windows 10/11：[starburst-recorder-0.19.2-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2-setup.exe)
+- Windows 10/11：[starburst-recorder-0.19.2-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2-setup.exe)
 - Android 10 以上：[starburst-recorder-0.19.2.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2.apk)
 
 ## 0.19.1 · 2026-11-13

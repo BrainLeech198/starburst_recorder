@@ -12,7 +12,7 @@ import { sleepMinutes, sleepWakeStats } from './sleepMath'
 /** 体重趋势的区间，单位是天（30 天在界面上叫「近一月」） */
 export type TrendRange = 3 | 5 | 7 | 30 | 90
 
-/** 健康首页小卡片上只放短区间，详情页再给更长的 90 天 */
+/** 健康首页小卡片上只放短区间 */
 export const TREND_RANGES: TrendRange[] = [3, 5, 7, 30]
 
 /** 趋势详情页可看 7 / 30 / 90 天或全部保留的称重历史 */
@@ -59,10 +59,12 @@ export function trendWeighIns(
   weighIns: WeighIn[],
   range: DetailTrendRange,
   today: string,
+  options: { excludeToday?: boolean } = {},
 ): WeighIn[] {
   const from = range === 'all' ? null : shiftDay(today, -(range - 1))
+  const to = options.excludeToday ? shiftDay(today, -1) : today
   return weighIns
-    .filter((item) => item.dateKey <= today && (from === null || item.dateKey >= from))
+    .filter((item) => item.dateKey <= to && (from === null || item.dateKey >= from))
     .sort((a, b) => (a.dateKey < b.dateKey ? -1 : a.dateKey > b.dateKey ? 1 : 0))
 }
 
@@ -110,7 +112,7 @@ export interface WeightTrendStats {
   latest: number
   /** 区间内第一次称重 */
   first: number
-  /** 首尾之差；正数是涨 */
+  /** 首尾读数差；正数是涨 */
   delta: number
   min: number
   max: number
@@ -143,10 +145,7 @@ function dailySlope(items: WeighIn[]): number | null {
   return denominator === 0 ? null : numerator / denominator
 }
 
-/**
- * 区间摘要：最新、首尾差、平均、最高最低，以及按线性回归折出来的周均变化。
- * 用回归而不是「最后两点之差」，是因为每周称重时相邻两点波动很大，回归更接近真实趋势。
- */
+/** 区间摘要：最新、首尾差、平均、最高最低，以及按线性回归折出的周均变化。 */
 export function weightTrendStats(items: WeighIn[]): WeightTrendStats | null {
   if (items.length === 0) return null
   const sorted = ascending(items)

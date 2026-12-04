@@ -42,7 +42,7 @@ import type {
   TrainingTemplate,
   WeighIn,
 } from './schema'
-import { newCode } from '@/core/utils/id'
+import { newCode, stableCode } from '@/core/utils/id'
 
 function text(value: unknown, fallback = '') {
   return typeof value === 'string' ? value : fallback
@@ -770,7 +770,7 @@ export function pickFinance(raw: unknown): FinanceEntry | null {
   }
 }
 
-const SCHEDULE_REPEATS: ScheduleRepeat[] = ['none', 'daily', 'weekly']
+const SCHEDULE_REPEATS: ScheduleRepeat[] = ['none', 'daily', 'weekly', 'monthly', 'yearly']
 
 /** 周几：只认 1–7，去重排序；超出范围的手改数据直接丢掉 */
 export function pickWeeklyDays(raw: unknown): number[] {
@@ -778,6 +778,34 @@ export function pickWeeklyDays(raw: unknown): number[] {
   return [...new Set(raw.map((day) => Number(day)).filter((day) => Number.isInteger(day) && day >= 1 && day <= 7))].sort(
     (a, b) => a - b,
   )
+}
+
+/** 旧 IndexedDB 行在内存中补齐稳定编号，不改写用户数据。 */
+export function ensureScheduleCheckInCodes(item: ScheduleItem): ScheduleItem {
+  const checkIns = (item.checkIns ?? []).map((checkIn) => ({
+    ...checkIn,
+    code: /^[0-9a-f]{7}$/i.test(checkIn.code ?? '')
+      ? checkIn.code.toLowerCase()
+      : stableCode(`${item.id}:${checkIn.dateKey}`),
+  }))
+  return { ...item, checkIns }
+}
+
+/** 每月日期只收 1–31；短月份不会把 31 号挪到月末。 */
+export function pickMonthlyDays(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return []
+  return [...new Set(raw.map(Number).filter((day) => Number.isInteger(day) && day >= 1 && day <= 31))].sort(
+    (a, b) => a - b,
+  )
+}
+
+/** 每年日期使用 MM-DD；用闰年校验可保留合法的 02-29。 */
+export function pickYearlyDates(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  return [...new Set(raw.filter((value): value is string => {
+    if (typeof value !== 'string' || !/^\d{2}-\d{2}$/.test(value)) return false
+    return dateKey(`2000-${value}`) !== null
+  }))].sort()
 }
 
 /**
@@ -795,6 +823,8 @@ export function pickSchedule(raw: unknown): ScheduleItem | null {
     ? (item.repeat as ScheduleRepeat)
     : 'none'
   const weeklyDays = repeat === 'weekly' ? pickWeeklyDays(item.weeklyDays) : []
+  const monthlyDays = repeat === 'monthly' ? pickMonthlyDays(item.monthlyDays) : []
+  const yearlyDates = repeat === 'yearly' ? pickYearlyDates(item.yearlyDates) : []
   const doneDays = Array.isArray(item.doneDays)
     ? [...new Set(item.doneDays.map((value) => dateKey(value)).filter((value): value is string => value !== null))]
         .sort()
@@ -814,6 +844,9 @@ export function pickSchedule(raw: unknown): ScheduleItem | null {
               ? pickImages([checkIn.photo])
               : []
           return {
+            code: /^[0-9a-f]{7}$/i.test(text(checkIn.code))
+              ? text(checkIn.code).toLowerCase()
+              : stableCode(`${id}:${checkInDate}`),
             dateKey: checkInDate,
             note: text(checkIn.note).slice(0, 500),
             photos,
@@ -840,6 +873,8 @@ export function pickSchedule(raw: unknown): ScheduleItem | null {
     note: text(item.note),
     repeat,
     weeklyDays,
+    monthlyDays,
+    yearlyDates,
     remind: item.remind === true,
     doneAt: deletedAt(item.doneAt),
     doneDays,

@@ -5,6 +5,8 @@ import { useI18n } from '@/shared/i18n/context'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 import ShareReceiveDialog from '@/features/share/ShareReceiveDialog'
 import AppDownloadHint from '@/features/me/AppDownloadHint'
+import Dropdown from '@/shared/ui/Dropdown'
+import { Icon } from '@/shared/ui/icons'
 import InstallHint from './InstallHint'
 import TodayScheduleCard from './TodayScheduleCard'
 import { dismissHomeBrand, isHomeBrandDismissed } from './homeBrand'
@@ -40,8 +42,9 @@ export default function HomePage() {
   const { t } = useI18n()
   const { state: care } = useCareMode()
   const careHome = care.care
-  const [scanOpen, setScanOpen] = useState(false)
+  const [shareAction, setShareAction] = useState<'scan' | 'paste' | null>(null)
   const [brandVisible, setBrandVisible] = useState(() => !isHomeBrandDismissed())
+  const [activeView, setActiveView] = useState<'home' | 'today'>('home')
 
   function hideBrand() {
     dismissHomeBrand()
@@ -51,86 +54,113 @@ export default function HomePage() {
   return (
     <div
       className={[
-        'mx-auto flex w-full flex-1 flex-col px-4 sm:px-6',
+        'relative mx-auto flex w-full flex-1 flex-col px-4 pt-20 sm:px-6',
         careHome
-          ? 'max-w-xl items-stretch justify-start py-8'
-          : 'max-w-lg items-center justify-center pb-16 sm:pb-0',
+          ? 'max-w-xl items-stretch justify-start pb-8'
+          : 'max-w-lg items-center justify-start pb-16 sm:pb-8',
       ].join(' ')}
     >
-      {!careHome && (
+      <div className="fixed right-4 top-3 z-50 sm:right-6 sm:top-4">
+        <Dropdown
+          label="⋯"
+          menuLabel={t('common.more')}
+          caret={false}
+          items={[
+            { label: t('share.scan'), icon: 'scan', onSelect: () => setShareAction('scan') },
+            { label: t('share.importCode'), icon: 'import', onSelect: () => setShareAction('paste') },
+          ]}
+          buttonClassName="inline-flex h-10 w-11 items-center justify-center rounded-xl border border-line bg-surface text-xl leading-none text-muted shadow-sm transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        />
+      </div>
+
+      <div className="fixed left-4 top-3 z-50 sm:top-4 md:left-4">
+        <div
+          role="group"
+          aria-label={t('home.viewSwitcher')}
+          className="inline-flex items-center gap-0.5 rounded-xl border border-line bg-surface/95 p-1 shadow-sm backdrop-blur"
+        >
+          {(['home', 'today'] as const).map((view) => {
+            const selected = activeView === view
+            return (
+              <button
+                key={view}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setActiveView(view)}
+                className={[
+                  'sb-pressable inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+                  selected
+                    ? 'bg-brand/15 font-medium text-brand'
+                    : 'text-muted hover:bg-surface-2 hover:text-fg',
+                ].join(' ')}
+              >
+                {view === 'home' ? (
+                  <span aria-hidden="true" className="text-base leading-none">
+                    🏠
+                  </span>
+                ) : (
+                  <Icon name="check" className="h-4 w-4 shrink-0" />
+                )}
+                {t(view === 'home' ? 'nav.home' : 'home.todayChecklist.title')}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {activeView === 'today' ? (
+        <TodayScheduleCard />
+      ) : (
         <>
-          {brandVisible && (
-            <div className="flex flex-col items-center">
+          {!careHome && brandVisible && (
+            <div className="mt-5 flex flex-col items-center">
               <Starburst onDismiss={hideBrand} label={t('home.brand.dismiss')} />
               <h1 className="mt-5 text-2xl font-medium tracking-wide sm:mt-7">{t('app.name')}</h1>
               <p className="mt-2 text-sm text-muted">{t('app.tagline')}</p>
             </div>
           )}
+
+          {careHome && <h1 className="mt-1 w-full text-xl font-semibold">{t('home.careTitle')}</h1>}
+
+          <div
+            className={
+              careHome
+                ? 'mt-5 grid w-full grid-cols-1 gap-3'
+                : 'mt-8 grid w-full grid-cols-2 auto-rows-fr gap-3 sm:mt-10'
+            }
+          >
+            {ENTRIES.map((entry) => (
+              <Link
+                key={entry.to}
+                to={entry.to}
+                className={careHome
+                  ? 'flex min-h-20 items-center gap-4 rounded-xl border border-line bg-surface p-5 text-left transition-colors hover:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand'
+                  : 'flex min-h-20 items-center gap-3 rounded-xl border border-line bg-surface p-3 transition-colors hover:border-brand sm:min-h-24 sm:p-4'}
+              >
+                <span aria-hidden="true" className={careHome ? 'text-3xl leading-none' : 'text-lg leading-none'}>
+                  {entry.icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className={careHome ? 'text-lg font-semibold' : 'text-base font-medium'}>{t(entry.labelKey)}</div>
+                  <div className={careHome ? 'mt-1 text-sm text-muted' : 'mt-1 min-h-8 text-xs leading-4 text-muted'}>
+                    {t(entry.descKey)}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+          <InstallHint />
+          <AppDownloadHint />
         </>
       )}
 
-      {careHome && <h1 className="w-full text-xl font-semibold">{t('home.careTitle')}</h1>}
-
-      <TodayScheduleCard />
-
-      <div
-        className={
-          careHome
-            ? 'mt-5 grid w-full grid-cols-1 gap-3'
-            : 'mt-6 grid w-full grid-cols-2 auto-rows-fr gap-2 sm:mt-10 sm:gap-3'
-        }
-      >
-        {ENTRIES.map((entry) => (
-          <Link
-            key={entry.to}
-            to={entry.to}
-            className={
-              [
-                careHome
-                  ? 'flex min-h-20 items-center gap-4 rounded-xl border border-line bg-surface p-5 text-left transition-colors hover:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand'
-                  : 'flex min-h-20 items-center gap-3 rounded-xl border border-line bg-surface p-3 transition-colors hover:border-brand sm:min-h-24 sm:p-4',
-              ].join(' ')
-            }
-          >
-            <span aria-hidden="true" className={careHome ? 'text-3xl leading-none' : 'text-lg leading-none'}>
-              {entry.icon}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className={careHome ? 'text-lg font-semibold' : 'text-base font-medium'}>{t(entry.labelKey)}</div>
-              <div
-                className={
-                  careHome
-                    ? 'mt-1 text-sm text-muted'
-                    : 'mt-1 min-h-8 text-xs leading-4 text-muted'
-                }
-              >
-                {t(entry.descKey)}
-              </div>
-            </div>
-          </Link>
-        ))}
-      </div>
-
-      <button
-        type="button"
-        onClick={() => setScanOpen(true)}
-        className={
-          careHome
-            ? 'mt-5 flex min-h-12 w-full items-center gap-3 border-t border-line px-2 pt-4 text-left text-base font-medium text-brand transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand'
-            : 'mt-2 flex w-full items-center gap-3 rounded-xl border border-brand/30 bg-brand/5 p-3 text-left transition-colors hover:border-brand sm:mt-3 sm:p-4'
-        }
-      >
-        <span aria-hidden="true" className="text-xl leading-none">▦</span>
-        <div>
-          <div className={careHome ? 'font-medium' : 'text-base font-medium'}>{t('share.receive')}</div>
-          {!careHome && <div className="mt-1 text-xs text-muted">{t('share.receiveDesc')}</div>}
-        </div>
-      </button>
-
-      {scanOpen && <ShareReceiveDialog onClose={() => setScanOpen(false)} />}
-
-      <InstallHint />
-      <AppDownloadHint />
+      {shareAction && (
+        <ShareReceiveDialog
+          key={shareAction}
+          autoScan={shareAction === 'scan'}
+          onClose={() => setShareAction(null)}
+        />
+      )}
     </div>
   )
 }

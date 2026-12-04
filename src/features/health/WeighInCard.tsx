@@ -45,25 +45,27 @@ export default function WeighInCard({
     if (!profile || !Number.isFinite(kg) || kg <= 0) return
     const day = todayKey()
     const rounded = round2(kg)
+    const createdAt = Date.now()
     const weighIns = upsertWeighIn(profileWeighIns(profile), {
       dateKey: day,
       weightKg: rounded,
-      createdAt: Date.now(),
+      createdAt,
     })
     await saveHealthProfile({
       ...profile,
       weighIns,
       weightKg: rounded,
-      weightAt: Date.now(),
+      weightAt: createdAt,
     })
     setWeightText('')
     showToast({ message: t('health.weighSaved', { value: formatNum(rounded) }) })
   }
 
   const weighIns = profileWeighIns(profile)
-  const todayIsWeighDay = isWeighDay(todayKey(), profile?.weighDay ?? null)
+  const today = todayKey()
+  const todayIsWeighDay = isWeighDay(today, profile?.weighDay ?? null)
   const review = weightReviewKey(weighIns)
-  const trend = trendWeighIns(weighIns, range, todayKey())
+  const trend = trendWeighIns(weighIns, range, today)
 
   return (
     <div className="rounded-2xl border border-line bg-surface p-4">

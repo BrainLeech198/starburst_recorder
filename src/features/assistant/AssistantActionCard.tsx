@@ -43,6 +43,9 @@ interface Props {
   state: ChatActionState
   busy: boolean
   data: Pick<AssistantData, 'foods' | 'meals'> | null
+  catalogLoading: boolean
+  catalogError: boolean
+  onRetryCatalog: () => void
   onConfirm: () => void
   onCancel: () => void
   onUndo: () => void
@@ -163,6 +166,9 @@ export default function AssistantActionCard({
   state,
   busy,
   data,
+  catalogLoading,
+  catalogError,
+  onRetryCatalog,
   onConfirm,
   onCancel,
   onUndo,
@@ -185,6 +191,10 @@ export default function AssistantActionCard({
           ? t('schedule.everyDay')
           : action.repeat === 'weekly'
             ? t('schedule.everyWeek', { days })
+            : action.repeat === 'monthly'
+              ? t('schedule.everyMonth', { days: action.monthlyDays.join('/') })
+              : action.repeat === 'yearly'
+                ? t('schedule.everyYear', { dates: action.yearlyDates.join('/') })
             : t('schedule.onlyOnce')
         return `${t('schedule.addTitle')} · ${date}${action.time ? ` ${action.time}` : ''} · ${preview(action.title)} · ${repeat}${action.remind ? ` · ${t('schedule.remindOn')}` : ''}${action.note ? ` · ${preview(action.note, 100)}` : ''}`
       }
@@ -194,8 +204,13 @@ export default function AssistantActionCard({
           action.time === undefined ? '' : `${t('schedule.fieldTime')} ${action.time || '—'}`,
           action.newTitle ? `${t('schedule.fieldTitle')} ${preview(action.newTitle)}` : '',
           action.note === undefined ? '' : `${t('schedule.fieldNote')} ${preview(action.note, 100) || '—'}`,
-          action.repeat ? `${t('schedule.fieldRepeat')} ${t(action.repeat === 'daily' ? 'schedule.repeatDaily' : action.repeat === 'weekly' ? 'schedule.repeatWeekly' : 'schedule.repeatNone')}` : '',
+          action.repeat ? `${t('schedule.fieldRepeat')} ${t(({
+            none: 'schedule.repeatNone', daily: 'schedule.repeatDaily', weekly: 'schedule.repeatWeekly',
+            monthly: 'schedule.repeatMonthly', yearly: 'schedule.repeatYearly',
+          } as const)[action.repeat])}` : '',
           action.weeklyDays?.length ? action.weeklyDays.map((day) => t((`date.weekdayShort${day % 7}`) as MessageKey)).join('、') : '',
+          action.monthlyDays?.length ? `${t('schedule.monthlyDaysLabel')} ${action.monthlyDays.join('、')}` : '',
+          action.yearlyDates?.length ? `${t('schedule.yearlyDatesLabel')} ${action.yearlyDates.join('、')}` : '',
           action.remind === undefined ? '' : `${t('schedule.fieldRemind')} ${action.remind ? t('schedule.remindOn') : '—'}`,
         ].filter(Boolean).join(' · ')
         return `${t('schedule.editTitle')} · ${date} · ${preview(action.title)}（${action.code}） · ${details}`
@@ -386,6 +401,10 @@ export default function AssistantActionCard({
   const isDelete = isDeleteKind(action.kind)
 
   const pending = state.status === 'pending' || state.status === 'failed'
+  const needsCatalogData =
+    action.kind === 'foodEdit' || action.kind === 'foodDelete' ||
+    action.kind === 'mealCreate' || action.kind === 'mealEdit' || action.kind === 'mealDelete'
+  const catalogUnavailable = needsCatalogData && data === null
   const tone = pending
     ? 'border-brand/50 bg-brand/5'
     : state.status === 'done'
@@ -394,7 +413,7 @@ export default function AssistantActionCard({
 
   /** 只有还没写入的卡片能改；已经写进去的只能撤销，改要走 update 流程 */
   const needsMealData = action.kind === 'mealEdit' && action.items === undefined
-  const canEdit = Boolean(onEdit) && fields.length > 0 && pending && (!needsMealData || data !== null)
+  const canEdit = Boolean(onEdit) && fields.length > 0 && pending && !catalogUnavailable && (!needsMealData || data !== null)
   const editing = draft !== null && canEdit
   const valid = draft !== null && draftValid(fields, draft)
 
@@ -596,6 +615,20 @@ export default function AssistantActionCard({
       {action.kind === 'sleep' && action.overwrite && (
         <p className="mt-1 text-[11px] text-warning">{t('assistant.action.sleepOverwrite')}</p>
       )}
+      {catalogUnavailable && (
+        <div className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-fg">
+          <p className="m-0">{catalogLoading ? t('assistant.action.previewLoading') : t('assistant.action.previewFailed')}</p>
+          {catalogError && !catalogLoading && (
+            <button
+              type="button"
+              onClick={onRetryCatalog}
+              className="mt-1 inline-flex min-h-9 items-center text-xs text-brand hover:underline"
+            >
+              {t('assistant.retry')}
+            </button>
+          )}
+        </div>
+      )}
       {state.error && <p className="mt-1 text-[11px] text-danger">{state.error}</p>}
 
       {editing ? (
@@ -625,7 +658,7 @@ export default function AssistantActionCard({
             <button
               type="button"
               onClick={onConfirm}
-              disabled={busy}
+              disabled={busy || catalogUnavailable}
               className={`${SOLID_BUTTON} disabled:opacity-50`}
             >
               <Icon name="check" />
@@ -658,7 +691,7 @@ export default function AssistantActionCard({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || catalogUnavailable}
             className={`${OUTLINE_BUTTON} disabled:opacity-50`}
           >
             {t('assistant.retry')}

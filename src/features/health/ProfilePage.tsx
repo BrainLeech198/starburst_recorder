@@ -235,7 +235,7 @@ export default function ProfilePage() {
   async function handleSave() {
     const nextWeight = weightKg
     const weightChanged = nextWeight !== profile?.weightKg
-    // eslint-disable-next-line react-hooks/purity -- 在保存回调里取时间，不在渲染期
+    // eslint-disable-next-line react-hooks/purity -- 保存回调内取时间，不在渲染期
     const savedAt = Date.now()
     const weighIns = profileWeighIns(profile)
     const nextWeighIns =
@@ -548,6 +548,7 @@ export default function ProfilePage() {
                 <input
                   value={draft.target}
                   onChange={(event) => patch({ target: event.target.value })}
+                  placeholder={tdee ? String(tdee) : ''}
                   inputMode="numeric"
                   className={`${INPUT} mt-1`}
                 />

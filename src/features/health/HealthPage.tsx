@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useLiveQuery } from '@/core/db/live'
 import { formatDate, isDateKey, shiftDay, todayKey } from '@/core/utils/dateKey'
@@ -14,12 +14,13 @@ import WeighInCard from './WeighInCard'
 import SleepBar from './SleepBar'
 import { intakeReviewKey, sleepReviewKey, sleepWakeMessage } from './healthViz'
 import { useDerivedTdee } from './useDerivedTdee'
-import { maybeNotifyWeighDay, syncWeighReminder } from './weighNotify'
 import SleepDialog from './SleepDialog'
 import HealthDeviceImportDialog from './HealthDeviceImportDialog'
 import { canImportFromHealthApp } from './deviceHealth'
 import { sleepMinutes, sleepParts, sleepWakeStats, sortWakeEvents } from './sleepMath'
 import IntakeDialog from './IntakeDialog'
+import IntakeDayAiReviewDialog from './IntakeDayAiReviewDialog'
+import IntakeDaySummaryShareDialog from './IntakeDaySummaryShareDialog'
 import HealthEstimateNote, { HealthDisclaimerDialog } from './HealthDisclaimer'
 import { hasAcknowledgedDisclaimer } from './disclaimerAck'
 import { dayTargets, emptyProfile, formatNum, missingProfileFields, remainingKcal, sumMacros } from './healthMath'
@@ -55,16 +56,13 @@ export default function HealthPage() {
   const profile = useLiveQuery(() => healthProfile(), [])
   const intakes = useLiveQuery(() => intakesOfDay(dayKey), [dayKey])
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [intakeAiOpen, setIntakeAiOpen] = useState(false)
+  const [intakeShareOpen, setIntakeShareOpen] = useState(false)
   // 第一次进健康页先说明「这些数字都是估算」，确认过就不再弹
   const [disclaimerOpen, setDisclaimerOpen] = useState(() => !hasAcknowledgedDisclaimer())
   /** 这一夜的睡眠；null = 没记，undefined = 还在查 */
   const sleep = useLiveQuery(async () => (await sleepOfDay(dayKey)) ?? null, [dayKey])
   const derivedTdee = useDerivedTdee(profile)
-  // 称重日提醒：应用内横幅由 WeighInCard 负责，这里补系统通知（桌面到点弹、安卓排本地通知）
-  useEffect(() => {
-    maybeNotifyWeighDay(profile)
-    void syncWeighReminder(profile)
-  }, [profile])
   const [sleepDialogOpen, setSleepDialogOpen] = useState(false)
   /** 手机健康应用导入的弹窗；只在安卓原生端有入口 */
   const [importOpen, setImportOpen] = useState(false)
@@ -222,6 +220,27 @@ export default function HealthPage() {
         />
         <ProteinBar value={totals.protein} target={targets.proteinTarget} />
         <HealthEstimateNote interactive className="mt-2" />
+
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setIntakeShareOpen(true)}
+            disabled={intakes === undefined || intakes.length === 0}
+            className={`${OUTLINE_BUTTON} justify-center disabled:opacity-40`}
+          >
+            <Icon name="share" />
+            {t('health.shareDay')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIntakeAiOpen(true)}
+            disabled={intakes === undefined}
+            className={`${OUTLINE_BUTTON} justify-center disabled:opacity-40`}
+          >
+            <Icon name="sparkles" />
+            {t('health.aiDayReview')}
+          </button>
+        </div>
 
         <button
           type="button"
@@ -391,6 +410,25 @@ export default function HealthPage() {
           intakes={intakes ?? []}
           derived={derivedTdee ?? null}
           onClose={() => setDialogOpen(false)}
+        />
+      )}
+
+      {intakeShareOpen && intakes !== undefined && (
+        <IntakeDaySummaryShareDialog
+          dayKey={dayKey}
+          intakes={intakes}
+          totals={totals}
+          onClose={() => setIntakeShareOpen(false)}
+        />
+      )}
+
+      {intakeAiOpen && intakes !== undefined && (
+        <IntakeDayAiReviewDialog
+          dayKey={dayKey}
+          intakes={intakes}
+          totals={totals}
+          targets={targets}
+          onClose={() => setIntakeAiOpen(false)}
         />
       )}
 

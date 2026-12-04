@@ -29,7 +29,7 @@ import IntakeEditChoiceDialog from './IntakeEditChoiceDialog'
 import DayNav from '@/shared/ui/DayNav'
 import BackButton from '@/shared/ui/BackButton'
 import { useDaySwipe } from '@/shared/ui/useDaySwipe'
-import { formatNum } from './healthMath'
+import { formatNum, mealServingGrams } from './healthMath'
 import {
   exportAllData,
   healthFoodBriefs,
@@ -260,6 +260,35 @@ export default function IntakesPage() {
             const selected = batch.isSelected(intake.id)
             const intakeMeal = intake.mealId ? mealById.get(intake.mealId) : undefined
             const intakeFood = intake.foodId ? foodById.get(intake.foodId) : undefined
+            const portionFood =
+              intake.source === 'library' &&
+              !intake.mealId &&
+              (intake.components?.length ?? 0) === 0
+                ? intakeFood
+                : undefined
+            const foodPortion =
+              portionFood?.servingGrams && portionFood.servingGrams > 0 && intake.grams > 0
+                ? {
+                    count: intake.grams / portionFood.servingGrams,
+                    name: portionFood.servingName || t('foods.standardServing'),
+                    grams: portionFood.servingGrams,
+                  }
+                : null
+            const mealGrams = intakeMeal ? mealServingGrams(intakeMeal.items) : null
+            const mealPortion =
+              !foodPortion &&
+              intake.source === 'library' &&
+              intake.mealId &&
+              (intake.components?.length ?? 0) > 0 &&
+              mealGrams !== null &&
+              intake.grams > 0
+                ? {
+                    count: intake.grams / mealGrams,
+                    name: t('foods.standardServing'),
+                    grams: mealGrams,
+                  }
+                : null
+            const portion = foodPortion ?? mealPortion
             const componentFood = (intake.components ?? [])
               .map((part) => (part.foodId ? foodById.get(part.foodId) : undefined))
               .find((food) => food?.hasPhoto)
@@ -313,6 +342,19 @@ export default function IntakesPage() {
                     </p>
                     <p className="m-0 mt-0.5 flex flex-wrap items-baseline gap-x-2 text-xs tabular-nums text-muted">
                       <span>{intake.time}</span>
+                      {portion && (
+                        <>
+                          <span className="rounded-md bg-brand/10 px-1.5 py-0.5 text-brand">
+                            {t('intake.portion', { n: formatNum(portion.count) })}
+                          </span>
+                          <span>
+                            {t('intake.servingOf', {
+                              name: portion.name,
+                              grams: formatNum(portion.grams),
+                            })}
+                          </span>
+                        </>
+                      )}
                       <span>
                         {formatNum(intake.kcal)} {t('health.kcalUnit')}
                       </span>
@@ -445,6 +487,19 @@ export default function IntakesPage() {
           key={editing.intake.id}
           intake={editing.intake}
           linkedFood={linkedFood}
+          servingFood={
+            editing.intake.source === 'library' &&
+            !editing.intake.mealId &&
+            (editing.intake.components?.length ?? 0) === 0 &&
+            editing.intake.foodId
+              ? foodById.get(editing.intake.foodId) ?? null
+              : null
+          }
+          servingMeal={
+            editing.intake.source === 'library' && editing.intake.mealId
+              ? mealById.get(editing.intake.mealId) ?? null
+              : null
+          }
           syncLibrary={editing.syncLibrary}
           onClose={() => setEditing(null)}
         />

@@ -11,27 +11,46 @@
  * 全流程吞异常：通知被系统关掉、隐私模式、iOS 上的限制，都不该让页面里的功能跟着挂。
  * 页面内的横幅与列表本来就在，通知只是补充。
  */
+import { desktopBridge } from './desktop'
+
 const ICON = './icons/icon-192.png'
 
-/** 申请权限并弹一条通知；拿不到权限就静默返回 */
-export async function notifyNow(title: string, body: string): Promise<void> {
+/** 只在用户手势中调用：后台到点检查不能可靠弹出浏览器权限询问。 */
+export async function requestNotificationPermission(): Promise<boolean> {
   try {
-    if (typeof Notification === 'undefined') return
-    if (Notification.permission === 'default') {
-      // iOS 上这一步通常需要用户手势，否则可能直接给 denied；拒绝也只是少一条通知
-      const permission = await Notification.requestPermission()
-      if (permission !== 'granted') return
-    } else if (Notification.permission !== 'granted') {
-      return
+    if (desktopBridge()?.isDesktop === true) return true
+    if (typeof Notification === 'undefined') return false
+    if (Notification.permission === 'granted') return true
+    if (Notification.permission === 'denied') return false
+    return (await Notification.requestPermission()) === 'granted'
+  } catch {
+    return false
+  }
+}
+
+/** 权限可由调用方要求申请；日程提醒会在表单用户手势中提前申请。 */
+export async function notifyNow(
+  title: string,
+  body: string,
+  options: { requestPermission?: boolean } = {},
+): Promise<boolean> {
+  try {
+    if (typeof Notification === 'undefined') return false
+    const desktop = desktopBridge()?.isDesktop === true
+    if (!desktop && Notification.permission === 'default' && options.requestPermission !== false) {
+      if ((await Notification.requestPermission()) !== 'granted') return false
     }
+    if (!desktop && Notification.permission !== 'granted') return false
     await deliver(title, body)
+    return true
   } catch {
     // 见文件头：通知不可用不算错误
+    return false
   }
 }
 
 async function deliver(title: string, body: string): Promise<void> {
-  if ('serviceWorker' in navigator) {
+  if (desktopBridge()?.isDesktop !== true && 'serviceWorker' in navigator) {
     const registration = await navigator.serviceWorker.getRegistration()
     if (registration) {
       await registration.showNotification(title, {

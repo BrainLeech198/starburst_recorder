@@ -5,6 +5,7 @@
  * 「周几命中」「昨天的勾不影响今天」这些规则才有单测兜着。
  */
 import type { ScheduleCheckIn, ScheduleItem } from '@/core/db/schema'
+import { newCode, stableCode } from '@/core/utils/id'
 
 /** 某个月的日期键列表（含首尾），日历补位时用不到，只用来遍历当月 */
 export function dateKeysOfMonth(monthKey: string): string[] {
@@ -27,7 +28,9 @@ export function occursOn(item: ScheduleItem, dateKey: string): boolean {
   if (item.repeat === 'none') return dateKey === item.dateKey
   if (item.endDate && dateKey > item.endDate) return false
   if (item.repeat === 'daily') return true
-  return item.weeklyDays.includes(weekdayOf(dateKey))
+  if (item.repeat === 'weekly') return item.weeklyDays.includes(weekdayOf(dateKey))
+  if (item.repeat === 'monthly') return item.monthlyDays?.includes(Number(dateKey.slice(8, 10))) ?? false
+  return item.yearlyDates?.includes(dateKey.slice(5)) ?? false
 }
 
 /** 某一天的全部日程，按时刻排序；全天（空时刻）排在最前 */
@@ -81,8 +84,10 @@ export function checkInFor(item: ScheduleItem, dateKey: string): ScheduleCheckIn
 /** 新打卡取当前时刻；编辑已完成的记录保留原时间，旧的逐日记录不伪造时间。 */
 export function recordedAtForCheckIn(item: ScheduleItem, dateKey: string, now = Date.now()): number | null {
   const existing = checkInFor(item, dateKey)
-  if (existing && existing.recordedAt !== null) return existing.recordedAt
-  if (isDoneOn(item, dateKey)) return item.repeat === 'none' ? item.doneAt : null
+  if (isDoneOn(item, dateKey)) {
+    if (existing && existing.recordedAt !== null) return existing.recordedAt
+    return item.repeat === 'none' ? item.doneAt : null
+  }
   return now
 }
 
@@ -97,10 +102,14 @@ export function checkInHistory(item: ScheduleItem): ScheduleCheckIn[] {
     .map((dateKey) => {
       const existing = byDate.get(dateKey)
       return {
+        code: existing && /^[0-9a-f]{7}$/i.test(existing.code ?? '')
+          ? existing.code.toLowerCase()
+          : stableCode(`${item.id}:${dateKey}`),
         dateKey,
         note: existing?.note ?? '',
         photos: existing?.photos ?? [],
-        recordedAt: existing?.recordedAt ?? (item.repeat === 'none' ? item.doneAt : null),
+        // null 可以代表用户明确把这条记录的时间清空；只有缺少记录时才回退一次性日程的 doneAt。
+        recordedAt: existing ? existing.recordedAt : item.repeat === 'none' ? item.doneAt : null,
       }
     })
     .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
@@ -111,15 +120,23 @@ export function checkInPatch(
   dateKey: string,
   value: Pick<ScheduleCheckIn, 'note' | 'photos'> | null,
   recordedAt?: number | null,
+  preserveEmpty = false,
+  recordCode?: string | null,
 ): Pick<ScheduleItem, 'checkIns'> {
   const existing = checkInFor(item, dateKey)
   const remaining = (item.checkIns ?? []).filter((checkIn) => checkIn.dateKey !== dateKey)
   const timestamp = recordedAt === undefined ? existing?.recordedAt ?? Date.now() : recordedAt
-  if (value && (value.note.trim() !== '' || value.photos.length > 0 || timestamp !== null)) {
+  const suppliedCode = recordCode && /^[0-9a-f]{7}$/i.test(recordCode) ? recordCode.toLowerCase() : null
+  if (value && (preserveEmpty || value.note.trim() !== '' || value.photos.length > 0 || timestamp !== null)) {
     remaining.push({
       ...value,
-      photos: [...value.photos],
+      code: existing && /^[0-9a-f]{7}$/i.test(existing.code ?? '')
+        ? existing.code.toLowerCase()
+        : existing
+          ? stableCode(`${item.id}:${dateKey}`)
+          : suppliedCode ?? newCode(),
       dateKey,
+      photos: [...value.photos],
       note: value.note.trim().slice(0, 500),
       recordedAt: timestamp,
     })
@@ -154,7 +171,7 @@ export function dueOn(items: ScheduleItem[], dateKey: string, clock: string): Sc
 /** 一次性日程的提醒只排给未来 30 天，避免给很久以后的事情也占通知位 */
 export function isRemindableLater(item: ScheduleItem, today: string): boolean {
   if (!item.remind || item.deletedAt !== null) return false
-  if (item.repeat !== 'none') return true
+  if (item.repeat !== 'none') return !item.endDate || item.endDate >= today
   const limit = shiftDayKey(today, 30)
   return item.dateKey >= today && item.dateKey <= limit
 }

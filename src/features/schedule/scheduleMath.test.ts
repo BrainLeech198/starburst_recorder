@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ScheduleItem } from '@/core/db/schema'
+import { stableCode } from '@/core/utils/id'
 import {
   countByDay,
   checkInFor,
+  checkInHistory,
   checkInPatch,
   dateKeysOfMonth,
   donePatch,
@@ -11,6 +13,8 @@ import {
   isRemindableLater,
   occursOn,
   occurrencesOn,
+  recordedAtForCheckIn,
+  undoCheckInPatch,
   weekdayOf,
 } from './scheduleMath'
 
@@ -25,6 +29,8 @@ function item(patch: Partial<ScheduleItem> = {}): ScheduleItem {
     note: '',
     repeat: 'none',
     weeklyDays: [],
+    monthlyDays: [],
+    yearlyDates: [],
     remind: false,
     doneAt: null,
     doneDays: [],
@@ -75,6 +81,25 @@ describe('occursOn', () => {
     expect(occursOn(row, '2026-11-04')).toBe(true) // 周三
   })
 
+  it('每月可选多个日期，短月份不会把不存在的 31 日移到月末', () => {
+    const row = item({ repeat: 'monthly', monthlyDays: [1, 3, 5, 7, 31] })
+    expect(occursOn(row, '2026-11-03')).toBe(true)
+    expect(occursOn(row, '2026-11-30')).toBe(false)
+    expect(occursOn(row, '2027-02-28')).toBe(false)
+    expect(occursOn(row, '2026-12-31')).toBe(true)
+  })
+
+  it('每年可选多个不同月份日期，02-29 只在闰年触发', () => {
+    const row = item({
+      repeat: 'yearly',
+      yearlyDates: ['01-01', '01-03', '01-06', '07-01', '08-01', '02-29'],
+    })
+    expect(occursOn(row, '2027-01-03')).toBe(true)
+    expect(occursOn(row, '2027-07-01')).toBe(true)
+    expect(occursOn(row, '2027-02-28')).toBe(false)
+    expect(occursOn(row, '2028-02-29')).toBe(true)
+  })
+
   it('回收站里的不算', () => {
     const row = item({ deletedAt: 123 })
     expect(occursOn(row, '2026-11-01')).toBe(false)
@@ -112,6 +137,11 @@ describe('完成状态', () => {
     expect(isDoneOn({ ...row, doneAt: 1 }, '2026-11-01')).toBe(true)
   })
 
+  it('一次性日程使用传入的打卡时间戳', () => {
+    const row = item()
+    expect(donePatch(row, '2026-11-01', true, 1_795_000_123_456).doneAt).toBe(1_795_000_123_456)
+  })
+
   it('定期任务按天记，昨天的勾不影响今天', () => {
     const row = item({ repeat: 'daily' })
     const patched = { ...row, ...donePatch(row, '2026-11-03', true) }
@@ -139,21 +169,78 @@ describe('打卡补充记录', () => {
     const row = item({
       repeat: 'daily',
       checkIns: [
-        { dateKey: '2026-11-02', note: '昨天', photos: [firstPhoto], recordedAt: 1 },
+        { code: '1111111', dateKey: '2026-11-02', note: '昨天', photos: [firstPhoto], recordedAt: 1 },
       ],
     })
-    const updated = { ...row, ...checkInPatch(row, '2026-11-03', { note: ' 复习 35 个词 ', photos: [secondPhoto] }) }
+    const updated = {
+      ...row,
+      ...checkInPatch(row, '2026-11-03', { note: ' 复习 35 个词 ', photos: [secondPhoto] }, 1234),
+    }
     expect(checkInFor(updated, '2026-11-02')?.note).toBe('昨天')
-    expect(checkInFor(updated, '2026-11-03')).toMatchObject({ note: '复习 35 个词', photos: [secondPhoto] })
+    expect(checkInFor(updated, '2026-11-03')).toMatchObject({
+      dateKey: '2026-11-03', note: '复习 35 个词', photos: [secondPhoto], recordedAt: 1234,
+    })
+    expect(checkInFor(updated, '2026-11-03')?.code).toMatch(/^[0-9a-f]{7}$/)
+  })
+
+  it('完成时保存毫秒时间戳，编辑已完成记录不会刷新时间', () => {
+    const row = item({ repeat: 'daily' })
+    expect(recordedAtForCheckIn(row, '2026-11-03', 1234)).toBe(1234)
+    const checkedIn = {
+      ...row,
+      doneDays: ['2026-11-03'],
+      ...checkInPatch(row, '2026-11-03', { note: '', photos: [] }, 1234),
+    }
+    expect(recordedAtForCheckIn(checkedIn, '2026-11-03', 5678)).toBe(1234)
+  })
+
+  it('查看历史按日期倒序排列，缺少真实时间的旧记录保持为空', () => {
+    const row = item({
+      repeat: 'daily',
+      doneDays: ['2026-11-02', '2026-11-04', '2026-11-03'],
+      checkIns: [
+        { code: '2222222', dateKey: '2026-11-02', note: '第二天', photos: [], recordedAt: 1234 },
+      ],
+    })
+    expect(checkInHistory(row)).toEqual([
+      { code: stableCode('s1:2026-11-04'), dateKey: '2026-11-04', note: '', photos: [], recordedAt: null },
+      { code: stableCode('s1:2026-11-03'), dateKey: '2026-11-03', note: '', photos: [], recordedAt: null },
+      { code: '2222222', dateKey: '2026-11-02', note: '第二天', photos: [], recordedAt: 1234 },
+    ])
+  })
+
+  it('撤销打卡清除时间但保留文字和照片', () => {
+    const photo = { id: 'p1', dataUrl: 'data:image/jpeg;base64,AA', width: 8, height: 6 }
+    const row = item({
+      repeat: 'daily',
+      doneDays: ['2026-11-02'],
+      checkIns: [{ code: '3333333', dateKey: '2026-11-02', note: '保留内容', photos: [photo], recordedAt: 1234 }],
+    })
+    const undone = {
+      ...row,
+      ...donePatch(row, '2026-11-02', false),
+      ...undoCheckInPatch(row, '2026-11-02'),
+    }
+    expect(checkInFor(undone, '2026-11-02')).toMatchObject({
+      code: '3333333', dateKey: '2026-11-02', note: '保留内容', photos: [photo], recordedAt: null,
+    })
+    expect(checkInHistory(undone)).toEqual([])
+  })
+
+  it('一次性日程的历史使用完成时间戳', () => {
+    const row = item({ doneAt: 1234 })
+    expect(checkInHistory(row)).toEqual([
+      { code: stableCode('s1:2026-11-01'), dateKey: '2026-11-01', note: '', photos: [], recordedAt: 1234 },
+    ])
   })
 
   it('清空选中日期的内容时不动其它日期', () => {
     const row = item({ repeat: 'daily', checkIns: [
-      { dateKey: '2026-11-02', note: '保留', photos: [], recordedAt: 1 },
-      { dateKey: '2026-11-03', note: '清掉', photos: [], recordedAt: 2 },
+      { code: '4444444', dateKey: '2026-11-02', note: '保留', photos: [], recordedAt: 1 },
+      { code: '5555555', dateKey: '2026-11-03', note: '清掉', photos: [], recordedAt: 2 },
     ] })
     expect(checkInPatch(row, '2026-11-03', null).checkIns).toEqual([
-      { dateKey: '2026-11-02', note: '保留', photos: [], recordedAt: 1 },
+      { code: '4444444', dateKey: '2026-11-02', note: '保留', photos: [], recordedAt: 1 },
     ])
   })
 })

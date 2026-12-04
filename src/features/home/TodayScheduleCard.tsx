@@ -13,49 +13,79 @@ import {
   donePatch,
   isDoneOn,
   occurrencesOn,
-  recordedAtForCheckIn,
   undoCheckInPatch,
 } from '@/features/schedule/scheduleMath'
 import { saveSchedule, schedules } from '@/features/schedule/scheduleRepo'
 import ScheduleCheckInDialog from '@/features/schedule/ScheduleCheckInDialog'
+
+const HOME_VISIBLE_ITEMS = 3
 
 export default function TodayScheduleCard() {
   const { t } = useI18n()
   const dayKey = todayKey()
   const scheduleResult = useLiveQuery(() => schedules(), [])
   const [checkInItem, setCheckInItem] = useState<ScheduleItem | null>(null)
+  const [showAll, setShowAll] = useState(false)
+  const storedItems = useMemo(() => scheduleResult ?? [], [scheduleResult])
+  const storedCheckInItem = checkInItem
+    ? storedItems.find((item) => item.id === checkInItem.id)
+    : undefined
+  const activeCheckInItem = checkInItem
+    ? storedCheckInItem && storedCheckInItem.updatedAt > checkInItem.updatedAt
+      ? storedCheckInItem
+      : checkInItem
+    : null
   const items = useMemo(
-    () => occurrencesOn(scheduleResult ?? [], dayKey),
-    [scheduleResult, dayKey],
+    () => occurrencesOn(storedItems, dayKey),
+    [storedItems, dayKey],
   )
   const doneCount = items.reduce((count, item) => count + Number(isDoneOn(item, dayKey)), 0)
   const progress = items.length === 0 ? 0 : Math.round((doneCount / items.length) * 100)
   const allDone = items.length > 0 && doneCount === items.length
+  const visibleItems = showAll ? items : items.slice(0, HOME_VISIBLE_ITEMS)
+  const hiddenCount = items.length - visibleItems.length
   const scheduleUrl = `/schedule?date=${dayKey}`
 
-  async function saveCheckIn(note: string, photos: DiaryImage[]) {
-    if (!checkInItem) return
-    const recordedAt = recordedAtForCheckIn(checkInItem, dayKey)
-    await saveSchedule({
-      ...checkInItem,
-      ...donePatch(checkInItem, dayKey, true, recordedAt ?? Date.now()),
-      ...checkInPatch(checkInItem, dayKey, { note, photos }, recordedAt),
+  async function saveCheckIn(
+    recordDateKey: string,
+    note: string,
+    photos: DiaryImage[],
+    recordedAt: number | null,
+    recordCode: string | null,
+  ) {
+    const item = activeCheckInItem
+    if (!item) return
+    const completionTime = recordedAt ?? (
+      item.repeat === 'none' && isDoneOn(item, recordDateKey)
+        ? item.doneAt ?? Date.now()
+        : Date.now()
+    )
+    const completedItem = {
+      ...item,
+      ...donePatch(item, recordDateKey, true, completionTime),
+    }
+    const savedItem = await saveSchedule({
+      ...completedItem,
+      ...checkInPatch(completedItem, recordDateKey, { note, photos }, recordedAt, true, recordCode),
     })
+    setCheckInItem(savedItem)
   }
 
-  async function undoCheckIn() {
-    if (!checkInItem) return
-    await saveSchedule({
-      ...checkInItem,
-      ...donePatch(checkInItem, dayKey, false),
-      ...undoCheckInPatch(checkInItem, dayKey),
+  async function undoCheckIn(recordDateKey: string) {
+    const item = activeCheckInItem
+    if (!item) return
+    const savedItem = await saveSchedule({
+      ...item,
+      ...donePatch(item, recordDateKey, false),
+      ...undoCheckInPatch(item, recordDateKey),
     })
+    setCheckInItem(savedItem)
   }
 
   return (
     <section
       aria-labelledby="home-today-checklist-title"
-      className="mt-5 w-full rounded-2xl border border-brand/25 bg-surface p-4"
+      className="w-full rounded-2xl border border-brand/25 bg-surface p-4"
     >
       <div className="flex items-start justify-between gap-3">
         <h2
@@ -110,11 +140,11 @@ export default function TodayScheduleCard() {
           )}
 
           {items.length > 0 && (
-            <ul className="m-0 mt-2 list-none divide-y divide-line p-0">
-              {items.map((item) => {
+            <ul id="home-today-checklist-items" className="m-0 mt-2 list-none divide-y divide-line p-0">
+              {visibleItems.map((item) => {
                 const done = isDoneOn(item, dayKey)
                 return (
-                  <li key={item.id}>
+                  <li key={item.id} className="py-1">
                     <button
                       type="button"
                       onClick={() => setCheckInItem(item)}
@@ -161,6 +191,20 @@ export default function TodayScheduleCard() {
             </ul>
           )}
 
+          {items.length > HOME_VISIBLE_ITEMS && (
+            <button
+              type="button"
+              aria-expanded={showAll}
+              aria-controls="home-today-checklist-items"
+              onClick={() => setShowAll((current) => !current)}
+              className="mt-2 min-h-10 w-full rounded-lg px-2 text-sm font-medium text-brand transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              {showAll
+                ? t('home.todayChecklist.collapse')
+                : t('home.todayChecklist.showMore', { count: hiddenCount })}
+            </button>
+          )}
+
           {allDone && (
             <p className="mb-0 mt-2 text-xs font-medium text-brand">
               {t('home.todayChecklist.complete')}
@@ -168,13 +212,13 @@ export default function TodayScheduleCard() {
           )}
         </>
       )}
-      {checkInItem && (
+      {activeCheckInItem && (
         <ScheduleCheckInDialog
-          title={checkInItem.title}
+          title={activeCheckInItem.title}
           dateKey={dayKey}
-          existing={checkInFor(checkInItem, dayKey)}
-          history={checkInHistory(checkInItem)}
-          completed={isDoneOn(checkInItem, dayKey)}
+          existing={checkInFor(activeCheckInItem, dayKey)}
+          history={checkInHistory(activeCheckInItem)}
+          completed={isDoneOn(activeCheckInItem, dayKey)}
           onClose={() => setCheckInItem(null)}
           onSave={saveCheckIn}
           onUndo={undoCheckIn}

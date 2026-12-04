@@ -180,26 +180,19 @@ VITE_AI_PROXY=https://starburst-ai-proxy.你的账号.workers.dev
 
 ---
 
-## 3. 通知：已经不会崩了，但「关掉应用也提醒」做不到
+## 3. 通知权限与投递
 
-**改了什么**：三处 `new Notification()` 全部换成 `notifyNow()`。
-iOS 16.4+ 定义了 `Notification` 对象但构造函数是空的，原来那句会直接抛 `TypeError`，
-训练页的调用点还没包 try，等于一进页面就可能中断。
+通知权限必须由用户操作触发。日程表单在用户勾选「到点提醒我」时申请系统通知权限；称重页选择称重日或调整提醒时间时也会申请权限并同步系统排程。到点检查只负责投递，不会临时弹授权请求。只有通知成功送出才写当天去重标记，权限不足或投递失败时下一分钟仍会重试。桌面 Electron 直接用系统通知，不走浏览器权限弹窗。
 
-**现在的行为**：
+**各平台行为**：
 
 | 平台 | 到点提醒 |
 | --- | --- |
-| 桌面（Electron） | 应用开着就弹 |
-| 安卓原生 | 预排本地通知，应用没开也弹 |
-| 网页版 / PWA | 应用开着才弹 |
+| 桌面（Electron） | 应用运行时检查，到点走系统通知 |
+| 安卓原生 | 用户授权后预排本地通知，应用没开也能弹；Android 12+ 未允许精确闹钟时称重提醒降级为可能延迟的通知；重复任务由原生闹钟逐次续排 |
+| 网页版 / PWA | 页面开着且已授权时检查并弹；关闭网页后需在设置 → 提醒开启 Web Push |
 
-**要「关掉也提醒」只剩一条路**：Web Push。已经做完并部署（见 §9）——需要配好推送中继
-（`VITE_PUSH_API` / `VITE_VAPID_PUBLIC_KEY` / `VITE_PUSH_TOKEN`），没配前两个时设置页里
-不会出现「提醒」入口。
-
-**已知限制**：iOS 上 `Notification.requestPermission()` 在没有用户手势时可能直接给 denied，
-所以首次进页面大概率拿不到权限。这不是 bug，是 Safari 的策略。
+Web Push 清单按设备本地日期范围匹配，支持每日、每周多选星期、每月多选日期和每年多选 `MM-DD`。推送中继需要重新部署才能识别月 / 年规则；客户端单独更新不会改变已经部署的 Worker。
 
 ---
 
@@ -332,13 +325,13 @@ node .local/verify-online.mjs
 | `public/sw.js` | `push` / `notificationclick`：收到就弹，点了回到应用 |
 | `worker/push/` | Cloudflare Worker + KV + Cron：`/subscribe`、`/unsubscribe`，每分钟扫一遍到点的提醒 |
 
-### 9.1 数据边界：只上传「时间 + 类别」
+### 9.1 数据边界：只上传时间、周期与类别
 
-服务器要在客户端不参与的情况下推送，就必须知道「几点推」。所以上传的是提醒位，
-不是提醒内容：
+服务器要在客户端不参与的情况下推送，就必须知道「几点推」和哪几天触发。所以上传的是
+时间、重复规则、起止日期与类别，不是提醒内容：
 
 ```json
-{ "id": "weigh-0", "category": "weigh", "time": "08:00", "weekdays": [1, 4] }
+{ "id": "schedule:abc", "category": "schedule", "time": "08:00", "monthlyDays": [1, 3, 7], "startDate": "2026-11-01", "endDate": "2027-06-30" }
 ```
 
 文案（`title` / `body`）是**订阅时客户端交上去的通用版本**，存在 KV 里随订阅一起走，
@@ -350,7 +343,7 @@ node .local/verify-online.mjs
 | 方案 | 上传什么 | 隐私 | 体验 |
 | --- | --- | --- | --- |
 | A 完整提醒 | 时间 + 标题 | 日程标题离开设备 | 与安卓原生一致 |
-| **B 只传时间** | **时间 + 类别** | **只知道「你设了 8:00 的提醒」** | **推送文案通用，得打开应用才知道是什么** |
+| **B 只传规则** | **时间 + 日期规则 + 类别** | **只知道「你设了 8:00 的哪些日期提醒」** | **推送文案通用，得打开应用才知道是什么** |
 | C 加密上传 | 密文 | 服务器看不到明文 | 最复杂，密钥轮换要自己管 |
 
 要改成 A 的话，设置页必须写清楚「提醒标题会经过服务器」，否则就是背着用户改隐私口径。
@@ -418,7 +411,7 @@ Web Push 只覆盖网页版 / PWA。**安卓与 Windows 安装包的用户收不
 
 ---
 
-## 10. 当前部署状态（2026-11-18）
+## 10. 当前部署状态（2026-11-29）
 
 | 项目 | 值 |
 | --- | --- |
@@ -496,3 +489,38 @@ Web Push 只覆盖网页版 / PWA。**安卓与 Windows 安装包的用户收不
 - **2026-11-15 v0.19.3**：标签 `v0.19.3`（提交 `dc5ef13`）已部署到生产 Pages，地址 `https://a9f4d5ba.starburst-recorder.pages.dev`，部署 ID `a9f4d5ba-99d7-407c-8580-1692c1c3b556`，构建号 `mwhp8umu`；正式域名线上验收 10/10，本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。
 
 - **2026-11-18 v0.20.0**：标签 `v0.20.0`（提交 `4ad7437`）已部署到生产 Pages，地址 `https://28851363.starburst-recorder.pages.dev`，部署 ID `28851363-9c9c-4f59-b0c8-5288aa411d6d`，构建号 `mwlt6484`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。
+
+- **2026-11-19 v0.21.0**：标签 `v0.21.0`（产品提交 `c1801ce`）已部署到生产 Pages，地址 `https://ccf04cef.starburst-recorder.pages.dev`，部署 ID `ccf04cef-2de1-42fc-bee0-603203298d24`，构建号 `mwndpvyr`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。
+
+- **2026-11-19 v0.21.1**：标签 `v0.21.1`（提交 `f087de9`）已部署到生产 Pages，地址 `https://70dcc309.starburst-recorder.pages.dev`，部署 ID `70dcc309-51c5-47e5-81e9-d9728dbb3f83`，构建号 `mwngek0h`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。
+
+- **2026-11-19 v0.21.2**：标签 `v0.21.2`（提交 `9e93ba8`）已部署到生产 Pages，地址 `https://9f172212.starburst-recorder.pages.dev`，部署 ID `9f172212-c081-4f00-85b7-abe3caa69902`，构建号 `mwniip6j`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。
+
+- **2026-11-19 v0.21.3**：标签 `v0.21.3`（产品提交 `db5b992`）已部署到生产 Pages，地址 `https://6510a993.starburst-recorder.pages.dev`，部署 ID `6510a993-2491-478c-8b65-67b1e55fb47a`，构建号 `mwnkejht`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。
+- **2026-11-20 v0.21.4**：标签 `v0.21.4`（产品提交 `5e65db0`）已部署到生产 Pages，地址 `https://f04e4ae1.starburst-recorder.pages.dev`，部署 ID `f04e4ae1-9f14-4b07-ad80-6c694c9c7828`，构建号 `mwns6rqv`；生产域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。首次紧随部署执行时 SW 尚未激活，稍后重跑全部通过。
+- **2026-11-20 v0.21.5**：标签 `v0.21.5`（产品提交 `c8abcd3`）已部署到生产 Pages，地址 `https://3756e747.starburst-recorder.pages.dev`，部署 ID `3756e747-0adc-4139-848c-5900c8098da5`，构建号 `mwntr14a`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。
+- **2026-11-20 v0.22.0**：标签 `v0.22.0`（产品提交 `1787891`）已部署到生产 Pages，地址 `https://2b9579dd.starburst-recorder.pages.dev`，部署 ID `2b9579dd-80a9-40a6-bd5c-95a38a4facd0`，构建号 `mwoj0x5w`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。官网说明与安装包下载由 GitHub Pages / Release 单独发布，不能用本部署代替。
+
+- **2026-11-20 v0.22.1**：标签 `v0.22.1`（产品提交 `26bb225`）已部署到生产 Pages，地址 `https://cb305a53.starburst-recorder.pages.dev`，部署 ID `cb305a53-5073-4445-9271-f39fdb4b779c`，构建号 `mwospaxm`；正式域名 `https://starburst-recorder.pages.dev` 线上验收 10/10，本地 PWA 探针 20/20；Service Worker 已激活并控制页面，推送中继鉴权与 `/health` 通过，测试订阅已删除。
+- **2026-11-21 v0.23.0**：标签 `v0.23.0`（产品提交 `30fe0cb`）已部署到生产 Pages，地址 `https://e137cda7.starburst-recorder.pages.dev`，部署 ID `e137cda7-02c3-4d29-afff-31c25fac393a`，构建号 `mwpwhamk`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送中继鉴权与 `/health` 通过，测试订阅已删除。
+- **2026-11-21 v0.23.1**：标签 `v0.23.1`（产品提交 `2cebb2f`）已部署到生产 Pages，地址 `https://3a1b6423.starburst-recorder.pages.dev`，部署 ID `3a1b6423-26f4-408c-969e-bbc7476ece75`，构建号 `mwq9xmro`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。
+
+- **2026-11-21 v0.23.2**：标签 `v0.23.2`（产品提交 `9a5ab50`）已部署到生产 Pages，地址 `https://692d09a9.starburst-recorder.pages.dev`，部署 ID `692d09a9-8dcb-4311-a2db-f3fc36430353`，构建号 `mwqa6bat`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。支持多日期重复的推送中继已部署，Worker 版本 `90771581-48cb-49f1-9523-345d4639a1b7`。未连接 Android 真机，尚未实测通知实际弹出。
+- **2026-11-21 v0.23.3**：标签 `v0.23.3`（产品提交 `b182915`）已部署到生产 Pages，地址 `https://1e32ebd2.starburst-recorder.pages.dev`，部署 ID `1e32ebd2-5186-4c04-affb-266118b8d4a6`，构建号 `mwqbkosb`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。部署使用 Wrangler 4.150.0。
+
+- **2026-11-22 v0.23.4**：标签 `v0.23.4`（发布准备提交 `17fd213`）已部署到生产 Pages，地址 `https://00efce37.starburst-recorder.pages.dev`，部署 ID `00efce37-c3e5-4047-a0b1-06612ad6eabe`，构建号 `mwrmtady`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。Wrangler 4.161.0。
+- **2026-11-22 v0.23.5**：标签 `v0.23.5`（发布准备提交 `77ae046`）已部署到生产 Pages，地址 `https://cd91c583.starburst-recorder.pages.dev`，部署 ID `cd91c583-9521-439e-8220-f4f874cf427f`，构建号 `mwrozk1t`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。Wrangler 4.161.0。
+- **2026-11-22 v0.23.6**：标签 `v0.23.6`（产品提交 `3489933`）已部署到生产 Pages，地址 `https://f4df0154.starburst-recorder.pages.dev`，部署 ID `f4df0154-8748-48fe-a107-cfe32b087013`，构建号 `mwrugiq3`；正式域名线上验收 10/10、本地 PWA 探针 20/20；Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。Wrangler 4.161.0。
+
+- **2026-11-22 v0.23.7**：标签 `v0.23.7`（产品提交 `7699847`）已部署到生产 Pages，地址 `https://7ee5390d.starburst-recorder.pages.dev`，部署 ID `7ee5390d-279d-4a2d-8d73-b8b20407768e`，构建号 `mwrvw6i5`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。Wrangler 4.161.0。
+- **2026-11-22 v0.23.8**：标签 `v0.23.8`（产品提交 `a97f4ee`）已部署到生产 Pages，地址 `https://5a7b536d.starburst-recorder.pages.dev`，部署 ID `5a7b536d-52b8-43bb-997f-194af0dd480c`，构建号 `mwrxihug`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。首次紧随部署运行时 Service Worker 尚未激活，稍后重跑全部通过。Wrangler 4.161.0。
+- **2026-11-22 v0.23.9**：标签 `v0.23.9`（产品提交 `3d5c209`）已部署到生产 Pages，地址 `https://f8c2293f.starburst-recorder.pages.dev`，部署 ID `f8c2293f-a4db-4f84-8563-5351f6e6e7ae`，构建号 `mwryuh8u`；本地 PWA 探针 20/20。线上探针首次运行时 Service Worker 尚在安装，等待 6 秒时 8/10；延长激活等待后 10/10，Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。Wrangler 4.161.0。
+- **2026-11-22 v0.23.10**：标签 `v0.23.10`（产品提交 `a02932c`）已部署到生产 Pages，地址 `https://f98a8456.starburst-recorder.pages.dev`，部署 ID `f98a8456-9436-479f-86b0-0c76fe06919c`，构建号 `mwrzxy4i`；正式域名 `https://starburst-recorder.pages.dev` 线上验收 10/10，本地 PWA 探针 20/20；Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。首次紧随部署检查时 Service Worker 尚在安装，等待 13 秒后复测全部通过。Wrangler 4.161.0。
+- **2026-11-23 v0.23.11**：标签 v0.23.11（产品提交 540be87）已部署到生产 Pages，地址 https://5418b3d8.starburst-recorder.pages.dev，部署 ID 5418b3d8-2567-4eaa-9eb4-ddf0af35c3e0，构建号 mwspfhij；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 /health 通过，测试订阅已删除。Wrangler 4.161.0。
+- **2026-11-23 v0.23.12**：标签 v0.23.12（产品提交 d0c981b）已部署到生产 Pages，地址 https://1f62feac.starburst-recorder.pages.dev，部署 ID 1f62feac-3bb7-43ba-a07c-a2170a2ca544，构建号 mwsseoqx；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 /health 通过，测试订阅已删除。Wrangler 4.161.0。
+- **2026-11-23 v0.23.13**：标签 v0.23.13（发布准备提交 cff65f6，产品修正提交 aa66c85）已部署到生产 Pages，地址 https://9505e20b.starburst-recorder.pages.dev，部署 ID 9505e20b-1e87-4c81-9566-bdb5e36639b8，构建号 mwt0lb6r；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 /health 通过，测试订阅已删除。Wrangler 4.161.0。
+- **2026-11-23 v0.23.14**：标签 v0.23.14（发布准备提交 b465085）已部署到生产 Pages，地址 https://887bf3d6.starburst-recorder.pages.dev，部署 ID 887bf3d6-2b8d-4936-8475-3e751995d83a，构建号 mwt3p34n；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 /health 通过，测试订阅已删除。Wrangler 4.161.0。
+- **2026-11-23 v0.23.15**：标签 v0.23.15（发布准备提交 fab2445）已部署到生产 Pages，地址 https://7669f5ae.starburst-recorder.pages.dev，部署 ID 7669f5ae-dd0c-4886-b360-b4689c49210d，构建号 mwt9g818；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 /health 通过，测试订阅已删除。Wrangler 4.161.0。
+- **2026-11-29 v0.23.16**：标签 v0.23.16（发布准备提交 ec20708）已部署到生产 Pages，地址 https://d5e63ce8.starburst-recorder.pages.dev，部署 ID d5e63ce8-f587-41a0-b54f-6207a267cbb1，构建号 mx1i90n2；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 /health 通过，测试订阅已删除。Wrangler 4.161.0。
+
+- **2026-11-29 v0.23.17**：标签 `v0.23.17`（发布准备提交 `0f286da`）已部署到生产 Pages，地址 `https://a4237955.starburst-recorder.pages.dev`，部署 ID `a4237955-67d1-49e0-9f88-2af440a23029`，构建号 `mx1s0yjf`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。Wrangler 4.161.0。
