@@ -45,6 +45,7 @@ export function trainingFromTemplate(
       sets: exercise.sets.map((set) => ({ ...set })),
     })),
     durationMin: template.durationMin,
+    kcalBurned: null,
     feeling: null,
     note: '',
     createdAt: now,

@@ -32,8 +32,8 @@ export function buildIntakeShare(intake: HealthIntake): ShareIntakeDoc {
 }
 
 export function buildFinanceShare(entry: FinanceEntry): ShareFinanceDoc {
-  const { dateKey, time, kind, category, name, amount, photo, note } = entry
-  return { app: SHARE_APP, v: SHARE_VERSION, kind: 'finance', title: name, createdAt: Date.now(), data: { dateKey, time, kind, category, name, amount, photo, note } }
+  const { dateKey, time, kind, category, name, amount, photos, note } = entry
+  return { app: SHARE_APP, v: SHARE_VERSION, kind: 'finance', title: name, createdAt: Date.now(), data: { dateKey, time, kind, category, name, amount, photos, note } }
 }
 
 function unpackImages(content: string, images: ShareDiaryDoc['data']['images']): { content: string; images: DiaryImage[] } {

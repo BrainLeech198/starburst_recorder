@@ -32,6 +32,9 @@ function normalizeClock(value: string) {
   return /^\d{2}:\d{2}$/.test(value) ? `${value}:00` : value
 }
 
+/** 票据照片上限，跟日记图片一致 */
+const MAX_PHOTOS = 9
+
 export default function FinanceEntryDialog({
   entry = null,
   defaultDate,
@@ -54,7 +57,7 @@ export default function FinanceEntryDialog({
   const [note, setNote] = useState(entry?.note ?? '')
   const [dateKey, setDateKey] = useState(entry?.dateKey ?? defaultDate)
   const [time, setTime] = useState(entry?.time ?? nowClock())
-  const [photo, setPhoto] = useState<string | null>(entry?.photo ?? null)
+  const [photos, setPhotos] = useState<string[]>(entry?.photos ?? [])
   const [photoPicking, setPhotoPicking] = useState(false)
   const [photoUploading, setPhotoUploading] = useState(false)
   const [photoError, setPhotoError] = useState('')
@@ -73,12 +76,22 @@ export default function FinanceEntryDialog({
     setCategory(categoriesOf(next)[0].id)
   }
 
-  async function uploadPhoto(file: File | undefined) {
-    if (!file) return
+  async function uploadPhotos(files: File[]) {
+    if (files.length === 0) return
     setPhotoUploading(true)
     setPhotoError('')
     try {
-      setPhoto(await compressFinancePhoto(file))
+      const room = MAX_PHOTOS - photos.length
+      if (room <= 0) {
+        setPhotoError(t('finance.photoLimit'))
+        return
+      }
+      const compressed: string[] = []
+      for (const file of files.slice(0, room)) {
+        compressed.push(await compressFinancePhoto(file))
+      }
+      if (files.length > room) setPhotoError(t('finance.photoLimit'))
+      setPhotos((current) => [...current, ...compressed].slice(0, MAX_PHOTOS))
     } catch (failure) {
       setPhotoError((failure as Error).message || t('finance.photoFailed'))
     } finally {
@@ -93,7 +106,7 @@ export default function FinanceEntryDialog({
       return
     }
     const shot = await takeNativePhoto()
-    if (shot) void uploadPhoto(shot)
+    if (shot) void uploadPhotos([shot])
   }
 
   async function submit() {
@@ -113,7 +126,7 @@ export default function FinanceEntryDialog({
           category,
           name: displayName,
           amount: roundMoney(amount),
-          photo,
+          photos,
           note: note.trim(),
         }
       : {
@@ -125,7 +138,7 @@ export default function FinanceEntryDialog({
           category,
           name: displayName,
           amount: roundMoney(amount),
-          photo,
+          photos,
           note: note.trim(),
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -239,23 +252,33 @@ export default function FinanceEntryDialog({
           </label>
         </div>
 
-        {/* 票据照片：按模块图片设置处理后跟着记录保存 */}
-        <div className="mt-3 flex items-start gap-3 rounded-xl border border-line bg-surface-2 p-2.5">
-          {photo ? (
-            <PhotoPreview
-              src={photo}
-              alt={t('finance.photo')}
-              className="h-16 w-16 rounded-lg"
-              wrapperClassName="shrink-0"
-            />
-          ) : (
-            <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-line px-1 text-center text-[11px] text-muted">
-              {t('finance.photo')}
-            </span>
+        {/* 票据照片：最多 9 张，按模块图片设置处理后跟着记录保存 */}
+        <div className="mt-3 rounded-xl border border-line bg-surface-2 p-2.5">
+          <p className="m-0 text-[11px] text-muted">{t('finance.photoHint')}</p>
+          {photos.length > 0 && (
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {photos.map((src, index) => (
+                <div key={`${index}-${src.slice(0, 32)}`} className="relative">
+                  <PhotoPreview
+                    src={src}
+                    alt={t('finance.photo')}
+                    wrapperClassName="w-full"
+                    className="aspect-square w-full rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    aria-label={t('finance.photoRemove')}
+                    onClick={() => setPhotos((current) => current.filter((_, i) => i !== index))}
+                    className="absolute right-1 top-1 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white"
+                  >
+                    <Icon name="close" className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
           )}
-          <div className="min-w-0 flex-1">
-            <p className="m-0 text-[11px] text-muted">{t('finance.photoHint')}</p>
-            <div className="mt-1.5 flex flex-wrap gap-2">
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            {photos.length < MAX_PHOTOS && (
               <button
                 type="button"
                 disabled={photoUploading}
@@ -263,35 +286,32 @@ export default function FinanceEntryDialog({
                 className={`${OUTLINE_BUTTON} px-2 py-1 text-xs`}
               >
                 <Icon name="image" />
-                {photoUploading
-                  ? t('finance.photoUploading')
-                  : photo
-                    ? t('finance.photoReplace')
-                    : t('finance.photoAdd')}
+                {photoUploading ? t('finance.photoUploading') : t('finance.photoAdd')}
               </button>
-              {photo && (
-                <button
-                  type="button"
-                  onClick={() => setPhoto(null)}
-                  className="rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:text-danger"
-                >
-                  {t('finance.photoRemove')}
-                </button>
-              )}
-            </div>
-            {photoError !== '' && <ErrorNote>{photoError}</ErrorNote>}
+            )}
+            {photos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPhotos([])}
+                className="rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:text-danger"
+              >
+                {t('finance.photoRemove')}
+              </button>
+            )}
           </div>
+          {photoError !== '' && <ErrorNote>{photoError}</ErrorNote>}
         </div>
 
         <input
           ref={photoFileRef}
           type="file"
           accept="image/*"
+          multiple
           className="hidden"
           onChange={(event) => {
-            const file = event.target.files?.[0]
+            const files = [...(event.target.files ?? [])]
             event.target.value = ''
-            void uploadPhoto(file)
+            void uploadPhotos(files)
           }}
         />
         <input
@@ -303,7 +323,7 @@ export default function FinanceEntryDialog({
           onChange={(event) => {
             const file = event.target.files?.[0]
             event.target.value = ''
-            void uploadPhoto(file)
+            if (file) void uploadPhotos([file])
           }}
         />
         {photoPicking && (

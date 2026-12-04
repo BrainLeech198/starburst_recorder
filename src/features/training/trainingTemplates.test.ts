@@ -8,7 +8,7 @@ const workout: HealthTraining = {
     id: 'ex1', name: '俯卧撑', kind: 'strength', muscle: 'chest',
     sets: [{ reps: 10, weightKg: null, durationSec: null, restSec: 60, rpe: 6 }],
     durationMin: null, distanceKm: null, note: '',
-  }], durationMin: 30, feeling: 4, note: '最近状态好',
+  }], durationMin: 30, kcalBurned: null, feeling: 4, note: '最近状态好',
   createdAt: 1, updatedAt: 2, deletedAt: null,
 }
 

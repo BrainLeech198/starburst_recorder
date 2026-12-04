@@ -69,6 +69,12 @@ function clockText(value: unknown, fallback: string) {
 /** 一夜最多记这么多次夜醒，防止手改的备份把弹窗撑爆 */
 const MAX_WAKE_EVENTS = 20
 
+/** 睡眠分期分钟：只认 0–1440 的整数，缺失或坏值算没记 */
+function stageMinutes(value: unknown): number | null {
+  const parsed = nullableNumber(value)
+  return parsed !== null && parsed >= 0 && parsed <= 1440 ? Math.floor(parsed) : null
+}
+
 /** 一天最多记这么多次小憩，同样挡住手改的备份 */
 const MAX_NAPS = 10
 
@@ -438,6 +444,7 @@ export function pickTraining(raw: unknown): HealthTraining | null {
     title: text(item.title),
     exercises: pickExercises(item.exercises),
     durationMin: setNumber(item.durationMin, 0, 1440),
+    kcalBurned: setNumber(item.kcalBurned, 0, 10000),
     feeling: setNumber(item.feeling, 1, 5),
     note: text(item.note),
     createdAt: number(item.createdAt, Date.now()),
@@ -653,6 +660,10 @@ export function pickSleep(raw: unknown): HealthSleep | null {
     wakeTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(wakeTime) ? wakeTime : '',
     // 只认 1–5，越界或缺失都算没评
     quality: quality !== null && quality >= 1 && quality <= 5 ? quality : null,
+    // 睡眠分期：缺失或坏值算没记，不把缺项补成 0
+    deepMinutes: stageMinutes(item.deepMinutes),
+    lightMinutes: stageMinutes(item.lightMinutes),
+    remMinutes: stageMinutes(item.remMinutes),
     // 逐条夜醒；旧备份没有这个字段时留空数组，下面再用旧口径兜底
     wakeEvents: pickWakeEvents(item.wakeEvents),
     // 白日小憩；旧备份没有这个字段时留空数组
@@ -713,6 +724,19 @@ export function pickMeasurement(raw: unknown): HealthMeasurement | null {
   }
 }
 
+/**
+ * 收票据图：新版存 photos 数组；旧备份只有单张 photo 字段，读成一张的数组。
+ * 非 data:image/ 的一律丢掉，超出上限截断。
+ */
+export function pickFinancePhotos(item: Record<string, unknown>): string[] {
+  if (Array.isArray(item.photos)) {
+    return item.photos
+      .filter((value): value is string => typeof value === 'string' && value.startsWith('data:image/'))
+      .slice(0, MAX_IMAGES)
+  }
+  return typeof item.photo === 'string' && item.photo.startsWith('data:image/') ? [item.photo] : []
+}
+
 export function pickFinance(raw: unknown): FinanceEntry | null {
   if (!raw || typeof raw !== 'object') return null
   const item = raw as Record<string, unknown>
@@ -738,8 +762,7 @@ export function pickFinance(raw: unknown): FinanceEntry | null {
     category: text(item.category),
     name: text(item.name),
     amount: Math.abs(number(item.amount, 0)),
-    photo:
-      typeof item.photo === 'string' && item.photo.startsWith('data:image/') ? item.photo : null,
+    photos: pickFinancePhotos(item),
     note: text(item.note),
     createdAt,
     updatedAt: number(item.updatedAt, Date.now()),
@@ -784,12 +807,20 @@ export function pickSchedule(raw: unknown): ScheduleItem | null {
           const checkIn = rawCheckIn as Record<string, unknown>
           const checkInDate = dateKey(checkIn.dateKey)
           if (!checkInDate) return null
-          const photos = checkIn.photo ? pickImages([checkIn.photo]) : []
+          // 旧备份的打卡是单张 photo，读回成一张的数组
+          const photos = Array.isArray(checkIn.photos)
+            ? pickImages(checkIn.photos)
+            : checkIn.photo
+              ? pickImages([checkIn.photo])
+              : []
           return {
             dateKey: checkInDate,
             note: text(checkIn.note).slice(0, 500),
-            photo: photos[0] ?? null,
-            recordedAt: number(checkIn.recordedAt, Date.now()),
+            photos,
+            recordedAt:
+              typeof checkIn.recordedAt === 'number' && Number.isFinite(checkIn.recordedAt)
+                ? checkIn.recordedAt
+                : null,
           }
         })
         .filter((checkIn): checkIn is NonNullable<typeof checkIn> => checkIn !== null)

@@ -454,7 +454,7 @@ const finance = (id: string, extra: Partial<FinanceEntry> = {}): FinanceEntry =>
   category: 'food',
   name: '午饭',
   amount: 25,
-  photo: null,
+  photos: [],
   note: '',
   createdAt: 100,
   updatedAt: 100,
@@ -470,7 +470,7 @@ describe('经济块的导入冲突', () => {
 
   it('同一笔改了金额或票据 → 一处冲突，摘要里能看出差别', () => {
     const found = findFinanceConflicts(
-      [finance('f1', { amount: 30, photo: 'data:image/png;base64,x' })],
+      [finance('f1', { amount: 30, photos: ['data:image/png;base64,x'] })],
       [finance('f1')],
     )
     expect(found).toHaveLength(1)

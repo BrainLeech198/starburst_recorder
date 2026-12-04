@@ -302,7 +302,7 @@ describe('桌面端搜索与共享规则一致', () => {
     })
     call('saveFinance', {
       id: 'n1', code: 'N000001', dateKey: '2026-10-01', time: '12:00:00', kind: 'expense',
-      category: 'food', name: '黄焖鸡', amount: 28, photo: image, note: '',
+      category: 'food', name: '黄焖鸡', amount: 28, photos: [image], note: '',
       createdAt: T, updatedAt: T, deletedAt: null,
     })
 
@@ -318,7 +318,7 @@ describe('桌面端搜索与共享规则一致', () => {
     expect(backup.entries.find((item) => item.id === 'e1')?.images[0]?.dataUrl).toBe(image)
     expect(backup.foods.find((item) => item.id === 'fd1')?.photo).toBe(image)
     expect(backup.meals.find((item) => item.id === 'm1')?.photo).toBe(image)
-    expect(backup.finance.find((item) => item.id === 'n1')?.photo).toBe(image)
+    expect(backup.finance.find((item) => item.id === 'n1')?.photos).toEqual([image])
   })
 
   it('关键词命中十类记录', () => {

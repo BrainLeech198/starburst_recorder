@@ -31,9 +31,9 @@ export function briefStamp(stamp: DiaryStamp | DiaryStampBrief): DiaryStampBrief
 
 export function briefFinance(entry: FinanceEntry | FinanceEntryBrief): FinanceEntryBrief {
   const fields = { ...entry }
-  const photo = 'photo' in entry ? entry.photo : null
-  delete (fields as Partial<FinanceEntry>).photo
-  return { ...fields, hasPhoto: 'hasPhoto' in entry ? entry.hasPhoto : Boolean(photo) }
+  const photos = 'photos' in entry ? entry.photos : []
+  delete (fields as Partial<FinanceEntry>).photos
+  return { ...fields, hasPhoto: 'hasPhoto' in entry ? entry.hasPhoto : photos.length > 0 }
 }
 
 export function briefFood(food: HealthFood): HealthFoodBrief {

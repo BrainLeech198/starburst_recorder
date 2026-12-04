@@ -75,7 +75,7 @@ import {
 import { addFinance } from '@/features/finance/financeRepo'
 import FoodSortControls from './FoodSortControls'
 import type { FoodSortDirection, FoodSortKey } from './foodSort'
-import { sortFoodCatalog } from './foodSort'
+import { foodMatchesQuery, sortFoodCatalog } from './foodSort'
 import FoodPhotoThumbnail from './FoodPhotoThumbnail'
 
 
@@ -201,6 +201,7 @@ export default function IntakeDialog({
   dateKey,
   intakes,
   derived,
+  onSaved,
   onClose,
 }: {
   dateKey: string
@@ -208,6 +209,8 @@ export default function IntakeDialog({
   intakes: HealthIntake[]
   /** 推算 TDEE，问 AI 时作为参考线 */
   derived?: number | null
+  /** 所有记录写入成功后调用；取消或关闭不会调用 */
+  onSaved?: () => void
   onClose: () => void
 }) {
   const { t } = useI18n()
@@ -240,6 +243,8 @@ export default function IntakeDialog({
 
   /** picker 的搜索与选中 */
   const [query, setQuery] = useState('')
+  /** 按食物标签筛选；null 表示不限 */
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [sortKey, setSortKey] = useState<FoodSortKey>('name')
   const [sortDirection, setSortDirection] = useState<FoodSortDirection>('asc')
   const [foodPage, setFoodPage] = useState({ key: '', count: FOOD_PAGE_SIZE })
@@ -283,9 +288,22 @@ export default function IntakeDialog({
     () => sortFoodCatalog(foods ?? [], sortKey, sortDirection),
     [foods, sortKey, sortDirection],
   )
+  /** 食物库里出现过的标签，供筛选条 */
+  const foodTags = useMemo(
+    () =>
+      [...new Set((foods ?? []).flatMap((item) => item.tags))].sort((a, b) =>
+        a.localeCompare(b, 'zh-CN', { numeric: true, sensitivity: 'base' }),
+      ),
+    [foods],
+  )
   const list = useMemo(
-    () => sortedFoods.filter((item) => item.name.toLowerCase().includes(keyword)),
-    [sortedFoods, keyword],
+    () =>
+      sortedFoods.filter(
+        (item) =>
+          foodMatchesQuery(item.name, item.tags, keyword) &&
+          (tagFilter === null || item.tags.includes(tagFilter)),
+      ),
+    [sortedFoods, keyword, tagFilter],
   )
   /** 当前搜索结果里带照片的，点缩略图时按这个顺序左右翻 */
   const photoFoods = useMemo(() => list.filter((item) => item.hasPhoto), [list])
@@ -297,7 +315,7 @@ export default function IntakeDialog({
     () => sortedMeals.filter((item) => item.name.toLowerCase().includes(keyword)),
     [sortedMeals, keyword],
   )
-  const pickerResultKey = `${keyword}\u0000${sortKey}\u0000${sortDirection}`
+  const pickerResultKey = `${keyword}\u0000${tagFilter ?? 'all'}\u0000${sortKey}\u0000${sortDirection}`
   const visibleFoodCount = foodPage.key === pickerResultKey ? foodPage.count : FOOD_PAGE_SIZE
   const visibleMealCount = mealPage.key === pickerResultKey ? mealPage.count : MEAL_PAGE_SIZE
   const visibleFoods = list.slice(0, visibleFoodCount)
@@ -947,13 +965,14 @@ export default function IntakeDialog({
         category: 'food',
         name,
         amount: Math.round(cost * totalServings * 100) / 100,
-        photo: null,
+        photos: [],
         note: '',
         createdAt: now,
         updatedAt: now,
         deletedAt: null,
       })
     }
+    onSaved?.()
     onClose()
   }
 
@@ -1476,6 +1495,35 @@ export default function IntakeDialog({
               placeholder={t('intake.search')}
               className={INPUT}
             />
+            {foodTags.length > 0 && (
+              <div
+                role="group"
+                aria-label={t('foods.filterTags')}
+                className="flex gap-1.5 overflow-x-auto pb-1"
+              >
+                {[
+                  { value: null, label: t('foods.filterAll') },
+                  ...foodTags.map((tag) => ({ value: tag, label: tag })),
+                ].map((item) => {
+                  const active = tagFilter === item.value
+                  return (
+                    <button
+                      key={item.value === null ? 'filter:all' : `tag:${item.value}`}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setTagFilter(item.value)}
+                      className={`shrink-0 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                        active
+                          ? 'border-brand bg-brand/10 text-brand'
+                          : 'border-line bg-surface text-muted hover:text-fg'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
             <FoodSortControls
               sortKey={sortKey}
               direction={sortDirection}

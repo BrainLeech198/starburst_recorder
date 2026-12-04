@@ -1,4 +1,5 @@
 import type { HealthTraining } from '@/core/db/schema'
+import { exerciseKeyOf, resolveExercise } from './exerciseLibrary'
 
 export interface TrainingComparison {
   exerciseName: string
@@ -9,8 +10,8 @@ export interface TrainingComparison {
   currentMaxLoadKg: number | null
 }
 
-function exerciseMax(exercises: HealthTraining['exercises'], name: string) {
-  const matches = exercises.filter((exercise) => exercise.name.trim().toLocaleLowerCase() === name)
+function exerciseMax(exercises: HealthTraining['exercises'], key: string) {
+  const matches = exercises.filter((exercise) => exerciseKeyOf(exercise.name) === key)
   const reps = matches.flatMap((exercise) => exercise.sets.map((set) => set.reps))
     .filter((value): value is number => value !== null)
   const loads = matches.flatMap((exercise) => exercise.sets.map((set) => set.weightKg))
@@ -21,7 +22,7 @@ function exerciseMax(exercises: HealthTraining['exercises'], name: string) {
   }
 }
 
-/** Compare only same-named movements and return the previous matching session per movement. */
+/** Compare only the same canonical movement and return the previous matching session per movement. */
 export function compareTrainingWithHistory(
   current: HealthTraining,
   history: HealthTraining[],
@@ -34,19 +35,19 @@ export function compareTrainingWithHistory(
   const results: TrainingComparison[] = []
 
   for (const exercise of current.exercises) {
-    const name = exercise.name.trim()
-    const key = name.toLocaleLowerCase()
-    if (key === '' || seen.has(key)) continue
+    const resolved = resolveExercise(exercise.name)
+    const key = resolved.key
+    if (key === 'custom:' || seen.has(key)) continue
     seen.add(key)
     const oldTraining = previous.find((item) =>
-      item.exercises.some((candidate) => candidate.name.trim().toLocaleLowerCase() === key),
+      item.exercises.some((candidate) => exerciseKeyOf(candidate.name) === key),
     )
     if (!oldTraining) continue
     const oldValues = exerciseMax(oldTraining.exercises, key)
     const newValues = exerciseMax(current.exercises, key)
     if (oldValues.reps === null && oldValues.load === null) continue
     results.push({
-      exerciseName: name,
+      exerciseName: resolved.name,
       previousDateKey: oldTraining.dateKey,
       previousMaxReps: oldValues.reps,
       currentMaxReps: newValues.reps,

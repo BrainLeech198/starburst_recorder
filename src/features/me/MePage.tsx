@@ -9,6 +9,7 @@ import { useI18n } from '@/shared/i18n/context'
 import { APP_VERSION } from '@/core/version'
 import { useUpdate } from '@/features/update/UpdateProvider'
 import { useUrgentNoticeCount } from '@/features/notices/useUrgentNoticeCount'
+import { isWebApp } from '@/platform/pwa'
 
 export default function MePage() {
   const { t } = useI18n()
@@ -53,6 +54,14 @@ export default function MePage() {
         />
         <SettingRow to="/me/agent" emoji="✨" title={t('me.agent')} hint={t('me.agentHint')} />
         <SettingRow to="/me/older" emoji="💐" title={t('me.care')} hint={t('me.careHint')} />
+        {isWebApp() && (
+          <SettingRow
+            to="/me/app"
+            emoji="📲"
+            title={t('me.appDownload')}
+            hint={t('me.appDownloadHint')}
+          />
+        )}
         <SettingRow
           to="/me/version"
           emoji="🏷️"

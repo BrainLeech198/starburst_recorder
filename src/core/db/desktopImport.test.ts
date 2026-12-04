@@ -381,7 +381,7 @@ describe('桌面端 SQLite 分块导入', () => {
     expect(after.meals[0].items).toEqual([{ foodId: 'f1', grams: 150 }])
   })
 
-  it('睡眠分块往返后小憩一次不丢', () => {
+  it('睡眠分块往返后小憩与分期一次不丢', () => {
     const naps = [
       { start: '13:00', end: '13:40' },
       { start: '17:10', end: '17:30' },
@@ -393,6 +393,9 @@ describe('桌面端 SQLite 分块导入', () => {
       bedtime: '23:10',
       wakeTime: '07:05',
       quality: 4,
+      deepMinutes: 119,
+      lightMinutes: 300,
+      remMinutes: 58,
       wakeEvents: [],
       naps,
       wakeCount: null,
@@ -414,8 +417,18 @@ describe('桌面端 SQLite 分块导入', () => {
       },
     })
 
-    const after = call<{ sleeps: Array<{ naps: unknown }> }>('exportAllData')
+    const after = call<{
+      sleeps: Array<{
+        naps: unknown
+        deepMinutes: number | null
+        lightMinutes: number | null
+        remMinutes: number | null
+      }>
+    }>('exportAllData')
     expect(after.sleeps[0].naps).toEqual(naps)
+    expect(after.sleeps[0].deepMinutes).toBe(119)
+    expect(after.sleeps[0].lightMinutes).toBe(300)
+    expect(after.sleeps[0].remMinutes).toBe(58)
   })
 
   it('训练分块往返后动作、每组数字与空值都还在', () => {
@@ -456,6 +469,7 @@ describe('桌面端 SQLite 分块导入', () => {
         },
       ],
       durationMin: 45,
+      kcalBurned: null,
       feeling: 4,
       note: '状态不错',
       createdAt: 1_700_000_000_000,
@@ -499,7 +513,7 @@ describe('桌面端 SQLite 分块导入', () => {
       category: 'food',
       name: '午饭',
       amount: 25,
-      photo: 'data:image/png;base64,CCCC',
+      photos: ['data:image/png;base64,CCCC'],
       note: '',
       createdAt: 1_700_000_000_000,
       updatedAt: 1_700_000_000_000,
@@ -511,7 +525,7 @@ describe('桌面端 SQLite 分块导入', () => {
 
     const after = call<{ finance: Array<Record<string, unknown>> }>('exportAllData')
     expect(after.finance[0].time).toBe('12:34:56')
-    expect(after.finance[0].photo).toBe('data:image/png;base64,CCCC')
+    expect(after.finance[0].photos).toEqual(['data:image/png;base64,CCCC'])
   })
 
   it('日程分块往返后重复规则与完成记录都还在', () => {
@@ -528,7 +542,7 @@ describe('桌面端 SQLite 分块导入', () => {
       remind: true,
       doneAt: null,
       doneDays: ['2026-11-02', '2026-11-04'],
-      checkIns: [{ dateKey: '2026-11-02', note: '深蹲三组', photo: image, recordedAt: 1_700_000_000_000 }],
+      checkIns: [{ dateKey: '2026-11-02', note: '深蹲三组', photos: [image], recordedAt: 1_700_000_000_000 }],
       createdAt: 1_700_000_000_000,
       updatedAt: 1_700_000_000_000,
       deletedAt: null,
@@ -566,6 +580,7 @@ describe('桌面端 SQLite 分块导入', () => {
       title: '',
       exercises: [],
       durationMin: 30,
+      kcalBurned: null,
       feeling: null,
       note: '',
       createdAt: 1_700_000_000_000,

@@ -6,7 +6,7 @@
  */
 import { useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useLiveQuery } from '@/core/db/live'
 import { formatDate, isDateKey, shiftDay, todayKey } from '@/core/utils/dateKey'
 import { useToast } from '@/app/providers/ToastProvider'
@@ -55,6 +55,9 @@ import { describeSave, saveTextFile } from '@/platform/saveFile'
 export default function SleepsPage() {
   const { t } = useI18n()
   const { showToast } = useToast()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const returnToDay = (location.state as { returnToDay?: boolean } | null)?.returnToDay === true
   const [searchParams, setSearchParams] = useSearchParams()
   const dateParam = searchParams.get('date')
   const dayKey = isDateKey(dateParam) ? dateParam : todayKey()
@@ -396,6 +399,36 @@ export default function SleepsPage() {
                 ))}
               </ul>
             )}
+            {(sleep.deepMinutes !== null ||
+              sleep.lightMinutes !== null ||
+              sleep.remMinutes !== null) && (
+              <ul className="m-0 mt-2 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-xs tabular-nums text-muted">
+                {sleep.deepMinutes !== null && (
+                  <li>
+                    {t('health.sleepStageRow', {
+                      label: t('health.sleepDeep'),
+                      m: sleep.deepMinutes,
+                    })}
+                  </li>
+                )}
+                {sleep.lightMinutes !== null && (
+                  <li>
+                    {t('health.sleepStageRow', {
+                      label: t('health.sleepLight'),
+                      m: sleep.lightMinutes,
+                    })}
+                  </li>
+                )}
+                {sleep.remMinutes !== null && (
+                  <li>
+                    {t('health.sleepStageRow', {
+                      label: t('health.sleepRem'),
+                      m: sleep.remMinutes,
+                    })}
+                  </li>
+                )}
+              </ul>
+            )}
             {napStats.count > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <span className="tabular-nums">
@@ -437,7 +470,14 @@ export default function SleepsPage() {
       )}
 
       {dialogOpen && (
-        <SleepDialog dateKey={dayKey} sleep={sleep ?? null} onClose={() => setDialogOpen(false)} />
+        <SleepDialog
+          dateKey={dayKey}
+          sleep={sleep ?? null}
+          onSaved={() => {
+            if (returnToDay) navigate(`/day/${dayKey}`)
+          }}
+          onClose={() => setDialogOpen(false)}
+        />
       )}
 
       {exportData && (

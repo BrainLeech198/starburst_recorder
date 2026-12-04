@@ -11,6 +11,7 @@ import { translate } from '@/shared/i18n/context'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
+import { canonicalizeExercises } from './exerciseLibrary'
 
 export interface PhraseResult {
   ok: boolean
@@ -31,15 +32,17 @@ export function buildPhrasePrompt(today: string): { system: string; user: string
 - kind 只能是：strength（力量）、cardio（有氧）、mobility（拉伸）、sport（球类）、other（其他）
 - muscle 只能是：${MUSCLES.join(' / ')}
 - 每个动作：{"name":"卧推","kind":"strength","muscle":"chest","sets":[{"reps":8,"weightKg":40,"durationSec":null,"restSec":null,"rpe":null}],"durationMin":null,"distanceKm":null,"note":""}
+- 动作名尽量用常见标准叫法（卧推 / 上斜卧推 / 深蹲 / 硬拉 / 引体向上 / 划船 / 高位下拉 / 推举 / 弯举 / 跑步 / 骑行 等），别自造修饰词；同一动作用户历史都记标准名，方便对比进步
 - 「3 组 8/8/6」要拆成三组，reps 分别是 8、8、6
 - 「3 组 12 次 40kg」拆成三组，每组 reps 12、weightKg 40
 - 不确定的数字填 null，不要编造负重
 - 只有用户明确说出训练时刻时才填写 time；否则 time 填空字符串
 - 有氧可以只给 durationMin 和 distanceKm，sets 留空数组
+- kcalBurned 只在用户明确说出消耗大卡时才填，否则 null，不要自己估算
 - 只输出一个 JSON 对象，不要代码块、不要解释、不要开场白
 
 格式：
-{"dateKey":"${today}","time":"","kind":"strength","title":"","exercises":[...],"durationMin":null,"feeling":null,"note":""}`,
+{"dateKey":"${today}","time":"","kind":"strength","title":"","exercises":[...],"durationMin":null,"kcalBurned":null,"feeling":null,"note":""}`,
     user: '',
   }
 }
@@ -69,7 +72,7 @@ export function parseTrainingPhrase(reply: string, today = todayKey()): PhraseRe
     return { ok: false, errorKey: 'training.phraseEmpty' }
   }
 
-  const exercises = pickExercises(data.exercises)
+  const exercises = canonicalizeExercises(pickExercises(data.exercises))
   if (exercises.length === 0) return { ok: false, errorKey: 'training.phraseEmpty' }
 
   const kind = KINDS.includes(data.kind as TrainingKind) ? (data.kind as TrainingKind) : 'other'
@@ -88,6 +91,7 @@ export function parseTrainingPhrase(reply: string, today = todayKey()): PhraseRe
       title: typeof data.title === 'string' ? data.title.trim() : '',
       exercises,
       durationMin: nullablePositive(data.durationMin, 1440),
+      kcalBurned: nullablePositive(data.kcalBurned, 10000),
       feeling: feeling === null ? null : Math.round(feeling),
       note: typeof data.note === 'string' ? data.note.trim() : '',
       createdAt: Date.now(),

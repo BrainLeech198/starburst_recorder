@@ -108,7 +108,7 @@ describe('reportTotals', () => {
         category: '',
         name: '午饭',
         amount: 25,
-        photo: null,
+        photos: [],
         note: '',
         createdAt: 1,
         updatedAt: 1,

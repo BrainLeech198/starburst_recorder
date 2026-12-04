@@ -17,6 +17,7 @@ import type {
 } from '@/core/db/schema'
 import { formatClock, isDateKey, shiftDay } from '@/core/utils/dateKey'
 import { trainingLabel } from '@/features/training/trainingMath'
+import { canonicalizeExercises } from '@/features/training/exerciseLibrary'
 import { FINANCE_CATEGORIES } from '@/features/finance/financeCategories'
 import { findMemoryByText, type AssistantMemory, type AssistantMemoryKind } from './assistantMemory'
 
@@ -171,6 +172,7 @@ export type AssistantAction =
       title: string
       exercises: TrainingExerciseArg[]
       durationMin: number | null
+      kcalBurned: number | null
       feeling: number | null
       note: string
     }
@@ -182,6 +184,7 @@ export type AssistantAction =
       trainingKind?: TrainingKind
       title?: string
       durationMin?: number
+      kcalBurned?: number
       feeling?: number
       note?: string
     }
@@ -443,7 +446,8 @@ function trainingExercisesArg(
       note: textArg(record, 'note'),
     })
   }
-  return { ok: true, exercises }
+  // 命中内置库的动作统一写标准名，助手记的与手填的才能进同一条进步曲线
+  return { ok: true, exercises: canonicalizeExercises(exercises) }
 }
 
 /** 按短编号找训练；编号为空时退回「最近一次」 */
@@ -881,6 +885,7 @@ export function buildAssistantAction(
           title: textArg(args, 'title').slice(0, 60),
           exercises: parsed.exercises,
           durationMin,
+          kcalBurned: boundedNumber(args.kcalBurned, 0, 10000),
           feeling: feeling === null ? null : Math.round(feeling),
           note: textArg(args, 'note'),
         },
@@ -909,6 +914,8 @@ export function buildAssistantAction(
       if (args.title !== undefined) action.title = textArg(args, 'title').slice(0, 60)
       const duration = boundedNumber(args.durationMin, 0, 1440)
       if (duration !== null) action.durationMin = duration
+      const kcalBurned = boundedNumber(args.kcalBurned, 0, 10000)
+      if (kcalBurned !== null) action.kcalBurned = kcalBurned
       const feeling = boundedNumber(args.feeling, 1, 5)
       if (feeling !== null) action.feeling = Math.round(feeling)
       if (args.note !== undefined) action.note = textArg(args, 'note')
@@ -917,6 +924,7 @@ export function buildAssistantAction(
         action.trainingKind === undefined &&
         action.title === undefined &&
         action.durationMin === undefined &&
+        action.kcalBurned === undefined &&
         action.feeling === undefined &&
         action.note === undefined &&
         action.dateKey === target.dateKey
@@ -1451,7 +1459,7 @@ export function describeAction(action: AssistantAction): string {
       const sets = action.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0)
       return `${action.dateKey} ${action.time} 训练：${label}，${action.exercises.length} 个动作${
         sets > 0 ? ` · ${sets} 组` : ''
-      }`
+      }${action.kcalBurned === null ? '' : ` · ${action.kcalBurned} 千卡`}`
     }
     case 'trainingEdit':
       return `${action.dateKey} 改训练（${action.code}）`

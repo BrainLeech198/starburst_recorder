@@ -60,6 +60,36 @@ describe('备份读写的兼容口径', () => {
     expect(read.payload.foods[0].tags).toEqual(['肉类', '高蛋白'])
   })
 
+  it('睡眠分期随健康分区导出并读回', () => {
+    const payload = sample()
+    payload.sleeps = [
+      {
+        id: 'sleep-1',
+        code: 'abc1234',
+        dateKey: '2026-12-02',
+        bedtime: '23:10',
+        wakeTime: '07:07',
+        quality: 4,
+        deepMinutes: 119,
+        lightMinutes: 300,
+        remMinutes: 58,
+        wakeEvents: [{ time: '03:20', minutes: 5 }],
+        naps: [],
+        wakeCount: null,
+        wakeMinutes: null,
+        note: '',
+        createdAt: 1,
+        updatedAt: 1,
+        deletedAt: null,
+      },
+    ]
+    const read = readBackup(buildBackup(payload).content)
+    expect(read.ok).toBe(true)
+    expect(read.payload.sleeps[0].deepMinutes).toBe(119)
+    expect(read.payload.sleeps[0].lightMinutes).toBe(300)
+    expect(read.payload.sleeps[0].remMinutes).toBe(58)
+  })
+
   it('自己导出的自己一定读得回来', () => {
     const file = buildBackup(sample())
     const read = readBackup(file.content)
@@ -236,7 +266,7 @@ describe('备份读写的兼容口径', () => {
         checkIns: [{
           dateKey: '2026-11-02',
           note: '复习了 35 个单词',
-          photo: { id: 'checkin-photo', dataUrl: 'data:image/jpeg;base64,AA', width: 8, height: 6 },
+          photos: [{ id: 'checkin-photo', dataUrl: 'data:image/jpeg;base64,AA', width: 8, height: 6 }],
           recordedAt: 123,
         }],
         createdAt: 1,
@@ -266,7 +296,7 @@ describe('备份读写的兼容口径', () => {
       {
         dateKey: '2026-11-02',
         note: '复习了 35 个单词',
-        photo: { id: 'checkin-photo', dataUrl: 'data:image/jpeg;base64,AA', width: 8, height: 6 },
+        photos: [{ id: 'checkin-photo', dataUrl: 'data:image/jpeg;base64,AA', width: 8, height: 6 }],
         recordedAt: 123,
       },
     ])
@@ -316,6 +346,7 @@ describe('备份读写的兼容口径', () => {
           },
         ],
         durationMin: 45,
+        kcalBurned: 320,
         feeling: 4,
         note: '状态不错',
         createdAt: 1,
@@ -338,6 +369,7 @@ describe('备份读写的兼容口径', () => {
     expect(read.ok).toBe(true)
     expect(read.payload.trainings).toHaveLength(1)
     expect(read.payload.trainings[0].title).toBe('推日')
+    expect(read.payload.trainings[0].kcalBurned).toBe(320)
     expect(read.payload.trainings[0].exercises[0].sets).toEqual([
       { reps: 8, weightKg: 60, durationSec: null, restSec: 90, rpe: 8 },
     ])
@@ -387,6 +419,7 @@ describe('备份读写的兼容口径', () => {
         title: '',
         exercises: [],
         durationMin: 30,
+        kcalBurned: null,
         feeling: null,
         note: '',
         createdAt: 1,

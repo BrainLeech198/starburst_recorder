@@ -4,6 +4,7 @@ import { newCode } from '@/core/utils/id'
 import type {
   DiaryDay,
   DiaryEntry,
+  DiaryImage,
   DiaryPreset,
   DiaryStamp,
   FinanceEntry,
@@ -193,7 +194,7 @@ db.version(16)
     tx
       .table('financeEntries')
       .toCollection()
-      .modify((entry: FinanceEntry) => {
+      .modify((entry: FinanceEntry & { photo?: string | null }) => {
         if (typeof entry.time !== 'string' || entry.time === '') {
           const at = new Date(entry.createdAt ?? Date.now())
           const pad = (value: number) => String(value).padStart(2, '0')
@@ -247,3 +248,32 @@ db.version(19)
 db.version(20).stores({
   healthMeasurements: 'dateKey, deletedAt',
 })
+
+// 收票据图与打卡照片支持多张：旧的单张 photo 折成一张的 photos 数组，表结构不变
+db.version(21)
+  .stores({})
+  .upgrade((tx) =>
+    tx
+      .table('financeEntries')
+      .toCollection()
+      .modify((entry: FinanceEntry & { photo?: string | null }) => {
+        if (!Array.isArray(entry.photos)) {
+          entry.photos = typeof entry.photo === 'string' && entry.photo !== '' ? [entry.photo] : []
+        }
+        delete entry.photo
+      })
+      .then(() =>
+        tx
+          .table('schedules')
+          .toCollection()
+          .modify((item: ScheduleItem) => {
+            if (!Array.isArray(item.checkIns)) return
+            item.checkIns = item.checkIns.map((checkIn) => {
+              if (Array.isArray(checkIn.photos)) return checkIn
+              const legacy = checkIn as typeof checkIn & { photo?: DiaryImage | null }
+              return { ...checkIn, photos: legacy.photo ? [legacy.photo] : [] }
+            })
+          }),
+      )
+      .then(() => undefined),
+  )

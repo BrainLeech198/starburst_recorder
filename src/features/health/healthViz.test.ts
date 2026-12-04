@@ -11,8 +11,10 @@ import {
   sleepBarScore,
   sleepReviewKey,
   sleepWakeMessage,
+  profileWeighIns,
   trendPoints,
   trendWeighIns,
+  upsertWeighIn,
   weightReviewKey,
   weightTrendStats,
 } from './healthViz'
@@ -23,16 +25,52 @@ function weight(dateKey: string, value: number): WeighIn {
 
 describe('体重趋势', () => {
   it('只取区间内、按日期升序', () => {
-    const list = [weight('2026-10-01', 61), weight('2026-10-27', 62), weight('2026-10-26', 62.5)]
+    const list = [
+      weight('2026-10-01', 61),
+      weight('2026-10-27', 62),
+      weight('2026-10-26', 62.5),
+      weight('2026-10-28', 61.8),
+    ]
     expect(trendWeighIns(list, 3, '2026-10-28').map((item) => item.dateKey)).toEqual([
       '2026-10-26',
       '2026-10-27',
+      '2026-10-28',
     ])
     expect(trendWeighIns(list, 30, '2026-10-28').map((item) => item.dateKey)).toEqual([
       '2026-10-01',
       '2026-10-26',
       '2026-10-27',
+      '2026-10-28',
     ])
+    expect(trendWeighIns(list, 'all', '2026-10-28').map((item) => item.dateKey)).toEqual([
+      '2026-10-01',
+      '2026-10-26',
+      '2026-10-27',
+      '2026-10-28',
+    ])
+  })
+
+  it('把档案当前体重补成缺失的称重历史点', () => {
+    const weightAt = new Date(2026, 10, 21, 8).getTime()
+    expect(
+      profileWeighIns({
+        weightKg: 61.8,
+        weightAt,
+        weighIns: [weight('2026-11-20', 62)],
+      }),
+    ).toEqual([
+      { dateKey: '2026-11-21', weightKg: 61.8, createdAt: weightAt },
+      weight('2026-11-20', 62),
+    ])
+  })
+
+  it('同一天保存体重时替换旧值并维持日期倒序', () => {
+    expect(
+      upsertWeighIn(
+        [weight('2026-11-20', 62), weight('2026-11-19', 62.2)],
+        weight('2026-11-20', 61.8),
+      ),
+    ).toEqual([weight('2026-11-20', 61.8), weight('2026-11-19', 62.2)])
   })
 
   it('未来日期不画进趋势', () => {

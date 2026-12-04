@@ -85,7 +85,7 @@ function coverOf(doc: ShareDoc): string | null {
   if (doc.kind === 'diary' || doc.kind === 'stamp') return doc.data.images[0]?.dataUrl ?? null
   if (doc.kind === 'food') return doc.data.photo
   if (doc.kind === 'meal') return doc.data.photo ?? doc.data.items.find((item) => item.food.photo)?.food.photo ?? null
-  if (doc.kind === 'finance') return doc.data.photo
+  if (doc.kind === 'finance') return doc.data.photos[0] ?? null
   return null
 }
 

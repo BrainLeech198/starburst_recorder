@@ -7,6 +7,7 @@
 import type { HealthTraining, TrainingSet } from '@/core/db/schema'
 import { shiftDay } from '@/core/utils/dateKey'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
+import { KIND_MET, canonicalNameOf, resolveExercise } from './exerciseLibrary'
 
 export interface DaySummary {
   sessions: number
@@ -15,6 +16,8 @@ export interface DaySummary {
   volumeSets: number
   volumeKg: number
   totalDurationMin: number
+  /** 当天消耗合计；全部都没记就返回 null，不显示 */
+  totalKcal: number | null
   muscles: string[]
 }
 
@@ -78,9 +81,15 @@ export function summarizeDay(trainings: HealthTraining[]): DaySummary {
   const rows = alive(trainings)
   const sets = setsOf(rows)
   const muscles = new Set<string>()
+  let kcalSum = 0
+  let kcalCount = 0
   for (const training of rows) {
     for (const exercise of training.exercises ?? []) {
       if (exercise.muscle) muscles.add(exercise.muscle)
+    }
+    if (training.kcalBurned !== null && training.kcalBurned !== undefined) {
+      kcalSum += training.kcalBurned
+      kcalCount += 1
     }
   }
   return {
@@ -90,6 +99,7 @@ export function summarizeDay(trainings: HealthTraining[]): DaySummary {
     volumeSets: volumeSetCount(rows),
     volumeKg: volumeOf(rows),
     totalDurationMin: rows.reduce((sum, training) => sum + durationOf(training), 0),
+    totalKcal: kcalCount > 0 ? kcalSum : null,
     muscles: [...muscles],
   }
 }
@@ -161,12 +171,12 @@ export function summarizeWeek(
   }
 }
 
-/** 标题兜底：没填标题就用第一个动作名；都没有返回空串，界面再退回类型名 */
+/** 标题兜底：没填标题就用第一个动作的标准名；都没有返回空串，界面再退回类型名 */
 export function trainingLabel(training: HealthTraining): string {
   const title = training.title.trim()
   if (title !== '') return title
   const first = (training.exercises ?? []).find((exercise) => exercise.name.trim() !== '')
-  return first ? first.name.trim() : ''
+  return first ? canonicalNameOf(first.name) : ''
 }
 
 /** 容量：整数部分加千位分隔，最多留一位小数 */
@@ -182,4 +192,42 @@ export function formatDuration(minutes: number, t: Translate): string {
   const total = Math.max(0, Math.round(minutes))
   if (total < 60) return t('training.minutesShort', { n: total })
   return t('training.hoursMinutes', { h: Math.floor(total / 60), m: total % 60 })
+}
+
+/**
+ * 估算一次训练消耗的大卡：kcal = MET × 体重(kg) × 时长(h)。
+ *
+ * 只做占位提示，用户点「采用」才落库，所以宁可保守也别乱报：
+ * - 没体重或没时长返回 null（无从估起）。
+ * - MET 按动作加权：动作填了时长就按时长加权，否则各动作等权。
+ * - 动作的 MET 从动作库取，取不到按训练类型的默认 MET 兜底。
+ */
+export function estimateTrainingKcal(
+  training: HealthTraining,
+  bodyWeightKg: number | null,
+): number | null {
+  if (bodyWeightKg === null || bodyWeightKg <= 0) return null
+  const minutes = durationOf(training)
+  if (minutes <= 0) return null
+
+  const exercises = training.exercises ?? []
+  let met: number
+  if (exercises.length === 0) {
+    met = KIND_MET[training.kind]
+  } else {
+    const mets = exercises.map(
+      (exercise) => resolveExercise(exercise.name).met ?? KIND_MET[exercise.kind ?? training.kind],
+    )
+    const durations = exercises.map((exercise) => exercise.durationMin ?? 0)
+    const durationSum = durations.reduce((sum, value) => sum + value, 0)
+    if (durationSum > 0 && durations.every((value) => value > 0)) {
+      // 每个动作都填了时长：按时长加权
+      met = mets.reduce((sum, value, at) => sum + value * durations[at], 0) / durationSum
+    } else {
+      // 有动作没填时长：等权平均，不瞎猜权重
+      met = mets.reduce((sum, value) => sum + value, 0) / mets.length
+    }
+  }
+
+  return Math.round(met * bodyWeightKg * (minutes / 60))
 }

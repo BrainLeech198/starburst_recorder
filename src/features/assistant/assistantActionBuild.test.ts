@@ -211,6 +211,9 @@ describe('add_stamp / add_diary / add_sleep', () => {
       bedtime: '23:00',
       wakeTime: '07:00',
       quality: 3,
+      deepMinutes: null,
+      lightMinutes: null,
+      remMinutes: null,
       wakeEvents: [],
       naps: [],
       wakeCount: null,
@@ -379,7 +382,7 @@ describe('改与删已有记录', () => {
       category: 'food',
       name: '午饭',
       amount: 30,
-      photo: null,
+      photos: [],
       note: '',
       createdAt: 0,
       updatedAt: 0,
@@ -414,6 +417,9 @@ describe('改与删已有记录', () => {
       bedtime: '23:30',
       wakeTime: '07:10',
       quality: 4,
+      deepMinutes: null,
+      lightMinutes: null,
+      remMinutes: null,
       wakeEvents: [],
       naps: [],
       wakeCount: null,
@@ -557,6 +563,9 @@ describe('睡眠原地改', () => {
       bedtime: '23:30',
       wakeTime: '07:10',
       quality: 4,
+      deepMinutes: null,
+      lightMinutes: null,
+      remMinutes: null,
       wakeEvents: [],
       naps: [],
       wakeCount: null,
@@ -740,6 +749,7 @@ describe('训练动作', () => {
           title: '推日',
           exercises: [],
           durationMin: 45,
+          kcalBurned: null,
           feeling: 4,
           note: '',
           createdAt: 0,
@@ -755,6 +765,7 @@ describe('训练动作', () => {
           title: '',
           exercises: [],
           durationMin: 30,
+          kcalBurned: null,
           feeling: null,
           note: '',
           createdAt: 0,
@@ -797,6 +808,22 @@ describe('训练动作', () => {
 
   it('既没有动作也没有时长就拒绝', () => {
     expect(buildAssistantAction('add_training', { exercises: [] }, trainingCtx).ok).toBe(false)
+  })
+
+  it('助手记训练：别名归一成标准动作名', () => {
+    const result = buildAssistantAction(
+      'add_training',
+      {
+        date: '2026-10-28',
+        kind: 'strength',
+        exercises: [{ name: '下拉练背', muscle: 'back', sets: [{ reps: 10, weightKg: 40 }] }],
+      },
+      trainingCtx,
+    )
+    expect(result.ok).toBe(true)
+    if (result.ok && result.action.kind === 'training') {
+      expect(result.action.exercises[0].name).toBe('高位下拉')
+    }
   })
 
   it('code 留空表示最近一次', () => {

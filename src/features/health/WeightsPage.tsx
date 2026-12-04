@@ -27,12 +27,15 @@ import {
   SOLID_BUTTON,
   choiceTile,
 } from '@/shared/ui/buttonStyles'
+import { profileWeighIns, upsertWeighIn } from './healthViz'
 import { Icon } from '@/shared/ui/icons'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 import DayNav from '@/shared/ui/DayNav'
 import BackButton from '@/shared/ui/BackButton'
 import { useDaySwipe } from '@/shared/ui/useDaySwipe'
 import { formatNum, round2 } from './healthMath'
+import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
+import { analyzeBody } from './bodyVision'
 import { exportAllData, healthProfile, saveHealthProfile } from './healthRepo'
 import type { BackupData } from './healthRepo'
 import DatePickerDialog from '@/features/diary/DatePickerDialog'
@@ -60,8 +63,8 @@ function withWeighIns(base: HealthProfile, list: WeighIn[]): HealthProfile {
   return {
     ...base,
     weighIns: list,
-    weightKg: newest ? newest.weightKg : base.weightKg,
-    weightAt: newest ? newest.createdAt : base.weightAt,
+    weightKg: newest?.weightKg ?? null,
+    weightAt: newest?.createdAt ?? null,
   }
 }
 
@@ -75,6 +78,10 @@ export default function WeightsPage() {
   const profile = useLiveQuery(() => healthProfile(), [])
   const [formOpen, setFormOpen] = useState(false)
   const [weightText, setWeightText] = useState('')
+  /** AI 帮填：一句话 → 预填体重，核对后点保存才落库 */
+  const [aiText, setAiText] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState('')
   const [pendingDelete, setPendingDelete] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   /** 勾选导出时取来的整库数据；非 null 就打开挑选弹窗 */
@@ -85,7 +92,7 @@ export default function WeightsPage() {
   const [batchDeleting, setBatchDeleting] = useState(false)
   const importInputRef = useRef<HTMLInputElement | null>(null)
 
-  const weighIns = profile?.weighIns ?? []
+  const weighIns = profileWeighIns(profile)
   const entry = weighIns.find((item) => item.dateKey === dayKey) ?? null
   /** 日历里标亮称过重的那些天 */
   const writtenDays = new Set(weighIns.map((item) => item.dateKey))
@@ -99,15 +106,42 @@ export default function WeightsPage() {
     () => setDayKey(shiftDay(dayKey, 1)),
   )
 
+  /** 一句话 → 预填体重；只覆盖读到的数字，失败不动已有输入 */
+  async function fillFromAi() {
+    if (aiBusy) return
+    if (aiText.trim() === '') {
+      setAiError(t('health.bodyAiNeedInput'))
+      return
+    }
+    setAiBusy(true)
+    setAiError('')
+    try {
+      const result = await analyzeBody(loadAiConfig(), { phrase: aiText })
+      if (!result.ok || !result.guess) {
+        setAiError(result.error || t('health.bodyAiFailed'))
+        return
+      }
+      if (result.guess.weightKg !== null) setWeightText(String(result.guess.weightKg))
+      else setAiError(t('health.bodyAiNoWeight'))
+    } catch (error) {
+      setAiError((error as Error).message || t('health.bodyAiFailed'))
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
   async function handleSave() {
     if (!profile) return
     const kg = Number(weightText)
     if (!Number.isFinite(kg) || kg <= 0) return
     const rounded = round2(kg)
-    const list = [
-      { dateKey: dayKey, weightKg: rounded, createdAt: Date.now() },
-      ...weighIns.filter((item) => item.dateKey !== dayKey),
-    ].slice(0, 120)
+    // eslint-disable-next-line react-hooks/purity -- 在保存回调里取时间，不在渲染期
+    const createdAt = Date.now()
+    const list = upsertWeighIn(weighIns, {
+      dateKey: dayKey,
+      weightKg: rounded,
+      createdAt,
+    })
     await saveHealthProfile(withWeighIns(profile, list))
     setWeightText('')
     setFormOpen(false)
@@ -190,7 +224,7 @@ export default function WeightsPage() {
     setBatchDeleting(false)
     batch.exit()
     await saveHealthProfile(
-      withWeighIns(base, base.weighIns.filter((item) => !days.has(item.dateKey))),
+      withWeighIns(base, profileWeighIns(base).filter((item) => !days.has(item.dateKey))),
     )
     showToast({
       message: t('health.batchWeightsDeleted', { n: days.size }),
@@ -354,6 +388,7 @@ export default function WeightsPage() {
       ) : (
         <>
       {formOpen && (
+        <>
         <div className="mt-2 flex items-center gap-2 rounded-xl border border-line bg-surface p-3">
           <input
             value={weightText}
@@ -374,6 +409,25 @@ export default function WeightsPage() {
             {t('health.weightSave')}
           </button>
         </div>
+        <div className="mt-2 flex items-center gap-2">
+          <input
+            value={aiText}
+            onChange={(event) => setAiText(event.target.value)}
+            placeholder={t('health.weightAiPlaceholder')}
+            className={INPUT + ' min-w-0 flex-1'}
+          />
+          <button
+            type="button"
+            onClick={() => void fillFromAi()}
+            disabled={aiBusy || !isConfigured(loadAiConfig())}
+            className={`${BAR_BUTTON} disabled:opacity-40`}
+          >
+            <Icon name="sparkles" />
+            {aiBusy ? t('health.bodyAiBusy') : t('health.bodyAiRun')}
+          </button>
+        </div>
+        {aiError !== '' && <p className="m-0 mt-1 text-[11px] text-warning">{aiError}</p>}
+        </>
       )}
 
       <div className="mt-4 flex items-center justify-between gap-2">

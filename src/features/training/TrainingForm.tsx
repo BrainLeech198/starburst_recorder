@@ -24,10 +24,13 @@ import { Icon } from '@/shared/ui/icons'
 import AiDisclaimer from '@/features/ai/AiDisclaimer'
 import { FIELD, INPUT } from '@/shared/ui/inputStyles'
 import { useToast } from '@/app/providers/ToastProvider'
-import { COMMON_EXERCISES, findExercise, searchExercises } from './exerciseLibrary'
+import { COMMON_EXERCISES, canonicalNameOf, exerciseKeyOf, resolveExercise, searchExercises } from './exerciseLibrary'
 import { latestTraining, saveHealthTraining } from './trainingRepo'
 import { analyzeTrainingPhrase } from './trainingPhrase'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
+import { useLiveQuery } from '@/core/db/live'
+import { healthProfile } from '@/features/health/healthRepo'
+import { estimateTrainingKcal } from './trainingMath'
 
 type Mode = 'mode' | 'pick' | 'quick' | 'phrase'
 
@@ -111,6 +114,45 @@ function setOfDraft(draft: SetDraft): TrainingSet {
 /** 小的数字输入：宽度交给父级的网格，桌面上不抢行 */
 const NUM_INPUT = `${FIELD} w-full px-1 py-1.5 text-center text-xs tabular-nums`
 
+/**
+ * 消耗大卡输入：留空时占位显示 MET 估算值，旁边给「点击采用」小徽章。
+ * 估算只是建议，用户没点采用就不会落库。
+ */
+function KcalField({
+  value,
+  onChange,
+  estimate,
+}: {
+  value: string
+  onChange: (text: string) => void
+  estimate: number | null
+}) {
+  const { t } = useI18n()
+  return (
+    <label className="block">
+      <span className="flex items-center justify-between gap-1 text-xs text-muted">
+        <span>{t('training.kcal')}</span>
+        {estimate !== null && value.trim() === '' && (
+          <button
+            type="button"
+            onClick={() => onChange(String(estimate))}
+            className="rounded-full border border-brand/40 px-1.5 py-0.5 text-[10px] leading-none text-fg"
+          >
+            {t('training.kcalAdopt')}
+          </button>
+        )}
+      </span>
+      <input
+        value={value}
+        inputMode="numeric"
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={estimate === null ? '' : `≈ ${estimate}`}
+        className={`${INPUT} mt-1 w-full tabular-nums`}
+      />
+    </label>
+  )
+}
+
 export default function TrainingForm({
   dateKey,
   training = null,
@@ -138,6 +180,7 @@ export default function TrainingForm({
   const [feeling, setFeeling] = useState<number | null>(training?.feeling ?? null)
   const [note, setNote] = useState(training?.note ?? '')
   const [durationText, setDurationText] = useState(textOf(training?.durationMin))
+  const [kcalText, setKcalText] = useState(textOf(training?.kcalBurned))
 
   // ── 点选记 ──
   const [exercises, setExercises] = useState<ExerciseDraft[]>(
@@ -159,23 +202,57 @@ export default function TrainingForm({
   const kindName = (value: TrainingKind) => t(`training.kind.${value}` as MessageKey)
   const muscleName = (value: string) => t(`training.muscle.${value}` as MessageKey)
 
+  // 估算消耗要用体重，从健康档案实时取；没体重就不显示估算
+  const profile = useLiveQuery(() => healthProfile(), [])
+  const bodyWeight = profile?.weightKg ?? null
+  const quickMinutes = numberOrNull(quickDuration, 0, 1440)
+  const quickEstimate = estimateTrainingKcal(
+    {
+      kind: quickKind,
+      durationMin: quickMinutes,
+      exercises:
+        quickName.trim() === ''
+          ? []
+          : ([{ name: quickName.trim(), kind: quickKind, durationMin: quickMinutes }] as TrainingExercise[]),
+    } as HealthTraining,
+    bodyWeight,
+  )
+  const pickEstimate = estimateTrainingKcal(
+    {
+      kind,
+      durationMin: numberOrNull(durationText, 0, 1440),
+      exercises: exercises
+        .filter((item) => item.name.trim() !== '')
+        .map((item) => ({
+          name: item.name,
+          kind: item.kind,
+          durationMin: numberOrNull(item.durationMin, 0, 1440),
+        })) as TrainingExercise[],
+    } as HealthTraining,
+    bodyWeight,
+  )
+
   function addExercise(name: string) {
     const trimmed = name.trim()
     if (trimmed === '') return
-    const known = findExercise(trimmed)
+    const known = resolveExercise(trimmed)
     setExercises((current) => [
       ...current,
       {
         id: newId(),
-        name: known?.name ?? trimmed,
-        kind: known?.kind ?? kind,
-        muscle: known?.muscle ?? 'other',
+        name: known.name === '' ? trimmed : known.name,
+        kind: known.matched ? known.kind : kind,
+        muscle: known.matched ? known.muscle : 'other',
         sets: [blankSet()],
         durationMin: '',
         distanceKm: '',
         note: '',
       },
     ])
+    // 用户写的是别名或带修饰的说法时，告诉他最终记成哪个标准动作
+    if (known.matched && known.name !== trimmed) {
+      showToast({ message: t('training.nameCanonical', { name: known.name }) })
+    }
     setQuery('')
   }
 
@@ -229,9 +306,8 @@ export default function TrainingForm({
     const target = exercises[index]
     if (!target) return
     const last = await latestTraining()
-    const same = last?.exercises.find(
-      (exercise) => exercise.name.trim() === target.name.trim(),
-    )
+    const targetKey = exerciseKeyOf(target.name)
+    const same = last?.exercises.find((exercise) => exerciseKeyOf(exercise.name) === targetKey)
     if (!same || same.sets.length === 0) {
       showToast({ message: t('training.copyEmpty') })
       return
@@ -260,6 +336,7 @@ export default function TrainingForm({
       setTitle(parsed.title)
       setTime(parsed.time)
       setDurationText(textOf(parsed.durationMin))
+      setKcalText(textOf(parsed.kcalBurned))
       setFeeling(parsed.feeling)
       setNote(parsed.note)
       setExercises(parsed.exercises.map(exerciseDraftOf))
@@ -289,7 +366,7 @@ export default function TrainingForm({
         updatedAt: now,
         deletedAt: null,
       }
-      const name = quickName.trim() || kindName(quickKind)
+      const name = quickName.trim() === '' ? kindName(quickKind) : canonicalNameOf(quickName)
       const saved: HealthTraining = {
         ...base,
         time,
@@ -308,6 +385,7 @@ export default function TrainingForm({
           },
         ],
         durationMin: minutes,
+        kcalBurned: numberOrNull(kcalText, 0, 10000),
         feeling,
         note,
       }
@@ -321,7 +399,7 @@ export default function TrainingForm({
     const drafts = exercises.filter((item) => item.name.trim() !== '')
     const filled: TrainingExercise[] = drafts.map((item) => ({
       id: item.id || newId(),
-      name: item.name.trim(),
+      name: canonicalNameOf(item.name),
       kind: item.kind,
       muscle: item.muscle,
       sets: item.sets.map(setOfDraft).filter((set) => hasSetValue(set)),
@@ -353,6 +431,7 @@ export default function TrainingForm({
       title: title.trim(),
       exercises: filled,
       durationMin: minutes,
+      kcalBurned: numberOrNull(kcalText, 0, 10000),
       feeling,
       note: note.trim(),
     }
@@ -461,9 +540,9 @@ export default function TrainingForm({
               className={`${INPUT} mt-1 w-full`}
             />
           </label>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <label className="block">
-              <span className="text-xs text-muted">{t('training.totalDuration')}</span>
+              <span className="text-xs text-muted">{t('training.durationInputLabel')}</span>
               <input
                 value={quickDuration}
                 inputMode="decimal"
@@ -472,6 +551,7 @@ export default function TrainingForm({
                 className={`${INPUT} mt-1 w-full tabular-nums`}
               />
             </label>
+            <KcalField value={kcalText} onChange={setKcalText} estimate={quickEstimate} />
             <label className="block">
               <span className="text-xs text-muted">{t('training.distanceKm')}</span>
               <input
@@ -499,7 +579,7 @@ export default function TrainingForm({
 
       {mode === 'pick' && (
         <div className="mt-4 space-y-3">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <label className="block">
               <span className="text-xs text-muted">{t('training.time')}</span>
               <input
@@ -510,7 +590,7 @@ export default function TrainingForm({
               />
             </label>
             <label className="block">
-              <span className="text-xs text-muted">{t('training.totalDuration')}</span>
+              <span className="text-xs text-muted">{t('training.durationInputLabel')}</span>
               <input
                 value={durationText}
                 inputMode="decimal"
@@ -519,6 +599,7 @@ export default function TrainingForm({
                 className={`${INPUT} mt-1 w-full tabular-nums`}
               />
             </label>
+            <KcalField value={kcalText} onChange={setKcalText} estimate={pickEstimate} />
           </div>
 
           <label className="block">
@@ -650,11 +731,11 @@ export default function TrainingForm({
                   {(item.kind !== 'strength' || item.durationMin !== '' || item.distanceKm !== '') && (
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       <label className="block min-w-0">
-                        <span className="text-[10px] text-muted">{t('training.totalDuration')}</span>
+                        <span className="text-[10px] text-muted">{t('training.durationInputLabel')}</span>
                         <input
                           value={item.durationMin}
                           inputMode="decimal"
-                          aria-label={t('training.durationMin')}
+                          aria-label={t('training.durationInputLabel')}
                           placeholder={t('training.durationMin')}
                           onChange={(event) =>
                             updateExercise(index, { durationMin: event.target.value })

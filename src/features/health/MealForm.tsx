@@ -28,6 +28,7 @@ import type { PhraseItem } from './mealPhrase'
 import { foodMacros, formatNum, mealTotals } from './healthMath'
 import { compressFoodPhoto } from './foodPhoto'
 import FoodPhotoThumbnail from './FoodPhotoThumbnail'
+import { foodMatchesQuery } from './foodSort'
 
 interface Part {
   key: string
@@ -64,6 +65,8 @@ export default function MealForm({
   const [name, setName] = useState(initial?.name ?? '')
   const [parts, setParts] = useState<Part[]>(() => asParts(initial?.items ?? []))
   const [query, setQuery] = useState('')
+  /** 按食物标签筛选；null 表示不限 */
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [error, setError] = useState('')
   /** 这次表单里 AI 新建的食物：不等 live 查询刷新，先并入可选池 */
   const [extraFoods, setExtraFoods] = useState<HealthFood[]>([])
@@ -99,8 +102,16 @@ export default function MealForm({
   const allFoods: (HealthFood | HealthFoodBrief)[] =
     extraFoods.length === 0 ? foods : [...foods, ...extraFoods]
   const byId = new Map(allFoods.map((food) => [food.id, food]))
+  /** 当前可选的食物标签 */
+  const foodTags = [...new Set(allFoods.flatMap((food) => food.tags))].sort((a, b) =>
+    a.localeCompare(b, 'zh-CN', { numeric: true, sensitivity: 'base' }),
+  )
   const keyword = query.trim().toLowerCase()
-  const matches = allFoods.filter((food) => food.name.toLowerCase().includes(keyword))
+  const matches = allFoods.filter(
+    (food) =>
+      foodMatchesQuery(food.name, food.tags, keyword) &&
+      (tagFilter === null || food.tags.includes(tagFilter)),
+  )
   const missing = parts.filter((part) => !byId.has(part.foodId)).length
 
   const totals = mealTotals(
@@ -600,6 +611,35 @@ export default function MealForm({
           placeholder={t('foods.mealSearch')}
           className={`${INPUT} mt-1`}
         />
+        {foodTags.length > 0 && (
+          <div
+            role="group"
+            aria-label={t('foods.filterTags')}
+            className="mt-1 flex gap-1.5 overflow-x-auto pb-1"
+          >
+            {[
+              { value: null, label: t('foods.filterAll') },
+              ...foodTags.map((tag) => ({ value: tag, label: tag })),
+            ].map((item) => {
+              const active = tagFilter === item.value
+              return (
+                <button
+                  key={item.value === null ? 'filter:all' : `tag:${item.value}`}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setTagFilter(item.value)}
+                  className={`shrink-0 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                    active
+                      ? 'border-brand bg-brand/10 text-brand'
+                      : 'border-line bg-surface text-muted hover:text-fg'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
         {matches.length === 0 ? (
           <p className="mb-0 mt-1 text-xs text-muted">{t('foods.mealNoMatch')}</p>
         ) : (

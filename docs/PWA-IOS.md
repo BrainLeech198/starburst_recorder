@@ -3,7 +3,7 @@
 > 起因：只有 Windows 与安卓两个宿主，iOS 用户在 App 层面用不上。
 > 没有 Apple 开发者账号、也没有 macOS，所以走「同一份 `dist/` 做成 PWA」这条路：
 > iOS Safari 打开网址 →「添加到主屏幕」，独立窗口、有图标、能离线。
-> 最近更新：2026-11-03
+> 最近更新：2026-11-19
 
 ---
 
@@ -20,7 +20,10 @@
 | `src/platform/notify.ts` | 统一的系统通知出口（桌面用构造器，网页版走 Service Worker） |
 | `src/platform/saveFile.ts` | iPhone / iPad 网页版改走系统分享面板 |
 | `src/features/home/InstallHint.tsx` | 首次进首页提示「添加到主屏幕」，关掉一次就不再出现 |
+| `src/features/me/AppDownloadHint.tsx` | Android / 桌面网页版只提示一次原生安装版；永久入口在 `/me/app`，iOS 不显示下载提醒 |
 | `src/features/ai/aiClient.ts` | 配了 `VITE_AI_PROXY` 就走代理，否则维持直连 |
+
+网页版的 App 下载提醒仅对 Android 与桌面浏览器出现，关闭后以本机 `localStorage` 记住，不进备份；iPhone / iPad 没有原生安装包，因此继续使用「添加到主屏幕」提示。下载入口常驻「我的 → 下载 App」（`/me/app`），列出 Windows 与 Android 最新安装包；iOS 页面说明继续使用 PWA。
 
 ### 几个刻意的取舍
 

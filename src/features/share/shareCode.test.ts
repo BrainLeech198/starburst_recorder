@@ -167,7 +167,7 @@ describe('shareCode', () => {
       { ...base, kind: 'diary', data: { dateKey: '2026-11-03', content: '今天很好', images: [], tags: ['生活'] } },
       { ...base, kind: 'stamp', data: { dateKey: '2026-11-03', time: '12:30', content: '午餐', images: [], tags: [] } },
       { ...base, kind: 'intake', data: { dateKey: '2026-11-03', time: '12:30', name: '米饭', grams: 150, kcal: 174, protein: 3.6, carbs: 38, fat: 0.4 } },
-      { ...base, kind: 'finance', data: { dateKey: '2026-11-03', time: '12:30:00', kind: 'expense', category: 'food', name: '午餐', amount: 25, photo: null, note: '' } },
+      { ...base, kind: 'finance', data: { dateKey: '2026-11-03', time: '12:30:00', kind: 'expense', category: 'food', name: '午餐', amount: 25, photos: [PHOTO], note: '' } },
     ]
     for (const record of records) {
       const decoded = await decodeShare(JSON.stringify(record))
@@ -175,5 +175,22 @@ describe('shareCode', () => {
     }
     await expect(decodeShare(JSON.stringify({ ...records[2], data: { ...records[2].data, grams: -1 } }))).rejects.toThrow()
     await expect(decodeShare(JSON.stringify({ ...records[3], data: { ...records[3].data, amount: 0 } }))).rejects.toThrow()
+  })
+
+  it('旧版收支分享只有单张 photo 时读成一张的 photos 数组', async () => {
+    const base = { app: SHARE_APP, v: SHARE_VERSION, createdAt: 1, title: '分享记录' }
+    const legacy = {
+      ...base,
+      kind: 'finance',
+      data: { dateKey: '2026-11-03', time: '12:30:00', kind: 'expense', category: 'food', name: '午餐', amount: 25, photo: PHOTO, note: '' },
+    }
+    const decoded = await decodeShare(JSON.stringify(legacy))
+    if (decoded.kind !== 'finance') throw new Error('kind changed')
+    expect(decoded.data.photos).toEqual([PHOTO])
+    const thin = stripSharePhotos(decoded)
+    if (thin.kind !== 'finance') throw new Error('kind changed')
+    expect(thin.data.photos).toEqual([])
+    expect(hasSharePhotos(decoded)).toBe(true)
+    expect(hasSharePhotos(thin)).toBe(false)
   })
 })

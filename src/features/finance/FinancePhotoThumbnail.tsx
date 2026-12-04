@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import financePlaceholder from '@/assets/placeholders/finance.jpg'
 import PhotoPreview from '@/shared/ui/PhotoPreview'
-import { financePhoto } from './financeRepo'
+import { financePhotos } from './financeRepo'
 
-/** Load a receipt image only when its row approaches the visible area. */
+/** Load receipt images only when its row approaches the visible area. */
 export default function FinancePhotoThumbnail({
   id,
   hasPhoto,
@@ -17,9 +17,9 @@ export default function FinancePhotoThumbnail({
   const [nearViewport, setNearViewport] = useState(
     () => typeof IntersectionObserver === 'undefined',
   )
-  const [loadedPhoto, setLoadedPhoto] = useState<{
+  const [loadedPhotos, setLoadedPhotos] = useState<{
     key: string
-    src: string | null
+    photos: string[]
   } | null>(null)
   const photoKey = `${id}:${refreshKey}`
 
@@ -39,26 +39,27 @@ export default function FinancePhotoThumbnail({
     let alive = true
     if (!hasPhoto || !nearViewport) {
       void Promise.resolve().then(() => {
-        if (alive) setLoadedPhoto(null)
+        if (alive) setLoadedPhotos(null)
       })
       return () => {
         alive = false
       }
     }
-    void financePhoto(id).then((next) => {
-      if (alive) setLoadedPhoto({ key: photoKey, src: next })
+    void financePhotos(id).then((next) => {
+      if (alive) setLoadedPhotos({ key: photoKey, photos: next })
     }).catch(() => {
-      if (alive) setLoadedPhoto({ key: photoKey, src: null })
+      if (alive) setLoadedPhotos({ key: photoKey, photos: [] })
     })
     return () => {
       alive = false
     }
   }, [id, hasPhoto, nearViewport, photoKey])
 
-  const photoResolved = loadedPhoto?.key === photoKey
-  const photo = loadedPhoto?.key === photoKey ? loadedPhoto.src : null
+  const photosResolved = loadedPhotos?.key === photoKey
+  const photos = loadedPhotos?.key === photoKey ? loadedPhotos.photos : []
+  const first = photos[0] ?? null
 
-  if (!hasPhoto || (photoResolved && !photo)) {
+  if (!hasPhoto || (photosResolved && photos.length === 0)) {
     return (
       <span aria-hidden="true" className="shrink-0">
         <img
@@ -71,7 +72,7 @@ export default function FinancePhotoThumbnail({
       </span>
     )
   }
-  if (!photo) {
+  if (!first) {
     return (
       <span
         ref={ref}
@@ -81,13 +82,18 @@ export default function FinancePhotoThumbnail({
     )
   }
   return (
-    <span ref={ref} className="shrink-0">
+    <span ref={ref} className="relative shrink-0">
       <PhotoPreview
-        src={photo}
+        src={first}
         alt=""
         wrapperClassName="shrink-0"
         className="h-11 w-11 rounded-lg border border-line/60"
       />
+      {photos.length > 1 && (
+        <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded bg-black/65 px-1 text-[9px] font-medium leading-tight tabular-nums text-white">
+          ×{photos.length}
+        </span>
+      )}
     </span>
   )
 }

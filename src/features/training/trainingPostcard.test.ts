@@ -25,6 +25,7 @@ function training(overrides: Partial<HealthTraining> = {}): HealthTraining {
       },
     ],
     durationMin: 45,
+    kcalBurned: null,
     feeling: 4,
     note: 'private note',
     createdAt: 1,

@@ -4,6 +4,7 @@ import { useCareMode } from '@/shared/care/careContext'
 import { useI18n } from '@/shared/i18n/context'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 import ShareReceiveDialog from '@/features/share/ShareReceiveDialog'
+import AppDownloadHint from '@/features/me/AppDownloadHint'
 import InstallHint from './InstallHint'
 import TodayScheduleCard from './TodayScheduleCard'
 import { dismissHomeBrand, isHomeBrandDismissed } from './homeBrand'
@@ -129,6 +130,7 @@ export default function HomePage() {
       {scanOpen && <ShareReceiveDialog onClose={() => setScanOpen(false)} />}
 
       <InstallHint />
+      <AppDownloadHint />
     </div>
   )
 }

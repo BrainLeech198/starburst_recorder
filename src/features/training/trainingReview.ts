@@ -2,6 +2,7 @@ import type { HealthTraining } from '@/core/db/schema'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
 import type { Locale } from '@/shared/i18n/context'
+import { canonicalNameOf } from './exerciseLibrary'
 
 const LOCALE_NAMES: Record<Locale, string> = {
   zh: '简体中文',
@@ -31,7 +32,7 @@ export function buildTrainingReviewPrompt(
       type: training.kind,
       durationMin: training.durationMin,
       exercises: (training.exercises ?? []).map((exercise) => ({
-        name: exercise.name,
+        name: canonicalNameOf(exercise.name),
         muscle: exercise.muscle,
         sets: exercise.sets.map((set) => ({ reps: set.reps, weightKg: set.weightKg })),
         durationMin: exercise.durationMin,

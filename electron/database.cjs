@@ -146,6 +146,9 @@ const SCHEMA = `
     bedtime TEXT NOT NULL,
     wakeTime TEXT NOT NULL,
     quality INTEGER,
+    deepMinutes INTEGER,
+    lightMinutes INTEGER,
+    remMinutes INTEGER,
     wakeEvents TEXT NOT NULL DEFAULT '[]',
     naps TEXT NOT NULL DEFAULT '[]',
     wakeCount INTEGER,
@@ -185,6 +188,7 @@ const SCHEMA = `
     title TEXT NOT NULL DEFAULT '',
     exercises TEXT NOT NULL DEFAULT '[]',
     durationMin INTEGER,
+    kcalBurned REAL,
     feeling INTEGER,
     note TEXT NOT NULL DEFAULT '',
     createdAt INTEGER NOT NULL,
@@ -521,6 +525,9 @@ function sleepRow(row) {
     bedtime: row.bedtime,
     wakeTime: row.wakeTime,
     quality: num(row.quality),
+    deepMinutes: num(row.deepMinutes),
+    lightMinutes: num(row.lightMinutes),
+    remMinutes: num(row.remMinutes),
     wakeEvents: wakeEventsFromDb(row.wakeEvents),
     naps: napsFromDb(row.naps),
     wakeCount: num(row.wakeCount),
@@ -638,6 +645,7 @@ function trainingRow(row) {
     title: row.title ?? '',
     exercises: exercisesFromDb(row.exercises),
     durationMin: num(row.durationMin),
+    kcalBurned: num(row.kcalBurned),
     feeling: num(row.feeling),
     note: row.note ?? '',
     createdAt: row.createdAt,
@@ -700,6 +708,39 @@ function mealBriefRow(row) {
   return { ...meal, hasPhoto: Boolean(row.hasPhoto) }
 }
 
+/**
+ * 收票据图列的历史形态：旧行存单张 data URL，新行存 JSON 数组字符串。
+ * 读回统一成数组；坏值直接丢掉，上限 9 张。
+ */
+function financePhotosFromDb(value) {
+  if (typeof value !== 'string' || value === '') return []
+  if (value.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(value)
+      return Array.isArray(parsed)
+        ? parsed
+            .filter((item) => typeof item === 'string' && item.startsWith('data:image/'))
+            .slice(0, 9)
+        : []
+    } catch {
+      return []
+    }
+  }
+  return value.startsWith('data:image/') ? [value] : []
+}
+
+/** 写入前归一：数组 → JSON 文本（空数组存 null，hasPhoto 判断照旧）；旧单张字段透传 */
+function financePhotosToDb(entry) {
+  const photos = Array.isArray(entry.photos)
+    ? entry.photos
+        .filter((item) => typeof item === 'string' && item.startsWith('data:image/'))
+        .slice(0, 9)
+    : typeof entry.photo === 'string' && entry.photo.startsWith('data:image/')
+      ? [entry.photo]
+      : []
+  return photos.length > 0 ? JSON.stringify(photos) : null
+}
+
 /** 经济行：坏值统一兜底，金额一律收成正数 */
 function financeRow(row) {
   if (!row) return undefined
@@ -712,7 +753,7 @@ function financeRow(row) {
     category: row.category ?? '',
     name: row.name ?? '',
     amount: Math.abs(num(row.amount) ?? 0),
-    photo: typeof row.photo === 'string' && row.photo !== '' ? row.photo : null,
+    photos: financePhotosFromDb(row.photo),
     note: row.note ?? '',
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -723,7 +764,7 @@ function financeRow(row) {
 function financeBriefRow(row) {
   if (!row) return undefined
   const finance = financeRow({ ...row, photo: null })
-  delete finance.photo
+  delete finance.photos
   return { ...finance, hasPhoto: Boolean(row.hasPhoto) }
 }
 
@@ -766,19 +807,28 @@ function scheduleCheckInsFromDb(value) {
         const [year, month, day] = dateKey.split('-').map(Number)
         const date = new Date(year, month - 1, day)
         if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null
-        const candidate = raw.photo && typeof raw.photo === 'object' ? raw.photo : null
-        const id = typeof candidate?.id === 'string' ? candidate.id : ''
-        const dataUrl = typeof candidate?.dataUrl === 'string' ? candidate.dataUrl : ''
-        const width = Number(candidate?.width)
-        const height = Number(candidate?.height)
-        const photo = id && dataUrl.startsWith('data:image/') && width > 0 && height > 0
-          ? { id, dataUrl, width, height }
-          : null
+        const pickPhoto = (candidate) => {
+          if (!candidate || typeof candidate !== 'object') return null
+          const id = typeof candidate.id === 'string' ? candidate.id : ''
+          const dataUrl = typeof candidate.dataUrl === 'string' ? candidate.dataUrl : ''
+          const width = Number(candidate.width)
+          const height = Number(candidate.height)
+          return id && dataUrl.startsWith('data:image/') && width > 0 && height > 0
+            ? { id, dataUrl, width, height }
+            : null
+        }
+        // 新数据是 photos 数组；旧行只有单张 photo，读成一张的数组
+        const legacy = pickPhoto(raw.photo)
+        const photos = Array.isArray(raw.photos)
+          ? raw.photos.map(pickPhoto).filter(Boolean).slice(0, 9)
+          : legacy
+            ? [legacy]
+            : []
         return {
           dateKey,
           note: typeof raw.note === 'string' ? raw.note.slice(0, 500) : '',
-          photo,
-          recordedAt: num(raw.recordedAt) ?? Date.now(),
+          photos,
+          recordedAt: raw.recordedAt === null ? null : num(raw.recordedAt) ?? null,
         }
       })
       .filter(Boolean)
@@ -904,6 +954,12 @@ function createDatabase(file) {
   )
   if (!mealColumns.has('photo')) db.exec('ALTER TABLE healthMeals ADD COLUMN photo TEXT')
   if (!intakeColumns.has('code')) db.exec('ALTER TABLE healthIntakes ADD COLUMN code TEXT')
+  // 训练消耗大卡：老库补一列，新库建表时就有
+  const trainingColumns = new Set(
+    db.prepare('PRAGMA table_info(healthTrainings)').all().map((row) => row.name),
+  )
+  if (!trainingColumns.has('kcalBurned'))
+    db.exec('ALTER TABLE healthTrainings ADD COLUMN kcalBurned REAL')
   const stampColumns = new Set(
     db.prepare('PRAGMA table_info(diaryStamps)').all().map((row) => row.name),
   )
@@ -932,6 +988,13 @@ function createDatabase(file) {
     db.exec("ALTER TABLE healthSleeps ADD COLUMN wakeEvents TEXT NOT NULL DEFAULT '[]'")
   if (!sleepColumns.has('naps'))
     db.exec("ALTER TABLE healthSleeps ADD COLUMN naps TEXT NOT NULL DEFAULT '[]'")
+  // 睡眠分期：老库补三列，缺失表示没记
+  if (!sleepColumns.has('deepMinutes'))
+    db.exec('ALTER TABLE healthSleeps ADD COLUMN deepMinutes INTEGER')
+  if (!sleepColumns.has('lightMinutes'))
+    db.exec('ALTER TABLE healthSleeps ADD COLUMN lightMinutes INTEGER')
+  if (!sleepColumns.has('remMinutes'))
+    db.exec('ALTER TABLE healthSleeps ADD COLUMN remMinutes INTEGER')
   // 经济：老库补短编号、收支方向与分类，老数据按支出读取
   const financeColumns = new Set(
     db.prepare('PRAGMA table_info(financeEntries)').all().map((row) => row.name),
@@ -1263,14 +1326,17 @@ function createDatabase(file) {
     sleepDays: db.prepare('SELECT DISTINCT dateKey FROM healthSleeps WHERE deletedAt IS NULL'),
     upsertSleep: db.prepare(
       `INSERT INTO healthSleeps
-         (id, code, dateKey, bedtime, wakeTime, quality, wakeEvents, naps, wakeCount, wakeMinutes, note, createdAt, updatedAt, deletedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (id, code, dateKey, bedtime, wakeTime, quality, deepMinutes, lightMinutes, remMinutes, wakeEvents, naps, wakeCount, wakeMinutes, note, createdAt, updatedAt, deletedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          code = excluded.code,
          dateKey = excluded.dateKey,
          bedtime = excluded.bedtime,
          wakeTime = excluded.wakeTime,
          quality = excluded.quality,
+         deepMinutes = excluded.deepMinutes,
+         lightMinutes = excluded.lightMinutes,
+         remMinutes = excluded.remMinutes,
          wakeEvents = excluded.wakeEvents,
          naps = excluded.naps,
          wakeCount = excluded.wakeCount,
@@ -1301,8 +1367,8 @@ function createDatabase(file) {
     ),
     upsertTraining: db.prepare(
       `INSERT INTO healthTrainings
-         (id, code, dateKey, time, kind, title, exercises, durationMin, feeling, note, createdAt, updatedAt, deletedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (id, code, dateKey, time, kind, title, exercises, durationMin, kcalBurned, feeling, note, createdAt, updatedAt, deletedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          code = excluded.code,
          dateKey = excluded.dateKey,
@@ -1311,6 +1377,7 @@ function createDatabase(file) {
          title = excluded.title,
          exercises = excluded.exercises,
          durationMin = excluded.durationMin,
+         kcalBurned = excluded.kcalBurned,
          feeling = excluded.feeling,
          note = excluded.note,
          createdAt = excluded.createdAt,
@@ -1511,6 +1578,9 @@ function createDatabase(file) {
       sleep.bedtime,
       sleep.wakeTime,
       num(sleep.quality),
+      num(sleep.deepMinutes),
+      num(sleep.lightMinutes),
+      num(sleep.remMinutes),
       JSON.stringify(Array.isArray(sleep.wakeEvents) ? sleep.wakeEvents : []),
       JSON.stringify(Array.isArray(sleep.naps) ? sleep.naps : []),
       num(sleep.wakeCount),
@@ -1553,6 +1623,7 @@ function createDatabase(file) {
       training.title ?? '',
       JSON.stringify(Array.isArray(training.exercises) ? training.exercises : []),
       num(training.durationMin),
+      num(training.kcalBurned),
       num(training.feeling),
       training.note ?? '',
       num(training.createdAt) ?? Date.now(),
@@ -1573,7 +1644,11 @@ function createDatabase(file) {
       name: entry.name ?? '',
       // 金额一律收成正数，方向只由 kind 决定
       amount: Math.abs(num(entry.amount) ?? 0),
-      photo: entry.photo ?? null,
+      photos: Array.isArray(entry.photos)
+        ? entry.photos.filter((item) => typeof item === 'string' && item.startsWith('data:image/')).slice(0, 9)
+        : typeof entry.photo === 'string' && entry.photo.startsWith('data:image/')
+          ? [entry.photo]
+          : [],
       note: entry.note ?? '',
       createdAt: num(entry.createdAt) ?? Date.now(),
       updatedAt: num(entry.updatedAt) ?? Date.now(),
@@ -1588,7 +1663,7 @@ function createDatabase(file) {
       next.category,
       next.name,
       next.amount,
-      next.photo,
+      next.photos.length > 0 ? JSON.stringify(next.photos) : null,
       next.note,
       next.createdAt,
       next.updatedAt,
@@ -2108,7 +2183,7 @@ function createDatabase(file) {
             item.category ?? '',
             item.name ?? '',
             Math.abs(num(item.amount) ?? 0),
-            item.photo ?? null,
+            financePhotosToDb(item),
             item.note ?? '',
             item.createdAt,
             item.updatedAt,
@@ -2478,9 +2553,9 @@ function createDatabase(file) {
     financeBriefsOfMonth: (monthKey) =>
       q.financeBriefsOfMonth.all(`${monthKey}%`).map(financeBriefRow),
     financeById: (id) => financeRow(q.financeById.get(id)),
-    financePhoto: (id) => {
+    financePhotos: (id) => {
       const row = q.financePhoto.get(id)
-      return row && row.deletedAt === null && typeof row.photo === 'string' ? row.photo : null
+      return row && row.deletedAt === null ? financePhotosFromDb(row.photo) : []
     },
     financeDays: () => q.financeDays.all().map((row) => row.dateKey),
     addFinance: (entry) => saveFinance(entry),

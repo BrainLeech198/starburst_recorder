@@ -48,6 +48,12 @@ export interface ImportedSleep {
   wakeTime: string
   /** 这一夜真正睡着的分钟数（各段并集，不含中间的清醒） */
   minutes: number
+  /** 深睡分钟数；样本没给分期信息时是 null */
+  deepMinutes: number | null
+  /** 浅睡分钟数；样本没给分期信息时是 null */
+  lightMinutes: number | null
+  /** 快速眼动（REM）分钟数；样本没给分期信息时是 null */
+  remMinutes: number | null
   wakeEvents: SleepWakeEvent[]
   /** 样本来自哪个应用，弹窗里标一下 */
   source: string | null
@@ -152,6 +158,21 @@ function splitByGap(ranges: { start: number; end: number }[]): { start: number; 
   return sessions
 }
 
+/** 某一阶段在这一夜里的分钟数；样本没有该阶段的段就返回 null（没分期信息，不是 0） */
+function stageMinutesWithin(
+  segments: SleepSegment[],
+  session: { start: number; end: number },
+  state: DeviceSleepState,
+): number | null {
+  const inside = segments.filter(
+    (item) => item.state === state && item.start >= session.start && item.end <= session.end,
+  )
+  if (inside.length === 0) return null
+  return Math.round(
+    unionRanges(inside).reduce((sum, range) => sum + minutesOf(range.start, range.end), 0),
+  )
+}
+
 /**
  * 睡眠样本按夜收成一条：dateKey 是起床那天，就寝 / 起床取整夜的起止时刻，
  * 中间的清醒段收成夜醒事件；时长不到三小时的段直接跳过。
@@ -196,6 +217,9 @@ export function sleepsFromSamples(samples: DeviceSample[]): ImportedSleep[] {
         bedtime,
         wakeTime: clockOf(session.end),
         minutes: Math.round(minutes),
+        deepMinutes: stageMinutesWithin(segments, session, 'deep'),
+        lightMinutes: stageMinutesWithin(segments, session, 'light'),
+        remMinutes: stageMinutesWithin(segments, session, 'rem'),
         wakeEvents: sortWakeEvents(
           awake.map((item) => ({
             time: clockOf(item.start),

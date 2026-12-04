@@ -439,6 +439,7 @@ function trainingSummary(training: HealthTraining) {
     parts.push(sets === '' ? exercise.name : `${exercise.name} ${sets}`)
   }
   if (training.durationMin !== null) parts.push(`${training.durationMin}min`)
+  if (training.kcalBurned !== null) parts.push(`${training.kcalBurned}kcal`)
   if (training.note !== '') parts.push(training.note)
   return parts.join(' \u00b7 ')
 }
@@ -752,7 +753,7 @@ function financeSummary(entry: FinanceEntry) {
     `${entry.kind === 'income' ? '+' : '-'}${entry.amount.toFixed(2)}`,
     entry.category,
   ]
-  if (entry.photo !== null && entry.photo !== undefined) parts.push('photo')
+  if (entry.photos.length > 0) parts.push('photo')
   if (entry.note !== '') parts.push(entry.note)
   return parts.join(' \u00b7 ')
 }
@@ -765,7 +766,7 @@ function financeDiffers(local: FinanceEntry, incoming: FinanceEntry) {
     local.category !== incoming.category ||
     local.name !== incoming.name ||
     local.amount !== incoming.amount ||
-    (local.photo ?? null) !== (incoming.photo ?? null) ||
+    local.photos.join('\u0000') !== incoming.photos.join('\u0000') ||
     local.note !== incoming.note ||
     tombstone(local.deletedAt) !== tombstone(incoming.deletedAt)
   )

@@ -71,7 +71,7 @@ export default function FinanceAiDialog({
       category: draft.category,
       name: draft.name || t(categoryKey(draft.category)),
       amount: draft.amount,
-      photo: null,
+      photos: [],
       note: draft.note,
       createdAt: now,
       updatedAt: now,

@@ -1,6 +1,7 @@
 import type { HealthTraining } from '@/core/db/schema'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 import { durationOf, formatDuration, formatVolume, summarizeDay } from './trainingMath'
+import { canonicalNameOf } from './exerciseLibrary'
 
 export interface TrainingPostcardFact {
   id: string
@@ -36,7 +37,7 @@ export function trainingPostcardFacts(training: HealthTraining, t: Translate): T
       value: `${summary.totalSets} · ${summary.totalReps} ${t('training.totalReps')}`,
     })
   }
-  const exerciseNames = training.exercises.map((exercise) => exercise.name.trim()).filter(Boolean).slice(0, 4)
+  const exerciseNames = training.exercises.map((exercise) => canonicalNameOf(exercise.name)).filter(Boolean).slice(0, 4)
   if (exerciseNames.length > 0) {
     facts.push({ id: 'exercises', label: t('training.exerciseName'), value: exerciseNames.join(' · ') })
   }

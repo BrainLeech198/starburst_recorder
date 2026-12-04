@@ -25,6 +25,7 @@ export const FINANCE_CATEGORIES: FinanceCategory[] = [
   { id: 'housing', kind: 'expense', label: 'finance.cat.housing' },
   { id: 'utilities', kind: 'expense', label: 'finance.cat.utilities' },
   { id: 'health', kind: 'expense', label: 'finance.cat.health' },
+  { id: 'fitness', kind: 'expense', label: 'finance.cat.fitness' },
   { id: 'fun', kind: 'expense', label: 'finance.cat.fun' },
   { id: 'travel', kind: 'expense', label: 'finance.cat.travel' },
   { id: 'study', kind: 'expense', label: 'finance.cat.study' },

@@ -4,14 +4,15 @@
  * 列表里单击一行先来这里：分类、日期时刻、±金额（收入绿 / 支出红）、票据照片、备注；
  * 改金额去编辑，走底部按钮，和摄入详情弹窗同一套动线。
  */
+import { useState } from 'react'
 import type { FinanceEntry } from '@/core/db/schema'
 import { useI18n } from '@/shared/i18n/context'
 import Modal from '@/shared/ui/Modal'
-import PhotoPreview from '@/shared/ui/PhotoPreview'
 import TimeMeta from '@/shared/ui/TimeMeta'
 import { OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
 import { formatDate } from '@/core/utils/dateKey'
+import ImageViewer from '@/features/diary/ImageViewer'
 import { categoryKey } from './financeCategories'
 
 export default function FinanceDetailDialog({
@@ -28,6 +29,7 @@ export default function FinanceDetailDialog({
 }) {
   const { t } = useI18n()
   const isIncome = entry.kind === 'income'
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
 
   return (
     <Modal size="sm" label={entry.name} onClose={onClose}>
@@ -56,12 +58,32 @@ export default function FinanceDetailDialog({
 
       <TimeMeta createdAt={entry.createdAt} updatedAt={entry.updatedAt} />
 
-      {entry.photo && (
-        <PhotoPreview
-          src={entry.photo}
-          alt={t('finance.photo')}
-          className="max-h-60 w-full rounded-xl border border-line"
-          wrapperClassName="mt-4 w-full"
+      {entry.photos.length > 0 && (
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          {entry.photos.map((src, index) => (
+            <button
+              key={`${index}-${src.slice(0, 32)}`}
+              type="button"
+              onClick={() => setViewerIndex(index)}
+              className="overflow-hidden rounded-xl border border-line"
+            >
+              <img
+                src={src}
+                alt={t('finance.photo')}
+                loading="lazy"
+                decoding="async"
+                className="aspect-square w-full object-cover"
+              />
+            </button>
+          ))}
+        </div>
+      )}
+      {viewerIndex !== null && viewerIndex < entry.photos.length && (
+        <ImageViewer
+          images={entry.photos.map((preview) => ({ preview }))}
+          index={viewerIndex}
+          onIndexChange={setViewerIndex}
+          onClose={() => setViewerIndex(null)}
         />
       )}
 

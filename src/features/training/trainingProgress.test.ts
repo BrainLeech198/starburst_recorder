@@ -2,17 +2,17 @@ import { describe, expect, it } from 'vitest'
 import type { HealthTraining, TrainingExercise } from '@/core/db/schema'
 import { exerciseProgressOf } from './trainingProgress'
 
-function exercise(sets: TrainingExercise['sets']): TrainingExercise {
+function exercise(sets: TrainingExercise['sets'], name = '俯卧撑'): TrainingExercise {
   return {
-    id: 'ex1', name: '俯卧撑', kind: 'strength', muscle: 'chest', sets,
+    id: 'ex1', name, kind: 'strength', muscle: 'chest', sets,
     durationMin: null, distanceKm: null, note: '',
   }
 }
 
-function training(dateKey: string, sets: TrainingExercise['sets']): HealthTraining {
+function training(dateKey: string, sets: TrainingExercise['sets'], name = '俯卧撑'): HealthTraining {
   return {
     id: dateKey, code: dateKey, dateKey, time: '', kind: 'strength', title: '',
-    exercises: [exercise(sets)], durationMin: null, feeling: null, note: '',
+    exercises: [exercise(sets, name)], durationMin: null, kcalBurned: null, feeling: null, note: '',
     createdAt: 1, updatedAt: 1, deletedAt: null,
   }
 }
@@ -40,5 +40,17 @@ describe('动作进步回顾', () => {
     const progress = exerciseProgressOf(rows)[0]
     expect(progress.plateau).toBe(false)
     expect(progress.points.map((point) => point.volumeKg)).toEqual([225, 200])
+  })
+
+  it('不同写法命中同一标准动作时合并到同一条曲线', () => {
+    const rows = [
+      training('2026-11-01', [{ reps: 8, weightKg: 60, durationSec: null, restSec: null, rpe: null }], '高位下拉'),
+      training('2026-11-02', [{ reps: 10, weightKg: 55, durationSec: null, restSec: null, rpe: null }], '下拉练背'),
+      training('2026-11-03', [{ reps: 9, weightKg: 58, durationSec: null, restSec: null, rpe: null }], 'pulldown'),
+    ]
+    const progress = exerciseProgressOf(rows)
+    expect(progress).toHaveLength(1)
+    expect(progress[0].name).toBe('高位下拉')
+    expect(progress[0].points.map((point) => point.reps)).toEqual([9, 10, 8])
   })
 })

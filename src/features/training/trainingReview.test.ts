@@ -9,7 +9,7 @@ const row: HealthTraining = {
     sets: [{ reps: 8, weightKg: 40, durationSec: null, restSec: null, rpe: null }],
     durationMin: null, distanceKm: null, note: '',
   }],
-  durationMin: null, feeling: null, note: '', createdAt: 1, updatedAt: 1, deletedAt: null,
+  durationMin: null, kcalBurned: null, feeling: null, note: '', createdAt: 1, updatedAt: 1, deletedAt: null,
 }
 
 describe('训练 AI 周点评素材', () => {

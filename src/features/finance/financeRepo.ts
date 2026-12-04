@@ -5,7 +5,7 @@ export const {
   financeOfMonth,
   financeBriefsOfMonth,
   financeById,
-  financePhoto,
+  financePhotos,
   financeDays,
   addFinance,
   saveFinance,

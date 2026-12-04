@@ -77,7 +77,7 @@ function finance(overrides: Partial<FinanceEntry> = {}): FinanceEntry {
     category: 'food',
     name: '午饭',
     amount: 25,
-    photo: null,
+    photos: [],
     note: '食堂',
     createdAt: 1790000000000,
     updatedAt: 1790000000000,

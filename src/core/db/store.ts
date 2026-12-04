@@ -97,8 +97,8 @@ export interface BackupData {
   schedules: ScheduleItem[]
 }
 
-/** 收支列表与搜索摘要：票据照片延迟按 id 读取。 */
-export type FinanceEntryBrief = Omit<FinanceEntry, 'photo'> & { hasPhoto: boolean }
+/** 收支列表与搜索摘要：票据图片延迟按 id 读取。 */
+export type FinanceEntryBrief = Omit<FinanceEntry, 'photos'> & { hasPhoto: boolean }
 
 /** AI 写日记只用到的上下文；不包含图库或票据照片。 */
 export interface DiaryComposeData {
@@ -480,8 +480,8 @@ export interface DiaryStore {
   financeBriefsOfMonth(monthKey: string): Promise<FinanceEntryBrief[]>
   /** 按 id 读取单条完整收支记录 */
   financeById(id: string): Promise<FinanceEntry | undefined>
-  /** 按 id 读取单张票据图片 */
-  financePhoto(id: string): Promise<string | null>
+  /** 按 id 读取票据图片（最多 9 张，无图返回空数组） */
+  financePhotos(id: string): Promise<string[]>
   /** 有收支记录的所有日期，日历上用来标「这天记过」 */
   financeDays(): Promise<string[]>
   addFinance(entry: FinanceEntry): Promise<FinanceEntry>

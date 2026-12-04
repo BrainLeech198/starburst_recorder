@@ -139,21 +139,21 @@ describe('打卡补充记录', () => {
     const row = item({
       repeat: 'daily',
       checkIns: [
-        { dateKey: '2026-11-02', note: '昨天', photo: firstPhoto, recordedAt: 1 },
+        { dateKey: '2026-11-02', note: '昨天', photos: [firstPhoto], recordedAt: 1 },
       ],
     })
-    const updated = { ...row, ...checkInPatch(row, '2026-11-03', { note: ' 复习 35 个词 ', photo: secondPhoto }) }
+    const updated = { ...row, ...checkInPatch(row, '2026-11-03', { note: ' 复习 35 个词 ', photos: [secondPhoto] }) }
     expect(checkInFor(updated, '2026-11-02')?.note).toBe('昨天')
-    expect(checkInFor(updated, '2026-11-03')).toMatchObject({ note: '复习 35 个词', photo: secondPhoto })
+    expect(checkInFor(updated, '2026-11-03')).toMatchObject({ note: '复习 35 个词', photos: [secondPhoto] })
   })
 
   it('清空选中日期的内容时不动其它日期', () => {
     const row = item({ repeat: 'daily', checkIns: [
-      { dateKey: '2026-11-02', note: '保留', photo: null, recordedAt: 1 },
-      { dateKey: '2026-11-03', note: '清掉', photo: null, recordedAt: 2 },
+      { dateKey: '2026-11-02', note: '保留', photos: [], recordedAt: 1 },
+      { dateKey: '2026-11-03', note: '清掉', photos: [], recordedAt: 2 },
     ] })
     expect(checkInPatch(row, '2026-11-03', null).checkIns).toEqual([
-      { dateKey: '2026-11-02', note: '保留', photo: null, recordedAt: 1 },
+      { dateKey: '2026-11-02', note: '保留', photos: [], recordedAt: 1 },
     ])
   })
 })

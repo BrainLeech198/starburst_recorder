@@ -20,3 +20,16 @@ export function sortFoodCatalog<T extends SortableCatalogItem>(
     return sign * (primary || tieBreak)
   })
 }
+
+/**
+ * 选食物时的搜索匹配：关键词命中名字或任意标签都算。
+ * keyword 传原始输入即可，函数内部统一小写。
+ */
+export function foodMatchesQuery(name: string, tags: string[], keyword: string): boolean {
+  const needle = keyword.trim().toLowerCase()
+  if (needle === '') return true
+  return (
+    name.toLowerCase().includes(needle) ||
+    tags.some((tag) => tag.toLowerCase().includes(needle))
+  )
+}

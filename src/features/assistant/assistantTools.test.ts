@@ -178,6 +178,9 @@ function sleep(
     bedtime,
     wakeTime,
     quality,
+    deepMinutes: null,
+    lightMinutes: null,
+    remMinutes: null,
     wakeEvents: [],
     naps: [],
     wakeCount: null,
@@ -199,7 +202,7 @@ function finance(dateKey: string, name: string, amount: number, note = ''): Fina
     category: 'food',
     name,
     amount,
-    photo: null,
+    photos: [],
     note,
     createdAt: 0,
     updatedAt: 0,
@@ -664,6 +667,7 @@ describe('执行器的兜底', () => {
         },
       ],
       durationMin: 45,
+      kcalBurned: null,
       feeling: 4,
       note: '',
       createdAt: 0,
@@ -685,7 +689,7 @@ describe('执行器的兜底', () => {
     data.profile = profile({ trainingPlan: { enabled: false, weeklyDays: [1, 3, 5, 7], time: '20:00', nudgeAfterDays: 3 } })
     data.trainings.push({
       id: 't1', code: 'T000001', dateKey: '2026-10-27', time: '19:00', kind: 'strength',
-      title: '推日', exercises: [], durationMin: 45, feeling: 4, note: '',
+      title: '推日', exercises: [], durationMin: 45, kcalBurned: null, feeling: 4, note: '',
       createdAt: 0, updatedAt: 0, deletedAt: null,
     })
     const text = runAssistantTool('training_week_chart', { date: '2026-10-27' }, { data, today: '2026-10-28' })

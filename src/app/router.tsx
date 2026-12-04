@@ -21,7 +21,6 @@ const SleepsPage = lazy(() => import('@/features/health/SleepsPage'))
 const WeightsPage = lazy(() => import('@/features/health/WeightsPage'))
 const WeightTrendPage = lazy(() => import('@/features/health/WeightTrendPage'))
 const MeasurementsPage = lazy(() => import('@/features/health/MeasurementsPage'))
-const GoalsPage = lazy(() => import('@/features/health/GoalsPage'))
 const InsightsPage = lazy(() => import('@/features/health/InsightsPage'))
 const FoodLibraryPage = lazy(() => import('@/features/health/FoodLibraryPage'))
 const FoodTrashPage = lazy(() => import('@/features/health/FoodTrashPage'))
@@ -40,6 +39,7 @@ const ReviewPage = lazy(() => import('@/features/review/ReviewPage'))
 const SchedulePage = lazy(() => import('@/features/schedule/SchedulePage'))
 const ScheduleTrashPage = lazy(() => import('@/features/schedule/ScheduleTrashPage'))
 const MePage = lazy(() => import('@/features/me/MePage'))
+const AppDownloadPage = lazy(() => import('@/features/me/AppDownloadPage'))
 const VersionPage = lazy(() => import('@/features/me/VersionPage'))
 const OlderPage = lazy(() => import('@/features/me/OlderPage'))
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'))
@@ -99,7 +99,7 @@ export const router = createHashRouter([
       { path: 'health/weights', element: <WeightsPage /> },
       { path: 'health/weights/trend', element: <WeightTrendPage /> },
       { path: 'health/measurements', element: <MeasurementsPage /> },
-      { path: 'health/goals', element: <GoalsPage /> },
+      { path: 'health/goals', element: <Navigate to="/health/insights" replace /> },
       { path: 'health/insights', element: <InsightsPage /> },
       { path: 'finance', element: <FinancePage /> },
       { path: 'finance/trash', element: <FinanceTrashPage /> },
@@ -112,6 +112,7 @@ export const router = createHashRouter([
       { path: 'schedule', element: <SchedulePage /> },
       { path: 'schedule/trash', element: <ScheduleTrashPage /> },
       { path: 'me', element: <MePage /> },
+      { path: 'me/app', element: <AppDownloadPage /> },
       { path: 'me/version', element: <VersionPage /> },
       { path: 'me/older', element: <OlderPage /> },
       { path: 'me/settings', element: <SettingsPage /> },

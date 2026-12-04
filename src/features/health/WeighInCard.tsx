@@ -17,7 +17,9 @@ import { SOLID_SMALL_BUTTON, choiceTile } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
 import {
   TREND_RANGES,
+  profileWeighIns,
   trendWeighIns,
+  upsertWeighIn,
   weightReviewKey,
   type TrendRange,
 } from './healthViz'
@@ -43,10 +45,11 @@ export default function WeighInCard({
     if (!profile || !Number.isFinite(kg) || kg <= 0) return
     const day = todayKey()
     const rounded = round2(kg)
-    const weighIns = [
-      { dateKey: day, weightKg: rounded, createdAt: Date.now() },
-      ...(profile.weighIns ?? []).filter((item) => item.dateKey !== day),
-    ].slice(0, 120)
+    const weighIns = upsertWeighIn(profileWeighIns(profile), {
+      dateKey: day,
+      weightKg: rounded,
+      createdAt: Date.now(),
+    })
     await saveHealthProfile({
       ...profile,
       weighIns,
@@ -57,7 +60,7 @@ export default function WeighInCard({
     showToast({ message: t('health.weighSaved', { value: formatNum(rounded) }) })
   }
 
-  const weighIns = profile?.weighIns ?? []
+  const weighIns = profileWeighIns(profile)
   const todayIsWeighDay = isWeighDay(todayKey(), profile?.weighDay ?? null)
   const review = weightReviewKey(weighIns)
   const trend = trendWeighIns(weighIns, range, todayKey())

@@ -74,6 +74,23 @@ describe('parseTrainingPhrase', () => {
       today,
     )
     expect(result.training?.exercises).toHaveLength(1)
-    expect(result.training?.exercises[0]).toMatchObject({ kind: 'other', muscle: 'other' })
+    // 拉伸命中内置库，非法的类型与部位被库里的标准值校正
+    expect(result.training?.exercises[0]).toMatchObject({ kind: 'mobility', muscle: 'fullBody' })
+  })
+
+  it('别名写法在落库前归一成标准动作名', () => {
+    const result = parseTrainingPhrase(
+      '{"exercises":[{"name":"下拉练背","kind":"strength","muscle":"back","sets":[{"reps":10,"weightKg":40}]}]}',
+      today,
+    )
+    expect(result.training?.exercises[0].name).toBe('高位下拉')
+  })
+
+  it('库外动作保留用户原话', () => {
+    const result = parseTrainingPhrase(
+      '{"exercises":[{"name":"战绳","kind":"cardio","muscle":"fullBody","sets":[]}]}',
+      today,
+    )
+    expect(result.training?.exercises[0].name).toBe('战绳')
   })
 })

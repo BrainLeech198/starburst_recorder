@@ -254,6 +254,12 @@ export interface HealthSleep {
   wakeTime: string
   /** 睡得怎么样，1–5；没评就是 null */
   quality: number | null
+  /** 深睡分钟数；null 表示没记，不把缺项补成 0 */
+  deepMinutes: number | null
+  /** 浅睡分钟数；null 表示没记 */
+  lightMinutes: number | null
+  /** 快速眼动（REM）分钟数；null 表示没记 */
+  remMinutes: number | null
   /** 逐条夜醒记录；空数组表示没醒过，或者旧记录没补具体时间 */
   wakeEvents: SleepWakeEvent[]
   /** 白日小憩，可以多次；空数组表示没记 */
@@ -310,6 +316,8 @@ export interface HealthTraining {
   title: string
   exercises: TrainingExercise[]
   durationMin: number | null
+  /** 本次训练消耗的大卡；null 表示没记，估算值只有被采用后才落库 */
+  kcalBurned: number | null
   /** 主观感受 1–5 */
   feeling: number | null
   note: string
@@ -365,8 +373,8 @@ export interface FinanceEntry {
   name: string
   /** 金额，正数；方向看 kind */
   amount: number
-  /** 票据 / 小票缩略图，压缩后的 data URL；没有就 null */
-  photo: string | null
+  /** 票据 / 小票图片，最多 9 张，每张是压缩后的 data URL；没有就是空数组 */
+  photos: string[]
   note: string
   createdAt: number
   updatedAt: number
@@ -416,12 +424,13 @@ export interface DiaryPreset {
 /** 日程的重复方式：一次性 / 每天 / 每周的某几天 */
 export type ScheduleRepeat = 'none' | 'daily' | 'weekly'
 
-/** 一次任务在某天的补充打卡；照片内联保存，随日程备份。 */
+/** 一次任务在某天的打卡记录；照片内联保存（最多 9 张），随日程备份。 */
 export interface ScheduleCheckIn {
   dateKey: string
   note: string
-  photo: DiaryImage | null
-  recordedAt: number
+  photos: DiaryImage[]
+  /** 完成打卡时的 Unix 毫秒时间戳；撤销打卡时可清空，但保留文字与照片。 */
+  recordedAt: number | null
 }
 
 /**

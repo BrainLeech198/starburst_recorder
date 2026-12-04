@@ -56,9 +56,31 @@ describe('行级校验：必填缺失就丢行', () => {
       ],
     })
     expect(schedule?.checkIns).toEqual([
-      { dateKey: '2026-11-02', note: '补充了复习结果', photo: null, recordedAt: 11 },
-      { dateKey: '2026-11-03', note: '坏图保留文字', photo: null, recordedAt: expect.any(Number) },
+      { dateKey: '2026-11-02', note: '补充了复习结果', photos: [], recordedAt: 11 },
+      { dateKey: '2026-11-03', note: '坏图保留文字', photos: [], recordedAt: null },
     ])
+  })
+
+  it('旧备份打卡的单张 photo 折成一张的 photos 数组，新格式多张原样保留', () => {
+    const legacy = pickSchedule({
+      id: 'schedule-2', dateKey: '2026-11-02', title: '跑步', repeat: 'daily',
+      checkIns: [
+        { dateKey: '2026-11-02', note: '五公里', photo: { id: 'p1', dataUrl: 'data:image/jpeg;base64,AA', width: 8, height: 6 }, recordedAt: 10 },
+      ],
+    })
+    expect(legacy?.checkIns?.[0].photos).toEqual([
+      { id: 'p1', dataUrl: 'data:image/jpeg;base64,AA', width: 8, height: 6 },
+    ])
+    const multi = pickSchedule({
+      id: 'schedule-3', dateKey: '2026-11-02', title: '跑步', repeat: 'daily',
+      checkIns: [
+        { dateKey: '2026-11-02', note: '', photos: [
+          { id: 'p1', dataUrl: 'data:image/jpeg;base64,AA', width: 8, height: 6 },
+          { id: 'p2', dataUrl: 'data:image/jpeg;base64,BB', width: 8, height: 6 },
+        ], recordedAt: 10 },
+      ],
+    })
+    expect(multi?.checkIns?.[0].photos).toHaveLength(2)
   })
 
   it('随记的短编号缺失时现场补一个 7 位十六进制，已有的原样保留', () => {
@@ -323,5 +345,13 @@ describe('收支行：旧数据按支出读，金额收回正数', () => {
   it('id 或日期缺失整行丢掉', () => {
     expect(pickFinance({ ...base, id: '' })).toBeNull()
     expect(pickFinance({ ...base, dateKey: '2026-13-40' })).toBeNull()
+  })
+
+  it('旧备份的单张 photo 折成一张的 photos；新格式多张过滤坏值并截到 9 张', () => {
+    const photo = 'data:image/png;base64,AAAA'
+    expect(pickFinance({ ...base, photo })?.photos).toEqual([photo])
+    expect(pickFinance({ ...base, photo: 'https://x/a.png' })?.photos).toEqual([])
+    expect(pickFinance({ ...base, photos: [photo, 'x', photo] })?.photos).toEqual([photo, photo])
+    expect(pickFinance({ ...base, photos: Array(12).fill(photo) })?.photos).toHaveLength(9)
   })
 })

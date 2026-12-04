@@ -7,7 +7,7 @@
  */
 import { useState, useRef, useMemo } from 'react'
 import type { ChangeEvent } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import type { HealthTraining, TrainingKind, TrainingTemplate } from '@/core/db/schema'
 import { newCode, newId } from '@/core/utils/id'
 import { useLiveQuery } from '@/core/db/live'
@@ -98,6 +98,9 @@ function Ring({ ratio }: { ratio: number }) {
 
 export default function TrainingPage() {
   const { t } = useI18n()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const returnToDay = (location.state as { returnToDay?: boolean } | null)?.returnToDay === true
   const { showToast } = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const dateParam = searchParams.get('date')
@@ -239,6 +242,7 @@ export default function TrainingPage() {
           })
         : t(updated ? 'training.updated' : 'training.saved'),
     })
+    if (!updated && returnToDay) navigate(`/day/${saved.dateKey}`)
   }
 
   async function handleDelete() {
@@ -442,6 +446,7 @@ export default function TrainingPage() {
                 {t('training.totalSets')} {daySummary.totalSets} · {t('training.totalReps')}{' '}
                 {daySummary.totalReps} · {t('training.totalDuration')}{' '}
                 {daySummary.totalDurationMin > 0 ? formatDuration(daySummary.totalDurationMin, t) : '—'}
+                {daySummary.totalKcal !== null && ` · 🔥${daySummary.totalKcal}`}
               </p>
             </div>
           </div>
@@ -578,6 +583,7 @@ export default function TrainingPage() {
                       {summary.volumeKg > 0 && ` · ${formatVolume(summary.volumeKg)}`}
                       {summary.totalDurationMin > 0 &&
                         ` · ${formatDuration(summary.totalDurationMin, t)}`}
+                      {training.kcalBurned !== null && ` · 🔥${training.kcalBurned}`}
                     </span>
                     {training.note !== '' && (
                       <span className="mt-0.5 block truncate text-[11px] text-muted">

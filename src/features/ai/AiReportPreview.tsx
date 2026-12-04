@@ -10,6 +10,7 @@ import {
 import { useI18n } from '@/shared/i18n/context'
 import type { ReactNode } from 'react'
 import { reportTotals, reportTrendPoints } from './aiReport'
+import { canonicalNameOf } from '@/features/training/exerciseLibrary'
 import type { ReportPeriod, ReportTrendPoint } from './aiReport'
 
 type ReportBlock =
@@ -667,7 +668,7 @@ export default function AiReportPreview({
                 t(kindKey),
                 item.durationMin === null ? '—' : item.durationMin,
                 item.exercises
-                  .map((exercise) => `${exercise.name} (${exercise.sets.length} ${t('training.sets')})`)
+                  .map((exercise) => `${canonicalNameOf(exercise.name)} (${exercise.sets.length} ${t('training.sets')})`)
                   .join('、') || '—',
               ]
             })}

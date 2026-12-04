@@ -1,4 +1,5 @@
 import type { HealthTraining, TrainingSet } from '@/core/db/schema'
+import { resolveExercise } from './exerciseLibrary'
 
 export interface ExerciseProgressPoint {
   dateKey: string
@@ -23,7 +24,12 @@ function progressSignature(sets: TrainingSet[]): string | null {
     : JSON.stringify(comparable.map((set) => [set.reps, set.weightKg]))
 }
 
-/** 按动作名汇总最近表现；负重容量只统计明确填写次数和负重的组。 */
+/**
+ * 按标准动作汇总最近表现；负重容量只统计明确填写次数和负重的组。
+ *
+ * 分组键走 resolveExercise：「下拉练背」「高位下拉」算同一个动作，
+ * 曲线与平台期判断才不会因写法不同而断成两条。
+ */
 export function exerciseProgressOf(trainings: HealthTraining[]): ExerciseProgress[] {
   const grouped = new Map<string, { name: string; points: ExerciseProgressPoint[] }>()
   const alive = trainings
@@ -34,12 +40,11 @@ export function exerciseProgressOf(trainings: HealthTraining[]): ExerciseProgres
   for (const training of alive) {
     const names = new Map<string, { name: string; sets: TrainingSet[] }>()
     for (const exercise of training.exercises ?? []) {
-      const name = exercise.name.trim()
-      const key = name.toLocaleLowerCase()
-      if (key === '') continue
-      const entry = names.get(key) ?? { name, sets: [] }
+      const resolved = resolveExercise(exercise.name)
+      if (resolved.key === 'custom:') continue
+      const entry = names.get(resolved.key) ?? { name: resolved.name, sets: [] }
       entry.sets.push(...exercise.sets)
-      names.set(key, entry)
+      names.set(resolved.key, entry)
     }
     for (const [key, exercise] of names) {
       const validReps = exercise.sets.flatMap((set) => set.reps === null ? [] : [set.reps])

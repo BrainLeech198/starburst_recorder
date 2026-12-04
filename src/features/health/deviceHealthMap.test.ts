@@ -54,9 +54,36 @@ describe('sleepsFromSamples', () => {
       wakeTime: '07:00',
       // 睡着的时间不含中间醒着的 20 分钟
       minutes: 110 + 340,
+      // 分期分钟数跟着段走；没给的 REM 保持 null
+      deepMinutes: 110,
+      lightMinutes: 340,
+      remMinutes: null,
       source: '华为运动健康',
       wakeEvents: [{ time: '01:00', minutes: 20 }],
     })
+  })
+
+  it('三段分期各自汇总，重叠段不重复计', () => {
+    const samples: DeviceSample[] = [
+      {
+        dataType: 'sleep',
+        value: 0,
+        unit: 'minute',
+        startDate: '2026-10-30T23:00:00',
+        endDate: '2026-10-31T07:00:00',
+        stages: [
+          { startDate: '2026-10-30T23:00:00', endDate: '2026-10-31T00:30:00', stage: 'deep' },
+          // 完全落在上一段里，并集后深睡仍是 90 分钟，不重复计
+          { startDate: '2026-10-31T00:00:00', endDate: '2026-10-31T00:30:00', stage: 'deep' },
+          { startDate: '2026-10-31T00:30:00', endDate: '2026-10-31T05:30:00', stage: 'light' },
+          { startDate: '2026-10-31T05:30:00', endDate: '2026-10-31T06:30:00', stage: 'rem' },
+          { startDate: '2026-10-31T06:30:00', endDate: '2026-10-31T07:00:00', stage: 'awake' },
+        ],
+      },
+    ]
+    const list = sleepsFromSamples(samples)
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ deepMinutes: 90, lightMinutes: 300, remMinutes: 60 })
   })
 
   it('太短的午睡不算一夜', () => {
@@ -72,6 +99,15 @@ describe('sleepsFromSamples', () => {
     ]
     const list = sleepsFromSamples(samples)
     expect(list).toHaveLength(1)
-    expect(list[0]).toMatchObject({ dateKey: '2026-10-31', bedtime: '23:00', wakeTime: '07:00', minutes: 480 })
+    expect(list[0]).toMatchObject({
+      dateKey: '2026-10-31',
+      bedtime: '23:00',
+      wakeTime: '07:00',
+      minutes: 480,
+      // 样本没给分期，三个字段保持 null，导入时不补 0
+      deepMinutes: null,
+      lightMinutes: null,
+      remMinutes: null,
+    })
   })
 })

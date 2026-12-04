@@ -7,12 +7,13 @@ import ImageSourceDialog from '@/shared/ui/ImageSourceDialog'
 import Modal from '@/shared/ui/Modal'
 import { GHOST_BUTTON, OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
-import { prepareImages } from '@/features/diary/imageAssets'
+import { prepareImages, MAX_IMAGES } from '@/features/diary/imageAssets'
 
 export default function ScheduleCheckInDialog({
   title,
   dateKey,
   existing,
+  history,
   completed,
   onClose,
   onSave,
@@ -21,28 +22,41 @@ export default function ScheduleCheckInDialog({
   title: string
   dateKey: string
   existing: ScheduleCheckIn | null
+  history: ScheduleCheckIn[]
   completed: boolean
   onClose: () => void
-  onSave: (note: string, photo: DiaryImage | null) => Promise<void>
+  onSave: (note: string, photos: DiaryImage[]) => Promise<void>
   onUndo: () => Promise<void>
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const [note, setNote] = useState(existing?.note ?? '')
-  const [photo, setPhoto] = useState<DiaryImage | null>(existing?.photo ?? null)
+  const [photos, setPhotos] = useState<DiaryImage[]>(existing?.photos ?? [])
+  const [showHistory, setShowHistory] = useState(false)
   const [imageSourceOpen, setImageSourceOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [imageBusy, setImageBusy] = useState(false)
   const [error, setError] = useState('')
   const imageInputRef = useRef<HTMLInputElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
+  const timeFormatter = new Intl.DateTimeFormat(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
 
   async function handleImageFiles(files: File[]) {
     if (files.length === 0 || imageBusy) return
     setImageBusy(true)
     setError('')
     try {
-      const [image] = await prepareImages(files)
-      if (image) setPhoto(image)
+      const room = MAX_IMAGES - photos.length
+      if (room <= 0) {
+        setError(t('schedule.checkIn.photoLimit'))
+        return
+      }
+      const images = await prepareImages(files.slice(0, room))
+      if (files.length > room) setError(t('schedule.checkIn.photoLimit'))
+      setPhotos((current) => [...current, ...images].slice(0, MAX_IMAGES))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -60,7 +74,7 @@ export default function ScheduleCheckInDialog({
     setBusy(true)
     setError('')
     try {
-      await onSave(note, photo)
+      await onSave(note, photos)
       onClose()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('schedule.checkIn.saveFailed'))
@@ -106,19 +120,24 @@ export default function ScheduleCheckInDialog({
         />
         <div className="mt-1 text-right text-[11px] text-muted">{note.length}/500</div>
 
-        {photo ? (
-          <div className="relative mt-3 overflow-hidden rounded-xl border border-line bg-surface-2">
-            <img src={photo.dataUrl} alt={t('schedule.checkIn.photoAlt')} className="max-h-56 w-full object-contain" />
-            <button
-              type="button"
-              onClick={() => setPhoto(null)}
-              aria-label={t('schedule.checkIn.removePhoto')}
-              className="absolute right-2 top-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white"
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </button>
+        {photos.length > 0 && (
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {photos.map((image, index) => (
+              <div key={image.id} className="relative overflow-hidden rounded-xl border border-line bg-surface-2">
+                <img src={image.dataUrl} alt={t('schedule.checkIn.photoAlt')} className="aspect-square w-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setPhotos((current) => current.filter((_, i) => i !== index))}
+                  aria-label={t('schedule.checkIn.removePhoto')}
+                  className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white"
+                >
+                  <Icon name="close" className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
           </div>
-        ) : (
+        )}
+        {photos.length < MAX_IMAGES && (
           <button
             type="button"
             onClick={() => setImageSourceOpen(true)}
@@ -128,6 +147,52 @@ export default function ScheduleCheckInDialog({
             <Icon name="image" />
             {imageBusy ? t('schedule.checkIn.photoBusy') : t('schedule.checkIn.addPhoto')}
           </button>
+        )}
+
+        {history.length > 0 && (
+          <div className="mt-3">
+            <button
+              type="button"
+              aria-expanded={showHistory}
+              aria-controls={showHistory ? 'schedule-check-in-history' : undefined}
+              onClick={() => setShowHistory((current) => !current)}
+              className="rounded-lg px-2 py-1 text-sm font-medium text-brand transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              {t(showHistory ? 'schedule.checkIn.hideHistory' : 'schedule.checkIn.viewHistory')}
+            </button>
+            {showHistory && (
+              <ol
+                id="schedule-check-in-history"
+                className="m-0 mt-2 max-h-56 list-none space-y-2 overflow-y-auto rounded-xl border border-line bg-surface p-2"
+              >
+                {history.map((record) => (
+                  <li key={record.dateKey} className="rounded-lg bg-canvas px-3 py-2">
+                    <time
+                      dateTime={record.recordedAt === null ? undefined : new Date(record.recordedAt).toISOString()}
+                      className="text-xs font-medium text-fg"
+                    >
+                      {formatDate(record.dateKey, t)} · {record.recordedAt === null
+                        ? t('schedule.checkIn.timeUnavailable')
+                        : timeFormatter.format(record.recordedAt)}
+                    </time>
+                    {record.note && <p className="mb-0 mt-1 whitespace-pre-wrap text-xs text-muted">{record.note}</p>}
+                    {record.photos.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {record.photos.map((image) => (
+                          <img
+                            key={image.id}
+                            src={image.dataUrl}
+                            alt={t('schedule.checkIn.photoAlt')}
+                            className="h-16 w-16 rounded-lg object-cover"
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
         )}
 
         {error && <p role="alert" className="mb-0 mt-3 text-xs text-danger">{error}</p>}
@@ -155,7 +220,7 @@ export default function ScheduleCheckInDialog({
           onClose={() => setImageSourceOpen(false)}
         />
       )}
-      <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImagePick} />
+      <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleImagePick} />
       <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleImagePick} />
     </>
   )

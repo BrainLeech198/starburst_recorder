@@ -1118,9 +1118,9 @@ export const dexieStore: DiaryStore = {
     return db.financeEntries.get(id)
   },
 
-  async financePhoto(id) {
+  async financePhotos(id) {
     const entry = await db.financeEntries.get(id)
-    return entry?.deletedAt === null ? entry.photo : null
+    return entry?.deletedAt === null ? (entry.photos ?? []) : []
   },
 
   async financeDays(): Promise<string[]> {

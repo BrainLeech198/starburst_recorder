@@ -7,6 +7,8 @@ import { useI18n } from '@/shared/i18n/context'
 import BackButton from '@/shared/ui/BackButton'
 import { NAV_BACK_BUTTON } from '@/shared/ui/buttonStyles'
 import { healthProfile, measurementOfDay, measurementsBetween, saveHealthMeasurement } from './healthRepo'
+import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
+import { analyzeBody } from './bodyVision'
 
 const FIELDS = [
   { key: 'waistCm', label: 'health.waistLabel', unit: 'cm', min: 20, max: 250 },
@@ -32,6 +34,10 @@ export default function MeasurementsPage() {
   const [draft, setDraft] = useState<Draft>({})
   const [trendKey, setTrendKey] = useState<MeasurementKey>('waistCm')
   const [savedAt, setSavedAt] = useState<number | null>(null)
+  /** AI 帮填：一句话 → 预填围度与体脂，核对后点保存才落库 */
+  const [aiText, setAiText] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState('')
   const current = useLiveQuery(() => measurementOfDay(dateKey), [dateKey])
   const profile = useLiveQuery(() => healthProfile(), [])
   const rows = useLiveQuery(() => measurementsBetween('0000-01-01', '9999-12-31'), []) ?? []
@@ -99,6 +105,39 @@ export default function MeasurementsPage() {
     setSavedAt(now)
   }
 
+  /** 一句话 → 预填围度；只覆盖读到的字段，失败不动已有输入 */
+  async function fillFromAi() {
+    if (aiBusy) return
+    if (aiText.trim() === '') {
+      setAiError(t('health.bodyAiNeedInput'))
+      return
+    }
+    setAiBusy(true)
+    setAiError('')
+    try {
+      const result = await analyzeBody(loadAiConfig(), { phrase: aiText })
+      if (!result.ok || !result.guess) {
+        setAiError(result.error || t('health.bodyAiFailed'))
+        return
+      }
+      const next: Draft = { ...draft }
+      for (const [key, value] of Object.entries(result.guess.measurements)) {
+        next[key as MeasurementKey] = String(value)
+      }
+      if (result.guess.bodyFatPct !== null) next.bodyFatPct = String(result.guess.bodyFatPct)
+      if (Object.keys(next).length === 0) {
+        setAiError(t('health.bodyAiNoMeasurement'))
+        return
+      }
+      setDraft(next)
+      setSavedAt(null)
+    } catch (error) {
+      setAiError((error as Error).message || t('health.bodyAiFailed'))
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
   return (
     <div className="w-full p-4">
       <header className="flex items-center gap-2">
@@ -122,6 +161,23 @@ export default function MeasurementsPage() {
           }}
           className="mt-1 h-10 w-full rounded-xl border border-line bg-surface-2 px-3 text-sm text-fg"
         />
+        <div className="mt-3 flex items-center gap-2">
+          <input
+            value={aiText}
+            onChange={(event) => setAiText(event.target.value)}
+            placeholder={t('health.measureAiPlaceholder')}
+            className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-surface-2 px-3 text-sm text-fg"
+          />
+          <button
+            type="button"
+            onClick={() => void fillFromAi()}
+            disabled={aiBusy || !isConfigured(loadAiConfig())}
+            className="h-10 shrink-0 rounded-xl border border-line bg-surface-2 px-3 text-xs text-fg disabled:opacity-40"
+          >
+            {aiBusy ? t('health.bodyAiBusy') : t('health.bodyAiRun')}
+          </button>
+        </div>
+        {aiError !== '' && <p className="m-0 mt-1 text-[11px] text-warning">{aiError}</p>}
         <div className="mt-3 grid grid-cols-2 gap-3">
           {FIELDS.map((item) => (
             <label key={item.key} className="block text-xs text-muted">

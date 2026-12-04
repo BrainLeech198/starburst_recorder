@@ -32,7 +32,7 @@ export interface ShareIntakeData {
 }
 export interface ShareFinanceData {
   dateKey: string; time: string; kind: 'expense' | 'income'; category: string
-  name: string; amount: number; photo: string | null; note: string
+  name: string; amount: number; photos: string[]; note: string
 }
 
 /** 分享模型只包含可迁移的配置，不含本机 id 或联通测试历史。 */
@@ -239,8 +239,14 @@ function parseRecordData(kind: ShareKind, value: unknown): ShareDiaryData | Shar
     const name = text(value.name, 120)
     const time = text(value.time, 8)
     if (!name || !time || !/^\d{2}:\d{2}(:\d{2})?$/.test(time) || (value.kind !== 'income' && value.kind !== 'expense') || !isFiniteNumber(value.amount) || value.amount <= 0 || value.amount > 1_000_000_000) return null
-    const photo = optionalText(value.photo, 3_000_000)
-    return { dateKey: value.dateKey, time, kind: value.kind, category: optionalText(value.category, 80) ?? '', name, amount: value.amount, photo: photo?.startsWith('data:image/') ? photo : null, note: typeof value.note === 'string' ? value.note.slice(0, 20_000) : '' }
+    // 旧分享码只有单张 photo，读回来折成一张数组
+    const rawPhotos = Array.isArray(value.photos)
+      ? value.photos
+      : typeof value.photo === 'string' && value.photo !== '' ? [value.photo] : []
+    const photos = rawPhotos
+      .filter((item): item is string => typeof item === 'string' && item.startsWith('data:image/') && item.length <= 3_000_000)
+      .slice(0, 9)
+    return { dateKey: value.dateKey, time, kind: value.kind, category: optionalText(value.category, 80) ?? '', name, amount: value.amount, photos, note: typeof value.note === 'string' ? value.note.slice(0, 20_000) : '' }
   }
   return null
 }
@@ -355,7 +361,7 @@ export function stripSharePhotos(doc: ShareDoc): ShareDoc {
     if (doc.kind === 'diary') return { ...doc, data: { ...doc.data, content: doc.data.content.replace(/\[\[share-image:\d+\]\]/g, ''), images: [] } }
     return { ...doc, data: { ...doc.data, content: doc.data.content.replace(/\[\[share-image:\d+\]\]/g, ''), images: [] } }
   }
-  if (doc.kind === 'finance') return { ...doc, data: { ...doc.data, photo: null } }
+  if (doc.kind === 'finance') return { ...doc, data: { ...doc.data, photos: [] } }
   return doc
 }
 
@@ -363,7 +369,7 @@ export function hasSharePhotos(doc: ShareDoc): boolean {
   if (doc.kind === 'food') return !!doc.data.photo
   if (doc.kind === 'meal') return !!doc.data.photo || doc.data.items.some((item) => !!item.food.photo)
   if (doc.kind === 'diary' || doc.kind === 'stamp') return doc.data.images.length > 0
-  if (doc.kind === 'finance') return !!doc.data.photo
+  if (doc.kind === 'finance') return doc.data.photos.length > 0
   return false
 }
 

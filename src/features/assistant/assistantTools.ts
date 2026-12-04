@@ -36,6 +36,7 @@ import { isMonthKey as isReviewMonthKey, monthRange } from '@/features/calendar/
 import { averageSleepMinutes, recordCountOf, scheduleProgress, summarizeMonth } from '@/features/review/reviewMath'
 import { sleepMinutes, sleepParts } from '@/features/health/sleepMath'
 import { summarizeDay, summarizeWeek, trainingLabel, weekRange } from '@/features/training/trainingMath'
+import { canonicalNameOf } from '@/features/training/exerciseLibrary'
 import { planOfProfile } from '@/features/training/trainingPlan'
 import { findSkill, type AssistantSkill } from './assistantSkills'
 import type { AssistantMemory, AssistantMemoryKind } from './assistantMemory'
@@ -627,6 +628,10 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
           },
         },
         durationMin: { type: 'number', description: '整场时长（分钟），可不填' },
+        kcalBurned: {
+          type: 'number',
+          description: '本次消耗大卡，可不填；只在用户明确说出数值时传，不要自己估算',
+        },
         feeling: { type: 'number', description: '感受 1–5，可不填' },
         note: { type: 'string', description: '备注，可不填' },
       },
@@ -646,6 +651,7 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
         kind: { type: 'string', enum: ['strength', 'cardio', 'mobility', 'sport', 'other'] },
         title: { type: 'string', description: '标题，可不填' },
         durationMin: { type: 'number', description: '整场时长，可不填' },
+        kcalBurned: { type: 'number', description: '消耗大卡，可不填；用户明确说了才传' },
         feeling: { type: 'number', description: '感受 1–5，可不填' },
         note: { type: 'string', description: '备注，可不填' },
       },
@@ -1027,7 +1033,7 @@ function sleepLine(item: HealthSleep) {
 }
 
 function trainingLine(item: HealthTraining) {
-  const names = item.exercises.map((exercise) => exercise.name).join('、')
+  const names = item.exercises.map((exercise) => canonicalNameOf(exercise.name)).join('、')
   return `${item.time} ${trainingLabel(item) || item.kind}${names ? `（${names}）` : ''}${
     item.durationMin === null ? '' : `，${item.durationMin} 分钟`
   } [${item.code}]`
@@ -1161,7 +1167,7 @@ function trainingStats(from: string, to: string, data: AssistantDataSource) {
     ...items.map(
       (item) =>
         `${item.dateKey} ${item.time} [${item.code}] ${trainingLabel(item) || item.kind}，动作：${
-          item.exercises.map((exercise) => exercise.name).join('、') || '（没记动作）'
+          item.exercises.map((exercise) => canonicalNameOf(exercise.name)).join('、') || '（没记动作）'
         }`,
     ),
   ]
@@ -1282,7 +1288,7 @@ function monthReviewChart(month: string, today: string, data: AssistantDataSourc
     activities,
     finance: data.finance
       .filter((item) => inRange(item.dateKey, from, to))
-      .map((item) => 'photo' in item ? item : { ...item, photo: null }),
+      .map((item) => 'photos' in item ? item : { ...item, photos: [] }),
     sleeps: data.sleeps.filter((item) => inRange(item.dateKey, from, to)),
     trainings: data.trainings.filter((item) => inRange(item.dateKey, from, to)),
   })
@@ -1456,7 +1462,7 @@ function browseRecords(kind: string, page: number, trash: boolean, ctx: ToolRunC
     case 'intakes': rows = newest(visible(data.intakes)).map((item) => `${item.dateKey} ${intakeLine(item)}`); break
     case 'sleeps': rows = newest(visible(data.sleeps)).map(sleepLine); break
     case 'trainings': rows = newest(visible(data.trainings)).map((item) => `${item.dateKey} ${trainingLine(item)}`); break
-    case 'finance': rows = newest(visible(data.finance)).map((item) => `${financeLine(item)}（图片 ${('hasPhoto' in item ? item.hasPhoto : Boolean(item.photo)) ? 1 : 0} 张）`); break
+    case 'finance': rows = newest(visible(data.finance)).map((item) => `${financeLine(item)}（图片 ${('hasPhoto' in item ? item.hasPhoto : Boolean('photos' in item && item.photos.length)) ? 1 : 0} 张）`); break
     case 'weigh': rows = trash ? [] : newest(data.profile?.weighIns ?? []).map((item) => `${item.dateKey} ${item.weightKg} kg`); break
     case 'profile': rows = trash || !data.profile ? [] : ['身体档案 [me]']; break
     case 'memory': rows = trash ? [] : (ctx.memories ?? []).map((item) => `${MEMORY_KIND_LABEL[item.kind]}：${item.text}（id=${item.id}）`); break
@@ -1494,6 +1500,7 @@ function readRecord(kind: string, ref: string, trash: boolean, offset: number, c
   const json = JSON.stringify(record, (key, value: unknown) => {
     if (key === 'dataUrl' && typeof value === 'string') return '[图片内容省略]'
     if (key === 'photo' && typeof value === 'string' && value.startsWith('data:image/')) return '[图片内容省略]'
+    if (key === 'photos' && Array.isArray(value)) return value.map(() => '[图片内容省略]')
     return value
   }, 2)
   const chars = Array.from(json)

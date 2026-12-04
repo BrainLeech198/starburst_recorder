@@ -7,11 +7,12 @@ const session = (
   dateKey: string,
   sets: { reps: number | null; weightKg: number | null }[],
   deletedAt: number | null = null,
+  name = '卧推',
 ): HealthTraining => ({
   id, code: id, dateKey, time: '18:00', kind: 'strength', title: '', durationMin: null,
-  feeling: null, note: '', createdAt: 1, updatedAt: 1, deletedAt,
+  kcalBurned: null, feeling: null, note: '', createdAt: 1, updatedAt: 1, deletedAt,
   exercises: [{
-    id: `ex-${id}`, name: '卧推', kind: 'strength', muscle: 'chest', durationMin: null,
+    id: `ex-${id}`, name, kind: 'strength', muscle: 'chest', durationMin: null,
     distanceKm: null, note: '',
     sets: sets.map((set) => ({ ...set, durationSec: null, restSec: null, rpe: null })),
   }],
@@ -41,5 +42,17 @@ describe('训练完成后比较', () => {
     expect(comparison[0]).toMatchObject({ previousMaxReps: 8, currentMaxReps: 10 })
     expect(comparison[0].previousMaxLoadKg).toBeNull()
     expect(comparison[0].currentMaxLoadKg).toBeNull()
+  })
+
+  it('历史用不同写法记录同一动作也能对比，并显示标准名', () => {
+    const current = session('new', '2026-11-13', [{ reps: 10, weightKg: 50 }], null, '下拉练背')
+    const comparison = compareTrainingWithHistory(current, [
+      session('old', '2026-11-10', [{ reps: 8, weightKg: 45 }], null, '高位下拉'),
+    ])
+    expect(comparison[0]).toMatchObject({
+      exerciseName: '高位下拉',
+      previousMaxReps: 8,
+      currentMaxReps: 10,
+    })
   })
 })

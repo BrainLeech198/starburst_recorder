@@ -32,7 +32,7 @@ import type { ShareDoc } from '@/features/share/shareCode'
 import { formatNum, mealTotals } from './healthMath'
 import FoodSortControls from './FoodSortControls'
 import type { FoodSortDirection, FoodSortKey } from './foodSort'
-import { sortFoodCatalog } from './foodSort'
+import { foodMatchesQuery, sortFoodCatalog } from './foodSort'
 import {
   healthFoodBriefs,
   healthFoodById,
@@ -347,7 +347,7 @@ export default function FoodLibraryPage() {
     [sortedFoods],
   )
   const filteredFoods = useMemo(() => sortedFoods.filter((food) => {
-    const matchesSearch = !keyword || food.name.toLowerCase().includes(keyword)
+    const matchesSearch = foodMatchesQuery(food.name, food.tags, keyword)
     const matchesTag = tagFilter === null
       || (tagFilter === '' ? food.tags.length === 0 : food.tags.includes(tagFilter))
     return matchesSearch && matchesTag

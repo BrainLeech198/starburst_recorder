@@ -11,6 +11,7 @@ const intake = (dateKey: string, kcal: number, protein: number): HealthIntake =>
 
 const sleep = (dateKey: string, bedtime: string): HealthSleep => ({
   id: dateKey, code: 'x', dateKey, bedtime, wakeTime: '', quality: null,
+  deepMinutes: null, lightMinutes: null, remMinutes: null,
   wakeEvents: [], naps: [], wakeCount: null, wakeMinutes: null, note: '',
   createdAt: 1, updatedAt: 1, deletedAt: null,
 })
@@ -19,7 +20,7 @@ describe('健康派生统计', () => {
   it('只比较有摄入记录的训练记录日和未记录训练日', () => {
     const result = nutritionByTrainingRecord(
       [intake('2026-11-10', 1800, 90), intake('2026-11-10', 200, 10), intake('2026-11-11', 2200, 100)],
-      [{ id: 't1', code: 't1', dateKey: '2026-11-10', time: '', kind: 'strength', title: '', exercises: [], durationMin: null, feeling: null, note: '', createdAt: 1, updatedAt: 1, deletedAt: null }],
+      [{ id: 't1', code: 't1', dateKey: '2026-11-10', time: '', kind: 'strength', title: '', exercises: [], durationMin: null, kcalBurned: null, feeling: null, note: '', createdAt: 1, updatedAt: 1, deletedAt: null }],
     )
     expect(result.training).toEqual({ recordedDays: 1, averageKcal: 2000, averageProtein: 100 })
     expect(result.noTrainingRecord).toEqual({ recordedDays: 1, averageKcal: 2200, averageProtein: 100 })

@@ -15,7 +15,13 @@ import type { ChatContentPart } from '@/platform/desktop'
 import { todayKey } from '@/core/utils/dateKey'
 import { useI18n } from '@/shared/i18n/context'
 import { useToast } from '@/app/providers/ToastProvider'
-import { assistantData, healthFoodById, healthMealById } from '@/features/health/healthRepo'
+import {
+  assistantData,
+  healthFoodBriefs,
+  healthFoodById,
+  healthMealBriefs,
+  healthMealById,
+} from '@/features/health/healthRepo'
 import { entryByCode, stampById } from '@/features/diary/diaryRepo'
 import { financeById } from '@/features/finance/financeRepo'
 import type { AssistantData } from '@/core/db/store'
@@ -321,6 +327,8 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
   const [exportIds, setExportIds] = useState<string[] | null>(null)
   /** 删除确认 */
   const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null)
+  /** 卡片也要能在重开历史会话时查到食物与套餐的当前详情。 */
+  const [actionData, setActionData] = useState<Pick<AssistantData, 'foods' | 'meals'> | null>(null)
   /** 生成中插话：在下一轮请求前交给模型，不打断当前这轮 */
   const [steerMode, setSteerMode] = useState(false)
   /** 斜杠命令菜单与 @ 引用弹窗 */
@@ -337,6 +345,19 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void Promise.all([healthFoodBriefs(), healthMealBriefs()]).then(([foods, meals]) => {
+      if (!active) return
+      setActionData({ foods, meals })
+    }).catch(() => {
+      // 本地数据尚不可用时先保留动作自带的信息；聊天查询仍会按原流程重试。
+    })
+    return () => {
+      active = false
     }
   }, [])
 
@@ -472,7 +493,10 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
 
       // 每轮都取一份最新快照：刚刚在别的页面记的东西也能查到
       const data = await assistantData()
-      if (mountedRef.current && getCurrentSessionId() === sessionId) dataRef.current = data
+      if (mountedRef.current && getCurrentSessionId() === sessionId) {
+        dataRef.current = data
+        setActionData({ foods: data.foods, meals: data.meals })
+      }
       // 历史里只放已经说出口的话；正在加载的占位、错误和停止的消息都不算
       const source = assistantContextMessages(getChatMessages(sessionId), pending.id)
       const historySource = assistantTranscriptMessages(source)
@@ -1065,6 +1089,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
             key={`${item.id}-${index}`}
             state={state}
             busy={working !== '' || busy}
+            data={actionData}
             onConfirm={() => void confirmAction(item.id, index, state)}
             onCancel={() => patchAction(item.id, index, { status: 'canceled' })}
             onUndo={() => void undoAction(item.id, index, state)}

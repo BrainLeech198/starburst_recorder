@@ -17,7 +17,7 @@ describe('daily postcard data', () => {
     const items = [
       schedule({
         doneDays: ['2026-11-02'],
-        checkIns: [{ dateKey: '2026-11-02', note: '复习了 35 个单词', photo, recordedAt: 1 }],
+        checkIns: [{ dateKey: '2026-11-02', note: '复习了 35 个单词', photos: [photo], recordedAt: 1 }],
       }),
       schedule({ id: 's2', title: '算法题', doneDays: ['2026-11-01'], checkIns: [] }),
     ]
@@ -26,7 +26,7 @@ describe('daily postcard data', () => {
       dateKey: '2026-11-02',
       done: 1,
       total: 2,
-      entries: [{ title: '背单词', note: '复习了 35 个单词', photoDataUrl: photo.dataUrl }],
+      entries: [{ title: '背单词', note: '复习了 35 个单词', photoDataUrls: [photo.dataUrl] }],
     })
   })
 })

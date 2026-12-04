@@ -11,6 +11,7 @@ export interface RecordPhotoRecord {
   name?: string
   images?: DiaryImage[]
   photo?: string | null
+  photos?: string[]
   deletedAt: number | null
 }
 export interface RecordPhotoTarget { id: string; code?: string }
@@ -78,7 +79,7 @@ export function selectRecordPhotoFromRecord(
   if (record.deletedAt !== null || !mentioned(userText, ref, record.dateKey, record.name, today)) {
     return { ok: false, error: '找不到这条有效记录的照片，或用户没有明确指出这条记录。' }
   }
-  const photos = record.images?.map((item) => item.dataUrl) ?? (record.photo ? [record.photo] : [])
+  const photos = record.images?.map((item) => item.dataUrl) ?? record.photos ?? (record.photo ? [record.photo] : [])
   if (photos.length === 0) return { ok: false, error: '这条记录没有照片。' }
   if (index > photos.length) return { ok: false, error: `这条记录只有 ${photos.length} 张照片。` }
   if (photos.length > 1 && !new RegExp(`第\\s*${index}\\s*张|第\\s*${['', '一', '二', '三', '四', '五', '六', '七', '八', '九'][index] ?? ''}\\s*张|${index}(?:st|nd|rd|th)?\\s*(?:image|photo|picture)`, 'i').test(userText)) {

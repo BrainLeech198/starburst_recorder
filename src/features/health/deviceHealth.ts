@@ -54,7 +54,8 @@ async function readSamples(days: number): Promise<{
       startDate: start.toISOString(),
       endDate: end.toISOString(),
       limit: READ_LIMIT,
-      ascending: true,
+      // 倒序读：样本超上限时截掉的是旧数据，最近一夜不会被丢掉
+      ascending: false,
     })
     samples.push(...result.samples)
   }
@@ -86,13 +87,21 @@ export async function readDeviceHealth(
 export async function requestDeviceHealthAccess(): Promise<boolean> {
   if (!canImportFromHealthApp()) return false
   const Health = await healthPlugin()
-  const status = await Health.requestAuthorization({ read: [...READ_TYPES] })
+  // 顺带申请历史数据权限：授了才能读到首次授权 30 天以前的数据
+  const status = await Health.requestAuthorization({
+    read: [...READ_TYPES],
+    requestHistoryAccess: true,
+  })
   return status.readAuthorized.length > 0
 }
 
 /** 没装 Health Connect 或想改授权时，打开系统的健康连接页面 */
 export async function openHealthConnect(): Promise<void> {
   if (!canImportFromHealthApp()) return
-  const Health = await healthPlugin()
-  await Health.openHealthConnectSettings()
+  try {
+    const Health = await healthPlugin()
+    await Health.openHealthConnectSettings()
+  } catch {
+    // 国产 ROM 上 Health Connect 可能压根没装，点了没反应也别抛未捕获异常
+  }
 }

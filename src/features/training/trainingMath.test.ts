@@ -3,6 +3,7 @@ import type { HealthTraining, TrainingExercise, TrainingSet } from '@/core/db/sc
 import {
   daysBetween,
   durationOf,
+  estimateTrainingKcal,
   formatDuration,
   formatVolume,
   summarizeDay,
@@ -42,6 +43,7 @@ function training(overrides: Partial<HealthTraining> = {}): HealthTraining {
     title: '',
     exercises: [],
     durationMin: null,
+    kcalBurned: null,
     feeling: null,
     note: '',
     createdAt: 1,
@@ -193,5 +195,62 @@ describe('展示格式', () => {
   it('时长超过一小时拆成小时与分钟', () => {
     expect(formatDuration(45, t)).toBe('training.minutesShort:{"n":45}')
     expect(formatDuration(80, t)).toBe('training.hoursMinutes:{"h":1,"m":20}')
+  })
+})
+
+describe('消耗大卡估算', () => {
+  it('没体重或没时长返回 null', () => {
+    expect(estimateTrainingKcal(training({ durationMin: 60 }), null)).toBeNull()
+    expect(estimateTrainingKcal(training({ durationMin: 60 }), 0)).toBeNull()
+    expect(estimateTrainingKcal(training({ durationMin: null }), 70)).toBeNull()
+  })
+
+  it('无动作时按训练类型默认 MET 算：MET × 体重 × 小时', () => {
+    // strength 默认 MET 5.0，70kg × 1h = 350
+    expect(estimateTrainingKcal(training({ kind: 'strength', durationMin: 60 }), 70)).toBe(350)
+    // cardio 默认 MET 6.0，70kg × 0.5h = 210
+    expect(estimateTrainingKcal(training({ kind: 'cardio', durationMin: 30 }), 70)).toBe(210)
+  })
+
+  it('动作库命中用动作 MET，跑步 9.8 MET × 70kg × 0.5h ≈ 343', () => {
+    const row = training({
+      kind: 'cardio',
+      durationMin: 30,
+      exercises: [exercise({ name: '跑步', kind: 'cardio' })],
+    })
+    expect(estimateTrainingKcal(row, 70)).toBe(343)
+  })
+
+  it('别名写法也能命中动作 MET：跑步机按跑步 9.8 算', () => {
+    const row = training({
+      kind: 'cardio',
+      durationMin: 30,
+      exercises: [exercise({ name: '跑步机', kind: 'cardio' })],
+    })
+    expect(estimateTrainingKcal(row, 70)).toBe(343)
+  })
+
+  it('每个动作都填时长时按时长加权 MET', () => {
+    // 卧推 MET 5（20min）+ 跑步 MET 9.8（40min），加权 MET=(5×20+9.8×40)/60≈8.2，×70×1h≈574
+    const row = training({
+      durationMin: 60,
+      exercises: [
+        exercise({ name: '卧推', kind: 'strength', durationMin: 20 }),
+        exercise({ id: 'ex2', name: '跑步', kind: 'cardio', durationMin: 40 }),
+      ],
+    })
+    expect(estimateTrainingKcal(row, 70)).toBe(574)
+  })
+
+  it('有动作没填时长时改等权平均，不瞎猜权重', () => {
+    // 卧推 5 + 跑步 9.8 等权 = 7.4，×70×1h≈518
+    const row = training({
+      durationMin: 60,
+      exercises: [
+        exercise({ name: '卧推', kind: 'strength', durationMin: 20 }),
+        exercise({ id: 'ex2', name: '跑步', kind: 'cardio' }),
+      ],
+    })
+    expect(estimateTrainingKcal(row, 70)).toBe(518)
   })
 })
