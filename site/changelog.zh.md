@@ -1,3 +1,24 @@
+## 0.24.0 · 2026-12-05
+
+睡眠和身体数据支持 AI 帮填，睡眠可记分期；收支与日程打卡改为多图，应用内新增 App 下载入口。
+
+### 新增
+
+- **睡眠 AI 帮填**：睡眠记录页写一句话或上传截图（如「昨晚 23:10 睡，7:07 起，深睡 1 小时 59 分，醒了一次」），AI 会预填就寝、起床、分期与夜醒，核对后再保存；需要已配置 AI 模型，不点保存不会写入。
+- **体重与身体测量 AI 帮填**：体重页和身体测量页写一句话，AI 提取体重、围度与体脂数字预填表单；没读到的项会明确提示。
+- **睡眠分期记录**：睡眠记录可分别保存深睡、浅睡、快速眼动分钟数，未填的保持空白；安卓健康数据导入也会带入分期。
+- **收支与打卡多图**：收支票据和日程打卡最多 9 张图；原有单张记录自动转为多图，备份完整携带。
+- **应用内下载入口**：「我的」新增「下载 App」页，首页附提示，直达最新 Android APK 与 Windows 安装包；iPhone / iPad 继续使用网页版。
+
+### 改进
+
+- **健康数据导入更稳**：睡眠导入改为从最近一夜起读取，样本过多不再丢掉最近记录；授权时一并申请历史数据读取；未安装 Health Connect 的机型给出提示而不是无响应；没有分期信息时留空，不冒充 0。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.24.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0-setup.exe)
+- Android 10 以上：[starburst-recorder-0.24.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk)
+
 ## 0.23.17 · 2026-11-29
 
 套餐摄入卡现在也显示相当于食物库当前配方的份数，编辑套餐时可直接调整份数并同步缩放成分。

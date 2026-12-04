@@ -12,7 +12,6 @@ import {
   sleepBarScore,
   sleepReviewKey,
   sleepWakeMessage,
-  profileWeighIns,
   trendPoints,
   trendWeighIns,
   upsertWeighIn,

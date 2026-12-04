@@ -1,5 +1,26 @@
 A local-first personal recorder with built-in AI: jot down today and AI turns it into a full diary entry. No sign-up, no cloud — everything stays on your device. AI runs on your own model and key.
 
+## 0.24.0 · 2026-12-05
+
+AI-assisted filling for sleep and body records, sleep stage tracking, multi-photo support for expenses and check-ins, and an in-app download page.
+
+### New
+
+- **AI-assisted sleep records** — on the sleep form, type a sentence or upload a screenshot (e.g. "Asleep 23:10, woke 7:07, 1h59m deep sleep, woke once") and AI pre-fills bedtime, wake time, stages and night wakings; review before saving. Requires a configured AI model; nothing is written until you save.
+- **AI-assisted weight and measurements** — a single sentence on the weight or body-measurement page lets AI extract weight, circumference and body-fat numbers into the form; anything it couldn't read is reported clearly.
+- **Sleep stages** — sleep records now store deep, light and REM minutes, each optional; Android Health Connect import brings stage data along.
+- **Multiple photos** — expense receipts and schedule check-ins accept up to 9 images; existing single-photo records migrate automatically and backups carry every image.
+- **In-app download page** — "My" gains a "Download App" page (plus a home hint) linking to the latest Android APK and Windows installer. iPhone and iPad keep using the web version.
+
+### Improved
+
+- **More reliable health import** — sleep import reads newest-first so recent nights are never dropped when sample limits are hit; historical-read permission is requested during setup; devices without Health Connect get a clear message instead of silence; stages stay blank rather than zero when the source has no stage data.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.24.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0-setup.exe)
+- Android 10+: [starburst-recorder-0.24.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk)
+
 ## 0.23.17 · 2026-11-29
 
 Meal intake cards now show servings based on the current food library recipe, and meal entries can be resized by serving count.

@@ -1,10 +1,10 @@
 import Dexie from 'dexie'
 import type { EntityTable } from 'dexie'
 import { newCode } from '@/core/utils/id'
+import { migrateScheduleCheckIns } from './migrateScheduleCheckIns'
 import type {
   DiaryDay,
   DiaryEntry,
-  DiaryImage,
   DiaryPreset,
   DiaryStamp,
   FinanceEntry,
@@ -268,11 +268,7 @@ db.version(21)
           .toCollection()
           .modify((item: ScheduleItem) => {
             if (!Array.isArray(item.checkIns)) return
-            item.checkIns = item.checkIns.map((checkIn) => {
-              if (Array.isArray(checkIn.photos)) return checkIn
-              const legacy = checkIn as typeof checkIn & { photo?: DiaryImage | null }
-              return { ...checkIn, photos: legacy.photo ? [legacy.photo] : [] }
-            })
+            item.checkIns = migrateScheduleCheckIns(item.checkIns)
           }),
       )
       .then(() => undefined),
