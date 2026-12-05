@@ -7,7 +7,7 @@ This is an isolated, local-only prototype for transferring ZIP snapshots to a pr
 - `CLOUD_SYNC_MODE` defaults to `disabled`. Every data endpoint returns `503` unless explicitly enabled for local development.
 - The only implemented authentication is a local bearer token from `.dev.vars`. Phone OTP, real account sessions, and device registration are not implemented. Do not deploy this Worker or use real diary data.
 - The prototype receives snapshot objects but does not yet assign/rotate the seven recovery slots, download or restore a snapshot, or connect to the app UI.
-- No R2 bucket or remote D1 database has been created. The checked-in D1 ID is a local placeholder.
+- A remote pilot D1 database exists in Cloudflare's APAC location with only the `0001_upload_protocol.sql` schema applied; it has no user records and is not attached to a deployed Worker. The location is a hint, not a data residency guarantee. No R2 bucket or Worker deployment has been created. The checked-in D1 ID identifies this pilot database.
 
 ## Upload flow
 

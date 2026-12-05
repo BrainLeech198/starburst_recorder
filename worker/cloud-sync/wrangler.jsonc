@@ -2,11 +2,8 @@
   "name": "starburst-cloud-sync-pilot",
   "main": "src/index.js",
   "compatibility_date": "2026-11-17",
-  "observability": {
-    "enabled": true,
-    "logs": { "enabled": true, "head_sampling_rate": 1 },
-    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
-  },
+  "workers_dev": false,
+  "observability": { "enabled": false },
   "vars": {
     "CLOUD_SYNC_MODE": "disabled"
   },
@@ -14,7 +11,7 @@
     {
       "binding": "DB",
       "database_name": "starburst-cloud-sync-pilot",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "4909e147-4b3d-4d02-a9d2-208d04d50098",
       "migrations_dir": "migrations"
     }
   ],
@@ -24,7 +21,4 @@
       "bucket_name": "starburst-cloud-sync-pilot"
     }
   ],
-  "triggers": {
-    "crons": ["0 * * * *"]
-  }
 }
