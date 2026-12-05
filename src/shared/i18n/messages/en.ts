@@ -2143,7 +2143,7 @@ export const en: Record<MessageKey, string> = {
   'diaryEdit.saveTitle': 'Save this entry',
   'diaryEdit.saveHint':
     '"Save" writes back to the entry this editor points to; "Save as" picks another day and creates a new one.',
-  'diaryEdit.neverSaved': 'This draft belongs to no day yet — pick a day with "Save as" first.',
+  'diaryEdit.neverSaved': 'The first save stores this diary under the current date. Use "Save as" to choose another date.',
   'diaryEdit.quickDayHint': 'Save this entry to the selected day and return to that day’s records.',
   'diaryEdit.quickDaySave': 'Save and return to day',
   'diaryEdit.saved': 'Saved',

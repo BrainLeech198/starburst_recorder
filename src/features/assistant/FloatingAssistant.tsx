@@ -8,6 +8,7 @@ import { useI18n } from '@/shared/i18n/context'
 import { useScrollLock } from '@/shared/ui/useScrollLock'
 import { useOverlayEntry } from '@/shared/ui/useOverlayEntry'
 import { useBackdropClose } from '@/shared/ui/useBackdropClose'
+import { findSafePosition, hasPlacementOverlap } from './assistantPlacement'
 import { Mascot } from './Mascot'
 import AssistantChat from './AssistantChat'
 
@@ -99,10 +100,14 @@ export default function FloatingAssistant() {
   const [hovering, setHovering] = useState(false)
   const [peeking, setPeeking] = useState(() => readPos() === null)
   const [tick, setTick] = useState(0)
+  const [placement, setPlacement] = useState<Point | null>(null)
 
+  const assistantRef = useRef<HTMLDivElement>(null)
   const dragStart = useRef<Point | null>(null)
   const dragOffset = useRef<Point | null>(null)
   const dragged = useRef(false)
+  const posX = pos.x
+  const posY = pos.y
 
   // 窗口变化或手机导航栏展开 / 收起时，把球重新限位到内容区。
   useEffect(() => {
@@ -120,6 +125,80 @@ export default function FloatingAssistant() {
     }
   }, [size])
 
+  // 页面滚动或内容变化时，寻找离用户设定位置最近的空位，避开可点控件。
+  useEffect(() => {
+    if (dragging) return
+
+    const scroller = document.querySelector<HTMLElement>('.sb-scroll')
+    const nav = document.querySelector<HTMLElement>('.sb-shell > nav')
+    let frame = 0
+
+    function schedulePlacement() {
+      if (frame) window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        if (dragging) return
+
+        const bounds = {
+          left: EDGE,
+          top: EDGE,
+          right: window.innerWidth - EDGE,
+          bottom: bottomBoundary(),
+        }
+        const obstacles = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [role="button"]',
+          ),
+        )
+          .filter((element) => {
+            const root = assistantRef.current
+            return (
+              !root?.contains(element) &&
+              !element.closest('[aria-hidden="true"], [inert]') &&
+              element.getClientRects().length > 0 &&
+              getComputedStyle(element).visibility !== 'hidden'
+            )
+          })
+          .map((element) => {
+            const rect = element.getBoundingClientRect()
+            return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+          })
+
+        const preferred = clampToViewport({ x: posX, y: posY }, size)
+        const peeked = peekTarget(preferred, size)
+        const next =
+          peeking && !hasPlacementOverlap(peeked, size, obstacles)
+            ? peeked
+            : findSafePosition(preferred, size, bounds, obstacles)
+        setPlacement((current) =>
+          current?.x === next.x && current?.y === next.y ? current : next,
+        )
+      })
+    }
+
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedulePlacement)
+    if (nav) resizeObserver?.observe(nav)
+    if (scroller) resizeObserver?.observe(scroller)
+    const mutationObserver = new MutationObserver(schedulePlacement)
+    mutationObserver.observe(scroller ?? document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'],
+    })
+    window.addEventListener('resize', schedulePlacement)
+    window.addEventListener('scroll', schedulePlacement, true)
+    schedulePlacement()
+
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame)
+      resizeObserver?.disconnect()
+      mutationObserver.disconnect()
+      window.removeEventListener('resize', schedulePlacement)
+      window.removeEventListener('scroll', schedulePlacement, true)
+    }
+  }, [dragging, peeking, posX, posY, size])
+
   // 长时间没有交互（且没在悬停、面板没开着）就贴边半藏
   useEffect(() => {
     if (open || hovering) return
@@ -128,7 +207,9 @@ export default function FloatingAssistant() {
   }, [open, hovering, tick])
 
   const restPos = clampToViewport(pos, size)
-  const shown = peeking ? peekTarget(restPos, size) : restPos
+  const baseShown = peeking ? peekTarget(restPos, size) : restPos
+  const shown = dragging ? restPos : (placement ?? baseShown)
+  const movingForSafety = shown.x !== baseShown.x || shown.y !== baseShown.y
 
   /** 任何交互都把它叫出来，并重新开始计时 */
   function wake() {
@@ -188,6 +269,7 @@ export default function FloatingAssistant() {
     setDragging(false)
     if (dragged.current) {
       localStorage.setItem(POS_KEY, JSON.stringify(shown))
+      setPlacement(null)
       setTick((value) => value + 1)
     }
   }
@@ -209,6 +291,7 @@ export default function FloatingAssistant() {
   return (
     <>
       <div
+        ref={assistantRef}
         role="button"
         tabIndex={0}
         aria-label={t('assistant.open')}
@@ -224,7 +307,9 @@ export default function FloatingAssistant() {
         }}
         className={[
           'fixed z-30 cursor-grab touch-none select-none active:cursor-grabbing',
-          dragging ? '' : 'transition-all duration-300 ease-out motion-reduce:transition-none',
+          dragging || movingForSafety
+            ? ''
+            : 'transition-all duration-300 ease-out motion-reduce:transition-none',
         ].join(' ')}
         style={{ left: shown.x, top: shown.y, width: size, height: size }}
       >

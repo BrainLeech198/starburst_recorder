@@ -2078,7 +2078,7 @@ export const zhTW: Record<MessageKey, string> = {
   'diaryEdit.unsaved': '未儲存',
   'diaryEdit.saveTitle': '儲存這則日記',
   'diaryEdit.saveHint': '「儲存」會寫回編輯區指向的這則；「另存新檔」挑另一天，新存一則。',
-  'diaryEdit.neverSaved': '這份草稿還沒存到任何一天，先選一天「另存新檔」。',
+  'diaryEdit.neverSaved': '首次儲存會將日記存到目前日期；要存到其他日期，請用「另存新檔」。',
   'diaryEdit.quickDayHint': '儲存到這一天並返回當天記錄。',
   'diaryEdit.quickDaySave': '儲存並返回當天',
   'diaryEdit.saved': '已儲存',

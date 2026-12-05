@@ -14,6 +14,7 @@ import { GHOST_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { INPUT } from '@/shared/ui/inputStyles'
 import { newCode, newId } from '@/core/utils/id'
 import { requestScheduleReminderPermission } from './scheduleNotify'
+import { weekdayOf } from './scheduleMath'
 
 const REPEATS: { id: ScheduleRepeat; label: MessageKey }[] = [
   { id: 'none', label: 'schedule.repeatNone' },
@@ -52,7 +53,10 @@ export default function ScheduleDialog({
   const [endDate, setEndDate] = useState(value?.endDate ?? '')
   const [time, setTime] = useState(value?.time ?? '09:00')
   const [repeat, setRepeat] = useState<ScheduleRepeat>(value?.repeat ?? 'none')
-  const [weeklyDays, setWeeklyDays] = useState<number[]>(value?.weeklyDays ?? [1])
+  const [weeklyDays, setWeeklyDays] = useState<number[]>(
+    value?.weeklyDays ?? [weekdayOf(value?.dateKey ?? defaultDate)],
+  )
+  const [weeklyDaysTouched, setWeeklyDaysTouched] = useState(value?.repeat === 'weekly')
   const [monthlyDays, setMonthlyDays] = useState<number[]>(value?.monthlyDays ?? [1])
   const [yearlyDates, setYearlyDates] = useState<string[]>(value?.yearlyDates ?? [])
   const [yearlyMonth, setYearlyMonth] = useState(value?.yearlyDates?.[0]?.slice(0, 2) ?? '01')
@@ -71,6 +75,7 @@ export default function ScheduleDialog({
   const valid = titleOk && dateOk && endDateOk && daysOk && monthlyDaysOk && yearlyDatesOk
 
   function toggleDay(day: number) {
+    setWeeklyDaysTouched(true)
     setWeeklyDays((current) =>
       current.includes(day) ? current.filter((item) => item !== day) : [...current, day].sort(),
     )
@@ -160,7 +165,13 @@ export default function ScheduleDialog({
               id="schedule-date"
               type="date"
               value={dateKey}
-              onChange={(event) => setDateKey(event.target.value)}
+              onChange={(event) => {
+                const nextDate = event.target.value
+                setDateKey(nextDate)
+                if (!value && !weeklyDaysTouched && isDateKey(nextDate)) {
+                  setWeeklyDays([weekdayOf(nextDate)])
+                }
+              }}
               className={`mt-1 ${INPUT}`}
             />
           </div>
@@ -187,8 +198,16 @@ export default function ScheduleDialog({
             key={item.id}
             type="button"
             onClick={() => {
-              if (repeat === 'none' && item.id !== 'none') setDateKey(todayKey())
-              if (repeat !== 'none' && item.id === 'none') setDateKey(defaultDate)
+              const nextDate =
+                repeat === 'none' && item.id !== 'none'
+                  ? todayKey()
+                  : repeat !== 'none' && item.id === 'none'
+                    ? defaultDate
+                    : dateKey
+              if (nextDate !== dateKey) {
+                setDateKey(nextDate)
+                if (!value && !weeklyDaysTouched) setWeeklyDays([weekdayOf(nextDate)])
+              }
               setRepeat(item.id)
             }}
             aria-pressed={repeat === item.id}

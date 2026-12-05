@@ -130,7 +130,7 @@ export default function SearchPage() {
     'search.groupStamp',
     rows.stamps.map((stamp) => ({
       key: stamp.id,
-      to: `/diary?date=${stamp.dateKey}`,
+      to: `/diary?date=${stamp.dateKey}&mode=stamp`,
       meta: `${formatDate(stamp.dateKey, t)} · ${stamp.time}`,
       title: snippet(stamp.content) || t('diary.imageOnly'),
     })),

@@ -2075,7 +2075,7 @@ export const de: Record<MessageKey, string> = {
   'diaryEdit.unsaved': 'Nicht gespeichert',
   'diaryEdit.saveTitle': 'Diesen Eintrag speichern',
   'diaryEdit.saveHint': '„Speichern“ schreibt in den Eintrag, den der Editor anzeigt; „Speichern unter“ wählt einen anderen Tag und legt einen neuen an.',
-  'diaryEdit.neverSaved': 'Dieser Entwurf gehört noch zu keinem Tag, wähle zuerst einen Tag mit „Speichern unter“.',
+  'diaryEdit.neverSaved': 'Beim ersten Speichern wird das Tagebuch dem aktuellen Datum zugeordnet. Mit „Speichern unter“ wählen Sie ein anderes Datum.',
   'diaryEdit.quickDayHint': 'Speichere den Eintrag für diesen Tag und kehre zu seinen Aufzeichnungen zurück.',
   'diaryEdit.quickDaySave': 'Speichern und zum Tag zurückkehren',
   'diaryEdit.saved': 'Gespeichert',

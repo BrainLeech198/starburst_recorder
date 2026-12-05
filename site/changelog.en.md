@@ -1,3 +1,19 @@
+## 0.25.1 · 2026-12-05
+
+Creating a diary, opening searched notes, setting weekly schedules, and using the floating assistant now behave more predictably.
+
+### Improved
+
+- **First diary save** — saving a new diary creates a record for the date being edited and keeps it open for further edits. “Save as” still lets you choose another date.
+- **Search notes** — selecting a note result opens the Notes tab for its date.
+- **Weekly schedule defaults** — a new weekly task selects the weekday of its start date. Once you choose weekdays manually, changing the date keeps your selection.
+- **Floating assistant placement** — after scrolling or content changes, the assistant moves within the visible area to avoid buttons, links, and input controls.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.25.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.25.1/starburst-recorder-0.25.1-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.1/starburst-recorder-0.25.1-setup.exe)
+- Android 10+: [starburst-recorder-0.25.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.25.1/starburst-recorder-0.25.1.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.1/starburst-recorder-0.25.1.apk)
+
 ## 0.25.0 · 2026-12-05
 
 Merge import now lets you choose backup records one by one, with clearer backup progress and outcomes. Sleep recognition accepts multiple screenshots, and Windows gains common tray shortcuts.
@@ -14,8 +30,8 @@ Merge import now lets you choose backup records one by one, with clearer backup 
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.25.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0-setup.exe)
-- Android 10+: [starburst-recorder-0.25.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk)
+- Windows 10/11: [starburst-recorder-0.25.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0-setup.exe)
+- Android 10+: [starburst-recorder-0.25.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk)
 
 ## 0.24.1 · 2026-12-05
 
@@ -29,8 +45,8 @@ Backups now default to compressed ZIP archives to reduce Android export memory u
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.24.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe)
-- Android 10+: [starburst-recorder-0.24.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk)
+- Windows 10/11: [starburst-recorder-0.24.1-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe)
+- Android 10+: [starburst-recorder-0.24.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk)
 
 ## 0.24.0 · 2026-12-05
 
@@ -50,8 +66,8 @@ AI-assisted filling for sleep and body records, sleep stage tracking, multi-phot
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.24.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0-setup.exe)
-- Android 10+: [starburst-recorder-0.24.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk)
+- Windows 10/11: [starburst-recorder-0.24.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0-setup.exe)
+- Android 10+: [starburst-recorder-0.24.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk)
 
 ## 0.23.17 · 2026-11-29
 
@@ -64,8 +80,8 @@ Meal intake cards now show servings based on the current food library recipe, an
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.17-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe)
-- Android 10+: [starburst-recorder-0.23.17.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk)
+- Windows 10/11: [starburst-recorder-0.23.17-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe)
+- Android 10+: [starburst-recorder-0.23.17.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk)
 
 ## 0.23.16 · 2026-11-29
 
@@ -78,8 +94,8 @@ Intake cards show servings based on the food library's standard portion, and ent
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.16-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe)
-- Android 10+: [starburst-recorder-0.23.16.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)
+- Windows 10/11: [starburst-recorder-0.23.16-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe)
+- Android 10+: [starburst-recorder-0.23.16.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)
 
 ## 0.23.15 · 2026-11-23
 
@@ -92,8 +108,8 @@ The intake food library now has a Common tab that surfaces frequently logged foo
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.15-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15-setup.exe)
-- Android 10+: [starburst-recorder-0.23.15.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15.apk)
+- Windows 10/11: [starburst-recorder-0.23.15-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15-setup.exe)
+- Android 10+: [starburst-recorder-0.23.15.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15.apk)
 
 ## 0.23.14 · 2026-11-23
 
@@ -107,8 +123,8 @@ Weight trends now plot recorded readings directly, and range switching is restor
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.14-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14-setup.exe)
-- Android 10+: [starburst-recorder-0.23.14.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14.apk)
+- Windows 10/11: [starburst-recorder-0.23.14-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14-setup.exe)
+- Android 10+: [starburst-recorder-0.23.14.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14.apk)
 
 ## 0.23.13 · 2026-11-23
 
@@ -121,8 +137,8 @@ Intake-linked spending now uses the actual amount entered, regardless of the num
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.13-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13-setup.exe)
-- Android 10+: [starburst-recorder-0.23.13.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13.apk)
+- Windows 10/11: [starburst-recorder-0.23.13-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13-setup.exe)
+- Android 10+: [starburst-recorder-0.23.13.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13.apk)
 
 ## 0.23.12 · 2026-11-23
 
@@ -136,8 +152,8 @@ Weight trends now use real calendar spacing, and today’s reading is included c
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.12-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12-setup.exe)
-- Android 10+: [starburst-recorder-0.23.12.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12.apk)
+- Windows 10/11: [starburst-recorder-0.23.12-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12-setup.exe)
+- Android 10+: [starburst-recorder-0.23.12.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12.apk)
 
 ## 0.23.11 · 2026-11-23
 
@@ -151,8 +167,8 @@ The weight chart now shows each recorded value alongside its seven-day smoothed 
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.11-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11-setup.exe)
-- Android 10+: [starburst-recorder-0.23.11.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11.apk)
+- Windows 10/11: [starburst-recorder-0.23.11-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11-setup.exe)
+- Android 10+: [starburst-recorder-0.23.11.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11.apk)
 
 ## 0.23.10 · 2026-11-22
 
@@ -167,8 +183,8 @@ The assistant now reports search coverage and uses consistent meal nutrition. Fo
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.10-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10-setup.exe)
-- Android 10+: [starburst-recorder-0.23.10.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10.apk)
+- Windows 10/11: [starburst-recorder-0.23.10-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10-setup.exe)
+- Android 10+: [starburst-recorder-0.23.10.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10.apk)
 
 ## 0.23.9 · 2026-11-22
 
@@ -181,8 +197,8 @@ Everyday amounts remain visible in recent trends when a large transaction appear
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.9-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9-setup.exe)
-- Android 10+: [starburst-recorder-0.23.9.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9.apk)
+- Windows 10/11: [starburst-recorder-0.23.9-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9-setup.exe)
+- Android 10+: [starburst-recorder-0.23.9.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9.apk)
 
 ## 0.23.8 · 2026-11-22
 
@@ -196,8 +212,8 @@ Food calories stand out in the library; changing an intake portion recalculates 
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.8-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8-setup.exe)
-- Android 10+: [starburst-recorder-0.23.8.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8.apk)
+- Windows 10/11: [starburst-recorder-0.23.8-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8-setup.exe)
+- Android 10+: [starburst-recorder-0.23.8.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8.apk)
 
 ## 0.23.7 · 2026-11-22
 
@@ -210,8 +226,8 @@ Fixes Android weigh reminders that were not being scheduled reliably.
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.7-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7-setup.exe)
-- Android 10+: [starburst-recorder-0.23.7.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7.apk)
+- Windows 10/11: [starburst-recorder-0.23.7-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7-setup.exe)
+- Android 10+: [starburst-recorder-0.23.7.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7.apk)
 
 ## 0.23.6 · 2026-11-22
 
@@ -223,8 +239,8 @@ Fixes the weight trend chart not reflecting recent readings.
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.6-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6-setup.exe)
-- Android 10+: [starburst-recorder-0.23.6.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6.apk)
+- Windows 10/11: [starburst-recorder-0.23.6-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6-setup.exe)
+- Android 10+: [starburst-recorder-0.23.6.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6.apk)
 
 ## 0.23.5 · 2026-11-22
 
@@ -236,8 +252,8 @@ Fixes the black window after updating the Windows app; existing local data stays
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.5-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe)
-- Android 10+: [starburst-recorder-0.23.5.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5.apk)
+- Windows 10/11: [starburst-recorder-0.23.5-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe)
+- Android 10+: [starburst-recorder-0.23.5.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5.apk)
 
 ## 0.23.4 · 2026-11-22
 
@@ -249,7 +265,7 @@ Record cards now include a QR code to the official download page, where recipien
 
 ### Downloads
 
-- Windows 10/11: **The v0.23.4 Windows installer can open to a black window. Use v0.23.5 instead.** [Download the fix](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe)
+- Windows 10/11: **The v0.23.4 Windows installer can open to a black window. Use v0.23.5 instead.** [Download the fix](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe)
 - Android 10+: [starburst-recorder-0.23.4.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.4/starburst-recorder-0.23.4.apk) (release-signed)
 
 ## 0.23.3 · 2026-11-21
@@ -263,8 +279,8 @@ Today’s weight now appears in the trend chart. The detail page opens with all 
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.3-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3-setup.exe)
-- Android 10+: [starburst-recorder-0.23.3.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3.apk)
+- Windows 10/11: [starburst-recorder-0.23.3-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3-setup.exe)
+- Android 10+: [starburst-recorder-0.23.3.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3.apk)
 ## 0.23.2 · 2026-11-21
 
 Schedules now support multiple weekly, monthly, and yearly repeat dates, with desktop, Android, and enabled web push reminders honoring the start and end dates.
@@ -277,8 +293,8 @@ Schedules now support multiple weekly, monthly, and yearly repeat dates, with de
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.2-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2-setup.exe)
-- Android 10+: [starburst-recorder-0.23.2.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2.apk)
+- Windows 10/11: [starburst-recorder-0.23.2-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2-setup.exe)
+- Android 10+: [starburst-recorder-0.23.2.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2.apk)
 
 ## 0.23.1 · 2026-11-21
 
@@ -306,8 +322,8 @@ Check-ins are editable, health trends use more consistent rules, and the built-i
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.23.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0-setup.exe)
-- Android 10+: [starburst-recorder-0.23.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0.apk)
+- Windows 10/11: [starburst-recorder-0.23.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0-setup.exe)
+- Android 10+: [starburst-recorder-0.23.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0.apk)
 
 ## 0.22.1 · 2026-11-20
 
@@ -322,8 +338,8 @@ The home switch is easier to find, narrow and wide layouts feel more balanced, a
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.22.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1-setup.exe)
-- Android 10+: [starburst-recorder-0.22.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1.apk)
+- Windows 10/11: [starburst-recorder-0.22.1-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1-setup.exe)
+- Android 10+: [starburst-recorder-0.22.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1.apk)
 
 ## 0.22.0 · 2026-11-20
 
@@ -339,8 +355,8 @@ Home now separates the four-card landing view from today's checklist, with clear
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.22.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0-setup.exe)
-- Android 10+: [starburst-recorder-0.22.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0.apk)
+- Windows 10/11: [starburst-recorder-0.22.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0-setup.exe)
+- Android 10+: [starburst-recorder-0.22.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0.apk)
 
 ## 0.21.5 · 2026-11-20
 
@@ -353,8 +369,8 @@ Diary drafts created from a day view save to that date and return there; empty w
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.21.5-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5-setup.exe)
-- Android 10+: [starburst-recorder-0.21.5.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5.apk)
+- Windows 10/11: [starburst-recorder-0.21.5-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5-setup.exe)
+- Android 10+: [starburst-recorder-0.21.5.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5.apk)
 
 ## 0.21.4 · 2026-11-20
 
@@ -427,7 +443,7 @@ Gather daily accomplishments into a checklist and postcard, and make shareable c
 ### Downloads
 
 - Windows 10/11: [starburst-recorder-0.21.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0-setup.exe)
-- Android 10+: [starburst-recorder-0.21.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0.apk)
+- Android 10+: [starburst-recorder-0.21.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0.apk)
 
 ## 0.20.0 · 2026-11-18
 
@@ -442,7 +458,7 @@ Backups can encrypt selected sections, and individual AI model configurations ca
 ### Downloads
 
 - Windows 10/11: [starburst-recorder-0.20.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0-setup.exe)
-- Android 10+: [starburst-recorder-0.20.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0.apk)
+- Android 10+: [starburst-recorder-0.20.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0.apk)
 
 ## 0.19.2 · 2026-11-15
 
@@ -457,7 +473,7 @@ Add direct training navigation from home and simplify the workout page and set f
 ### Downloads
 
 - Windows 10/11: [starburst-recorder-0.19.2-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2-setup.exe)
-- Android 10+: [starburst-recorder-0.19.2.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2.apk)
+- Android 10+: [starburst-recorder-0.19.2.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2.apk)
 
 ## 0.19.1 · 2026-11-13
 
@@ -474,7 +490,7 @@ Health adds multi-point body measurements and a 30-day data summary. Sleep chart
 ### Downloads
 
 - Windows 10/11: [starburst-recorder-0.19.1-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.1/starburst-recorder-0.19.1-setup.exe)
-- Android 10+: [starburst-recorder-0.19.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.19.1/starburst-recorder-0.19.1.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.1/starburst-recorder-0.19.1.apk)
+- Android 10+: [starburst-recorder-0.19.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.1/starburst-recorder-0.19.1.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.1/starburst-recorder-0.19.1.apk)
 
 ## 0.19.0 · 2026-11-13
 
@@ -489,8 +505,8 @@ Adds waist measurements and trends, AI health report previews, and improvements 
 
 ### Downloads
 
-- Windows 10/11: [`starburst-recorder-0.19.0-setup.exe`](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0-setup.exe) (~96 MB) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0-setup.exe)
-- Android 10+: [`starburst-recorder-0.19.0.apk`](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0.apk) (~62 MB, release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0.apk)
+- Windows 10/11: [`starburst-recorder-0.19.0-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0-setup.exe) (~96 MB) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0-setup.exe)
+- Android 10+: [`starburst-recorder-0.19.0.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0.apk) (~62 MB, release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0.apk)
 
 ## 0.18.2 · 2026-11-13
 
@@ -502,8 +518,8 @@ Manual update checks now refresh release information and replace stale results.
 
 ### Downloads
 
-- Windows 10/11: [`starburst-recorder-0.18.2-setup.exe`](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2-setup.exe) (~96 MB) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2-setup.exe)
-- Android 10+: [`starburst-recorder-0.18.2.apk`](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2.apk) (~62 MB, release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2.apk)
+- Windows 10/11: [`starburst-recorder-0.18.2-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2-setup.exe) (~96 MB) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2-setup.exe)
+- Android 10+: [`starburst-recorder-0.18.2.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2.apk) (~62 MB, release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2.apk)
 
 ## 0.18.1 · 2026-11-13
 
@@ -533,8 +549,8 @@ Assistant runs continue across conversation switches, with changes to review; fi
 
 ### Downloads
 
-- Windows 10/11: [`starburst-recorder-0.18.0-setup.exe`](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0-setup.exe) (~96 MB) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0-setup.exe)
-- Android 10+: [`starburst-recorder-0.18.0.apk`](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0.apk) (~62 MB, release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0.apk)
+- Windows 10/11: [`starburst-recorder-0.18.0-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0-setup.exe) (~96 MB) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0-setup.exe)
+- Android 10+: [`starburst-recorder-0.18.0.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0.apk) (~62 MB, release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0.apk)
 
 ## 0.17.4 · 2026-11-11
 
@@ -549,8 +565,8 @@ Calendar review fixes, separate AI model backups and finance trends
 
 ### Downloads
 
-- Windows 10/11: [`starburst-recorder-0.17.4-setup.exe`](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4-setup.exe) (~96 MB) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4-setup.exe)
-- Android 10+: [`starburst-recorder-0.17.4.apk`](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4.apk) (~62 MB, release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4.apk)
+- Windows 10/11: [`starburst-recorder-0.17.4-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4-setup.exe) (~96 MB) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4-setup.exe)
+- Android 10+: [`starburst-recorder-0.17.4.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4.apk) (~62 MB, release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4.apk)
 
 ## 0.17.3 · 2026-11-11
 

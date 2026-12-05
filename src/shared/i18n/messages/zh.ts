@@ -2084,7 +2084,7 @@ export const zh = {
   'diaryEdit.unsaved': '未保存',
   'diaryEdit.saveTitle': '保存这篇日记',
   'diaryEdit.saveHint': '「保存」写回编辑区指向的这篇；「另存为」挑另一天，新存一条。',
-  'diaryEdit.neverSaved': '这份草稿还没存到任何一天，先选一天「另存为」。',
+  'diaryEdit.neverSaved': '首次保存会把日记存到当前日期；要存到其他日期，请用「另存为」。',
   'diaryEdit.quickDayHint': '保存到这一天并返回当天记录。',
   'diaryEdit.quickDaySave': '保存并返回当天',
   'diaryEdit.saved': '已保存',

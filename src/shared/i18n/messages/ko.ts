@@ -2085,7 +2085,7 @@ export const ko: Record<MessageKey, string> = {
   'diaryEdit.unsaved': '저장 안 됨',
   'diaryEdit.saveTitle': '이 일기 저장',
   'diaryEdit.saveHint': '「저장」은 편집기가 가리키는 일기에 다시 쓰고, 「다른 날짜로 저장」은 다른 날을 골라 새로 저장해요.',
-  'diaryEdit.neverSaved': '이 초안은 아직 어느 날에도 저장되지 않았어요. 「다른 날짜로 저장」으로 날짜를 먼저 고르세요.',
+  'diaryEdit.neverSaved': '처음 저장하면 현재 날짜에 저장됩니다. 다른 날짜를 고르려면 "다른 날짜로 저장"을 사용하세요.',
   'diaryEdit.quickDayHint': '선택한 날짜에 저장하고 해당 날짜 기록으로 돌아갑니다.',
   'diaryEdit.quickDaySave': '저장하고 해당 날짜로 돌아가기',
   'diaryEdit.saved': '저장했어요',

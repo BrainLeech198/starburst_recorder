@@ -310,7 +310,7 @@ export default function DiaryEditPage() {
 
   const weatherStates = parseWeather(weatherValue)
 
-  /** 把编辑区的内容写回磁盘上这篇日记；草稿没有指向，不给存 */
+  /** 把编辑区的内容写回磁盘上这篇日记；首次保存时为新草稿建记录 */
   async function saveExisting() {
     if (!entry) return
     const nextContent = value
@@ -320,6 +320,27 @@ export default function DiaryEditPage() {
     if (nextWeather !== (day?.weather ?? '')) await setWeather(entry.dateKey, nextWeather)
     setSaved({ content: nextContent, weather: nextWeather, images: imagesValue, tags: tagsValue })
     showToast({ message: t('diaryEdit.saved') })
+  }
+
+  /** 首次保存新日记：落盘后转到正式记录，后续保存就走更新路径 */
+  async function saveNew(options: { leaveAfter?: boolean } = {}) {
+    if (!isNew || busy) return
+    setBusy(true)
+    try {
+      const created = await createEntry(shownDate)
+      await updateContent(created.id, value, imagesValue)
+      await setEntryTags(created.id, tagsValue)
+      if (weatherValue !== '') await setWeather(shownDate, weatherValue)
+      setSaved({ content: value, weather: weatherValue, images: imagesValue, tags: tagsValue })
+      showToast({ message: t('diaryEdit.saved') })
+      if (options.leaveAfter) {
+        proceedLeave()
+      } else {
+        go(`/diary/${created.code}`, { replace: true, state: { editable: true } })
+      }
+    } finally {
+      setBusy(false)
+    }
   }
 
   /** 另存为：挑一天，新开一条，再把编辑区指过去（不覆盖那天已有的日记） */
@@ -645,7 +666,15 @@ export default function DiaryEditPage() {
   }
 
   async function handleSave() {
-    if (!hasDiskEntry || busy) return
+    if (busy) return
+    if (quickDayDraftDate !== null) {
+      await saveAs(quickDayDraftDate, { leaveAfter: true, quickDaySave: true })
+      return
+    }
+    if (!hasDiskEntry) {
+      await saveNew()
+      return
+    }
     setBusy(true)
     try {
       await saveExisting()
@@ -659,7 +688,11 @@ export default function DiaryEditPage() {
       await saveAs(quickDayDraftDate, { leaveAfter: true, quickDaySave: true })
       return
     }
-    if (!hasDiskEntry || busy) return
+    if (!hasDiskEntry) {
+      await saveNew({ leaveAfter: true })
+      return
+    }
+    if (busy) return
     setBusy(true)
     try {
       await saveExisting()
@@ -848,7 +881,7 @@ export default function DiaryEditPage() {
           <div className="mt-4 flex flex-col gap-2">
             <button
               type="button"
-              disabled={(!hasDiskEntry && !(quickDayDraftDate !== null && hasUnsaved)) || busy}
+              disabled={(!hasDiskEntry && !hasUnsaved) || busy}
               onClick={() => {
                 setSaveOpen(false)
                 if (quickDayDraftDate !== null) {
@@ -886,7 +919,7 @@ export default function DiaryEditPage() {
           <div className="mt-4 flex flex-col gap-2">
             <button
               type="button"
-              disabled={(!hasDiskEntry && quickDayDraftDate === null) || busy}
+              disabled={(!hasDiskEntry && quickDayDraftDate === null && !hasUnsaved) || busy}
               onClick={() => void handleLeaveSave()}
               className={`${SOLID_BUTTON} w-full disabled:opacity-40`}
             >

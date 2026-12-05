@@ -2101,7 +2101,7 @@ export const es: Record<MessageKey, string> = {
   'diaryEdit.unsaved': 'Sin guardar',
   'diaryEdit.saveTitle': 'Guardar esta entrada',
   'diaryEdit.saveHint': '«Guardar» escribe en la entrada que abre el editor; «Guardar como» elige otro día y crea una nueva.',
-  'diaryEdit.neverSaved': 'Este borrador aún no pertenece a ningún día; primero elige un día con «Guardar como».',
+  'diaryEdit.neverSaved': 'La primera vez se guardará en la fecha actual. Usa «Guardar como» para elegir otra fecha.',
   'diaryEdit.quickDayHint': 'Guarda esta entrada en este día y vuelve a sus registros.',
   'diaryEdit.quickDaySave': 'Guardar y volver al día',
   'diaryEdit.saved': 'Guardado',

@@ -2079,7 +2079,7 @@ export const fr: Record<MessageKey, string> = {
   'diaryEdit.unsaved': 'Non enregistré',
   'diaryEdit.saveTitle': 'Enregistrer cette entrée',
   'diaryEdit.saveHint': "« Enregistrer » écrit dans l'entrée de l'éditeur ; « Enregistrer sous » choisit un autre jour et crée une nouvelle entrée.",
-  'diaryEdit.neverSaved': "Ce brouillon n'appartient encore à aucun jour, choisissez un jour avec « Enregistrer sous ».",
+  'diaryEdit.neverSaved': 'Le premier enregistrement utilise la date actuelle. Utilisez « Enregistrer sous » pour choisir une autre date.',
   'diaryEdit.quickDayHint': 'Enregistrez cette entrée pour ce jour et revenez à ses notes.',
   'diaryEdit.quickDaySave': 'Enregistrer et revenir au jour',
   'diaryEdit.saved': 'Enregistré',

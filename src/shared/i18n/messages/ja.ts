@@ -2083,7 +2083,7 @@ export const ja: Record<MessageKey, string> = {
   'diaryEdit.unsaved': '未保存',
   'diaryEdit.saveTitle': 'この日記を保存',
   'diaryEdit.saveHint': '「保存」は編集画面が指す日記に書き戻します。「別名で保存」は別の日を選んで新しく保存します。',
-  'diaryEdit.neverSaved': 'この下書きはまだどの日にも保存されていません。先に日を選んで「別名で保存」してください。',
+  'diaryEdit.neverSaved': '最初の保存では現在の日付に保存します。別の日に保存するには「名前を付けて保存」を使ってください。',
   'diaryEdit.quickDayHint': '選択した日に保存し、その日の記録に戻ります。',
   'diaryEdit.quickDaySave': '保存して当日に戻る',
   'diaryEdit.saved': '保存しました',
