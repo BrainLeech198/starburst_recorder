@@ -1,0 +1,3 @@
+# Local development only. Do not put real user data into the local pilot.
+CLOUD_SYNC_MODE=local
+LOCAL_DEV_TOKEN=replace-with-a-long-random-local-only-token

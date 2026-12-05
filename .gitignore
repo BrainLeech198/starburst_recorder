@@ -12,6 +12,8 @@ node_modules/
 # wrangler dev 读的本地密钥文件（VAPID 私钥），绝不进仓库
 worker/push/.dev.vars
 worker/push/.wrangler/
+worker/cloud-sync/.dev.vars
+worker/cloud-sync/.wrangler/
 /.wrangler/
 
 # ─────────── 本地环境变量 ───────────
