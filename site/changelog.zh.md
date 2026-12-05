@@ -31,7 +31,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.25.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0-setup.exe)
-- Android 10 以上：[starburst-recorder-0.25.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk)
+- Android 10 以上：[starburst-recorder-0.25.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk)（正式签名）
 
 ## 0.24.1 · 2026-12-05
 
@@ -46,7 +46,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.24.1-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe)
-- Android 10 以上：[starburst-recorder-0.24.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk)
+- Android 10 以上：[starburst-recorder-0.24.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk)（正式签名）
 
 ## 0.24.0 · 2026-12-05
 
@@ -67,7 +67,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.24.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0-setup.exe)
-- Android 10 以上：[starburst-recorder-0.24.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk)
+- Android 10 以上：[starburst-recorder-0.24.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.0/starburst-recorder-0.24.0.apk)（正式签名）
 
 ## 0.23.17 · 2026-11-29
 
@@ -80,8 +80,8 @@
 
 ### 下载
 
-- Windows 10/11：[starburst-recorder-0.23.17-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe) · [GitHub 备用](https://github.com/Mr_brainleech/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.17.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk)
+- Windows 10/11：[starburst-recorder-0.23.17-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17-setup.exe)
+- Android 10 以上：[starburst-recorder-0.23.17.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.17/starburst-recorder-0.23.17.apk)（正式签名）
 
 ## 0.23.16 · 2026-11-29
 
@@ -95,7 +95,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.16-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.16.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)
+- Android 10 以上：[starburst-recorder-0.23.16.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.16/starburst-recorder-0.23.16.apk)（正式签名）
 
 ## 0.23.15 · 2026-11-23
 
@@ -109,7 +109,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.15-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.15.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15.apk)
+- Android 10 以上：[starburst-recorder-0.23.15.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.15/starburst-recorder-0.23.15.apk)（正式签名）
 
 ## 0.23.14 · 2026-11-23
 
@@ -124,7 +124,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.14-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.14.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14.apk)
+- Android 10 以上：[starburst-recorder-0.23.14.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.14/starburst-recorder-0.23.14.apk)（正式签名）
 
 ## 0.23.13 · 2026-11-23
 
@@ -138,7 +138,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.13-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.13.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13.apk)
+- Android 10 以上：[starburst-recorder-0.23.13.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.13/starburst-recorder-0.23.13.apk)（正式签名）
 
 ## 0.23.12 · 2026-11-23
 
@@ -153,7 +153,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.12-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.12.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12.apk)
+- Android 10 以上：[starburst-recorder-0.23.12.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.12/starburst-recorder-0.23.12.apk)（正式签名）
 
 ## 0.23.11 · 2026-11-23
 
@@ -168,7 +168,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.11-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.11.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11.apk)
+- Android 10 以上：[starburst-recorder-0.23.11.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.11/starburst-recorder-0.23.11.apk)（正式签名）
 
 ## 0.23.10 · 2026-11-22
 
@@ -184,7 +184,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.10-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.10.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10.apk)
+- Android 10 以上：[starburst-recorder-0.23.10.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.10/starburst-recorder-0.23.10.apk)（正式签名）
 
 ## 0.23.9 · 2026-11-22
 
@@ -198,7 +198,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.9-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.9.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9.apk)
+- Android 10 以上：[starburst-recorder-0.23.9.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.9/starburst-recorder-0.23.9.apk)（正式签名）
 
 ## 0.23.8 · 2026-11-22
 
@@ -213,7 +213,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.8-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.8.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8.apk)
+- Android 10 以上：[starburst-recorder-0.23.8.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.8/starburst-recorder-0.23.8.apk)（正式签名）
 
 ## 0.23.7 · 2026-11-22
 
@@ -227,7 +227,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.7-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.7.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7.apk)
+- Android 10 以上：[starburst-recorder-0.23.7.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.7/starburst-recorder-0.23.7.apk)（正式签名）
 
 ## 0.23.6 · 2026-11-22
 
@@ -240,7 +240,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.6-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.6.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6.apk)
+- Android 10 以上：[starburst-recorder-0.23.6.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.6/starburst-recorder-0.23.6.apk)（正式签名）
 
 ## 0.23.5 · 2026-11-22
 
@@ -253,7 +253,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.5-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.5.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5.apk)
+- Android 10 以上：[starburst-recorder-0.23.5.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.5/starburst-recorder-0.23.5.apk)（正式签名）
 
 ## 0.23.4 · 2026-11-22
 
@@ -280,7 +280,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.3-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.3.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3.apk)
+- Android 10 以上：[starburst-recorder-0.23.3.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.3/starburst-recorder-0.23.3.apk)（正式签名）
 ## 0.23.2 · 2026-11-21
 
 日程支持每周、每月、每年的多日期重复，并按开始与截止日期触发桌面、Android 和已开启推送的网页提醒。
@@ -294,7 +294,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.2-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.2.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2.apk)
+- Android 10 以上：[starburst-recorder-0.23.2.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.2/starburst-recorder-0.23.2.apk)（正式签名）
 
 ## 0.23.1 · 2026-11-21
 
@@ -323,7 +323,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.23.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0-setup.exe)
-- Android 10 以上：[starburst-recorder-0.23.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0.apk)
+- Android 10 以上：[starburst-recorder-0.23.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.23.0/starburst-recorder-0.23.0.apk)（正式签名）
 
 ## 0.22.1 · 2026-11-20
 
@@ -339,7 +339,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.22.1-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1-setup.exe)
-- Android 10 以上：[starburst-recorder-0.22.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1.apk)
+- Android 10 以上：[starburst-recorder-0.22.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.1/starburst-recorder-0.22.1.apk)（正式签名）
 
 ## 0.22.0 · 2026-11-20
 
@@ -356,7 +356,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.22.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0-setup.exe)
-- Android 10 以上：[starburst-recorder-0.22.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0.apk)
+- Android 10 以上：[starburst-recorder-0.22.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.22.0/starburst-recorder-0.22.0.apk)（正式签名）
 
 ## 0.21.5 · 2026-11-20
 
@@ -370,7 +370,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.21.5-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5-setup.exe)
-- Android 10 以上：[starburst-recorder-0.21.5.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5.apk)
+- Android 10 以上：[starburst-recorder-0.21.5.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.5/starburst-recorder-0.21.5.apk)（正式签名）
 
 ## 0.21.4 · 2026-11-20
 
@@ -443,7 +443,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.21.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0-setup.exe)
-- Android 10 以上：[starburst-recorder-0.21.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0.apk)
+- Android 10 以上：[starburst-recorder-0.21.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.21.0/starburst-recorder-0.21.0.apk)（正式签名）
 
 ## 0.20.0 · 2026-11-18
 
@@ -458,7 +458,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.20.0-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0-setup.exe)
-- Android 10 以上：[starburst-recorder-0.20.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0.apk)
+- Android 10 以上：[starburst-recorder-0.20.0.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.20.0/starburst-recorder-0.20.0.apk)（正式签名）
 
 ## 0.19.2 · 2026-11-15
 
@@ -473,7 +473,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.19.2-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2-setup.exe)
-- Android 10 以上：[starburst-recorder-0.19.2.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2.apk)
+- Android 10 以上：[starburst-recorder-0.19.2.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.2/starburst-recorder-0.19.2.apk)（正式签名）
 
 ## 0.19.1 · 2026-11-13
 
@@ -490,7 +490,7 @@
 ### 下载
 
 - Windows 10/11：[starburst-recorder-0.19.1-setup.exe](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.1/starburst-recorder-0.19.1-setup.exe)
-- Android 10 以上：[starburst-recorder-0.19.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.1/starburst-recorder-0.19.1.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.1/starburst-recorder-0.19.1.apk)
+- Android 10 以上：[starburst-recorder-0.19.1.apk](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.1/starburst-recorder-0.19.1.apk)（正式签名）
 
 ## 0.19.0 · 2026-11-13
 
@@ -505,8 +505,8 @@
 
 ### 下载
 
-- Windows 10/11：[`starburst-recorder-0.19.0-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0-setup.exe)（约 96 MB）· [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0-setup.exe)
-- Android 10 以上：[`starburst-recorder-0.19.0.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0.apk)（约 62 MB，正式签名）· [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0.apk)
+- Windows 10/11：[`starburst-recorder-0.19.0-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0-setup.exe)（约 96 MB）
+- Android 10 以上：[`starburst-recorder-0.19.0.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.19.0/starburst-recorder-0.19.0.apk)（约 62 MB，正式签名）
 
 ## 0.18.2 · 2026-11-13
 
@@ -518,8 +518,8 @@
 
 ### 下载
 
-- Windows 10/11：[`starburst-recorder-0.18.2-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2-setup.exe)（约 96 MB）· [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2-setup.exe)
-- Android 10 以上：[`starburst-recorder-0.18.2.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2.apk)（约 62 MB，正式签名）· [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2.apk)
+- Windows 10/11：[`starburst-recorder-0.18.2-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2-setup.exe)（约 96 MB）
+- Android 10 以上：[`starburst-recorder-0.18.2.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.2/starburst-recorder-0.18.2.apk)（约 62 MB，正式签名）
 
 ## 0.18.1 · 2026-11-13
 
@@ -549,8 +549,8 @@
 
 ### 下载
 
-- Windows 10/11：[`starburst-recorder-0.18.0-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0-setup.exe)（约 96 MB）· [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0-setup.exe)
-- Android 10 以上：[`starburst-recorder-0.18.0.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0.apk)（约 62 MB，正式签名）· [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0.apk)
+- Windows 10/11：[`starburst-recorder-0.18.0-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0-setup.exe)（约 96 MB）
+- Android 10 以上：[`starburst-recorder-0.18.0.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.18.0/starburst-recorder-0.18.0.apk)（约 62 MB，正式签名）
 
 ## 0.17.4 · 2026-11-11
 
@@ -565,8 +565,8 @@
 
 ### 下载
 
-- Windows 10/11：[`starburst-recorder-0.17.4-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4-setup.exe)（约 96 MB） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4-setup.exe)
-- Android 10 以上：[`starburst-recorder-0.17.4.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4.apk)（约 62 MB，正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4.apk)
+- Windows 10/11：[`starburst-recorder-0.17.4-setup.exe`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4-setup.exe)（约 96 MB）
+- Android 10 以上：[`starburst-recorder-0.17.4.apk`](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.17.4/starburst-recorder-0.17.4.apk)（约 62 MB，正式签名）
 
 ## 0.17.3 · 2026-11-11
 
