@@ -181,6 +181,45 @@
         <a class="changelog__back" href="index.html#download" data-i18n="changelog.back">← 回到下载</a>
       </header>
 
+      <article class="ver" id="v0.24.1">
+        <div class="ver__head">
+          <span class="ver__tag">0.24.1</span>
+          <span class="ver__date">2026-12-05</span>
+        </div>
+        <div class="lang-zh">
+          <p class="ver__sum">备份默认改为压缩 ZIP，降低安卓大数据导出时的内存占用；TDEE 推算以近期记录为主。</p>
+          <h3>这一版有什么</h3>
+          <ul>
+            <li><strong>ZIP 备份</strong>：完整备份与导入前快照默认保存为 ZIP；图片单独存放并校验完整性，安卓分块写入。新版本仍可导入旧版 JSON 备份。</li>
+            <li><strong>大数据导出</strong>：逐块生成和写出备份，避免同时在手机内存中保留完整 JSON、Base64 和压缩包副本。</li>
+            <li><strong>TDEE 推算</strong>：最近 30 天占 90% 参考，之前 90 天最多占 10%；样本不足时不显示推算值。</li>
+          </ul>
+          <h3>下载</h3>
+          <dl>
+            <dt>Windows 10/11</dt>
+            <dd><a class="ver__dl" href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe"><code>starburst-recorder-0.24.1-setup.exe</code></a> · <a class="ver__dl" href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe">GitHub 备用</a></dd>
+            <dt>Android 10 以上</dt>
+            <dd><a class="ver__dl" href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk"><code>starburst-recorder-0.24.1.apk</code></a>（正式签名） · <a class="ver__dl" href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk">GitHub 备用</a></dd>
+          </dl>
+        </div>
+        <div class="lang-en">
+          <p class="ver__sum">Backups now default to compressed ZIP archives to reduce Android export memory use; TDEE estimates now prioritize recent records.</p>
+          <h3>What's new</h3>
+          <ul>
+            <li><strong>ZIP backups</strong> — full backups and pre-import snapshots now use ZIP; images are stored separately and checked for integrity, and Android writes the archive in chunks. The new version still imports legacy JSON backups.</li>
+            <li><strong>Large exports</strong> — backups are generated and written incrementally, avoiding simultaneous full JSON, Base64 and archive copies in phone memory.</li>
+            <li><strong>TDEE estimates</strong> — the latest 30 days carry 90% of the estimate; the prior 90 days contribute up to 10%. Estimates stay hidden when recent samples are insufficient.</li>
+          </ul>
+          <h3>Downloads</h3>
+          <dl>
+            <dt>Windows 10/11</dt>
+            <dd><a class="ver__dl" href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe"><code>starburst-recorder-0.24.1-setup.exe</code></a> · <a class="ver__dl" href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe">GitHub fallback</a></dd>
+            <dt>Android 10+</dt>
+            <dd><a class="ver__dl" href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk"><code>starburst-recorder-0.24.1.apk</code></a> (release-signed) · <a class="ver__dl" href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk">GitHub fallback</a></dd>
+          </dl>
+        </div>
+      </article>
+
       <article class="ver" id="v0.24.0">
         <div class="ver__head">
           <span class="ver__tag">0.24.0</span>

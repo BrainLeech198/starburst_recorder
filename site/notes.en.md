@@ -1,5 +1,20 @@
 A local-first personal recorder with built-in AI: jot down today and AI turns it into a full diary entry. No sign-up, no cloud — everything stays on your device. AI runs on your own model and key.
 
+## 0.24.1 · 2026-12-05
+
+Backups now default to compressed ZIP archives to reduce Android export memory use; TDEE estimates now prioritize recent records.
+
+### Improved
+
+- **ZIP backups** — full backups and pre-import snapshots now use ZIP; images are stored separately and checked for integrity, and Android writes the archive in chunks. The new version still imports legacy JSON backups.
+- **Large exports** — backups are generated and written incrementally, avoiding simultaneous full JSON, Base64 and archive copies in phone memory.
+- **TDEE estimates** — the latest 30 days carry 90% of the estimate; the prior 90 days contribute up to 10%. Estimates stay hidden when recent samples are insufficient.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.24.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe)
+- Android 10+: [starburst-recorder-0.24.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk)
+
 ## 0.24.0 · 2026-12-05
 
 AI-assisted filling for sleep and body records, sleep stage tracking, multi-photo support for expenses and check-ins, and an in-app download page.

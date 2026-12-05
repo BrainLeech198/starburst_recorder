@@ -1,5 +1,20 @@
 本地优先的个人记录工具，内置 AI：随手记一句今天，AI 会把它整理成一篇完整的日记。不用注册、没有云端，每一条记录都留在这台设备上。AI 用的是你自己准备的模型和 Key。
 
+## 0.24.1 · 2026-12-05
+
+备份默认改为压缩 ZIP，降低安卓大数据导出时的内存占用；TDEE 推算以近期记录为主。
+
+### 改进
+
+- **ZIP 备份**：完整备份与导入前快照默认保存为 ZIP；图片单独存放并校验完整性，安卓分块写入。新版本仍可导入旧版 JSON 备份。
+- **大数据导出**：逐块生成和写出备份，避免同时在手机内存中保留完整 JSON、Base64 和压缩包副本。
+- **TDEE 推算**：最近 30 天占 90% 参考，之前 90 天最多占 10%；样本不足时不显示推算值。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.24.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1-setup.exe)
+- Android 10 以上：[starburst-recorder-0.24.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.24.1/starburst-recorder-0.24.1.apk)
+
 ## 0.24.0 · 2026-12-05
 
 睡眠和身体数据支持 AI 帮填，睡眠可记分期；收支与日程打卡改为多图，应用内新增 App 下载入口。
