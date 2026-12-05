@@ -101,6 +101,8 @@ R2 可能要求启用按量计费或添加支付方式。应用中的 5 GiB / A/
 
 如果只有告警而无平台硬停，先停止在创建/绑定可计费服务这一步，向账户所有者说明可能费用，再由账户所有者决定是否继续。不得自行切换付费 Workers 计划。
 
+**2026-12-05 官方核查结果**：R2 开通流程要求完成订阅结算；购买 Cloudflare 产品需要账户已有主支付方式。Cloudflare 当前的 Spend Management 仅支持 Workers 与 Durable Objects，Workers 上限不包括 R2；账号级 budget alert 只通知、不停服。Cloudflare 还明确说明限额不是最终账单的绝对上限。若账户所有者要求绝不产生超额账单，当前 Cloudflare R2 不满足这一硬性保证，不能仅凭应用限额开通。详见 [R2 开通](https://developers.cloudflare.com/r2/get-started/)、[主支付方式要求](https://developers.cloudflare.com/billing/get-started/create-billing-profile/) 和 [Spend Management 的覆盖范围与限制](https://developers.cloudflare.com/billing/manage/spend-management/)。
+
 ### D1 与 Worker 变更
 
 1. 每份 D1 迁移先在独立本地状态应用，并用假数据验证。
