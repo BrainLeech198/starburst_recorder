@@ -12,6 +12,7 @@ import { toDateKey } from '@/core/utils/dateKey'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
 import { translate } from '@/shared/i18n/context'
+import { referenceImageParts } from './aiImages'
 
 /** 一夜最多记这么多次夜醒，跟睡眠弹窗的上限一致 */
 const MAX_WAKE_EVENTS = 20
@@ -40,7 +41,7 @@ export interface SleepGuess {
   wakeEvents: { time: string; minutes: number }[]
 }
 
-const SYSTEM_PROMPT = `你在帮用户把睡眠数据填进记录表。用户可能说一句话，也可能给一张睡眠 App 的截图（例如华为运动健康），有时两者都有。
+const SYSTEM_PROMPT = `你在帮用户把睡眠数据填进记录表。用户可能说一句话，也可能给一张或多张睡眠 App 的截图（例如华为运动健康），有时两者都有。
 
 只读用户明确说过的、或截图上清楚写着的数字，不要推测、不要补造。
 
@@ -52,6 +53,7 @@ const SYSTEM_PROMPT = `你在帮用户把睡眠数据填进记录表。用户可
 - 入睡时刻 bedtime、起床时刻 wakeTime 只在真正出现时填
 - 日期 date 写成 YYYY-MM-DD；看不出来就填空字符串
 - 质量 quality 只在用户明确评价时填 1–5，否则 null
+- 多张图片可能是同一晚的不同页面：合并互补字段，重复指标不要相加；日期或数值冲突时，只填能确认属于同一晚且清楚可读的值，其余留空，不要把不同夜晚拼成一条
 - 所有读不到的数值字段填 null，不要填 0
 - 只输出一个 JSON 对象，不要代码块、不要解释、不要开场白
 
@@ -195,8 +197,8 @@ export function parseSleepReply(reply: string): SleepGuess | null {
 export interface SleepInput {
   /** 用户的一句话；只给截图时可以为空 */
   phrase?: string
-  /** 压缩后的截图 dataURL；不落库、不进备份 */
-  image?: string
+  /** 压缩后的截图 dataURL；最多三张，只随本次请求发送，不落库、不进备份 */
+  images?: string[]
 }
 
 export interface SleepAnalyzeResult {
@@ -208,21 +210,26 @@ export interface SleepAnalyzeResult {
   ms: number
 }
 
-/** 把一句话和/或一张截图交给模型，拿回可预填的睡眠数据 */
+/** 把一句话和/或多张截图组装成一次模型输入。 */
+export function buildSleepUserContent(phrase: string, images: string[] = []): string | ChatContentPart[] {
+  const imageParts = referenceImageParts(images)
+  if (imageParts.length === 0) return phrase
+  return [
+    {
+      type: 'text',
+      text: phrase || '请合并这些睡眠 App 截图中同一晚的睡眠数据。',
+    },
+    ...imageParts,
+  ]
+}
+
+/** 把一句话和/或多张截图交给模型，拿回可预填的睡眠数据 */
 export async function analyzeSleep(
   config: AiConfig,
   input: SleepInput,
 ): Promise<SleepAnalyzeResult> {
   const phrase = (input.phrase ?? '').trim()
-  const content: string | ChatContentPart[] = input.image
-    ? [
-        {
-          type: 'text',
-          text: phrase || '这是我睡眠 App 的截图，请读出睡眠数据。',
-        },
-        { type: 'image_url', image_url: { url: input.image } },
-      ]
-    : phrase
+  const content = buildSleepUserContent(phrase, input.images)
 
   const result = await chat({
     baseUrl: config.baseUrl.trim(),

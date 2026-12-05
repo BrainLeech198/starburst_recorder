@@ -14,6 +14,7 @@
  */
 import ErrorNote from '@/shared/ui/ErrorNote'
 import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import type { ChangeEvent, ReactNode } from 'react'
 import { useLiveQuery } from '@/core/db/live'
 import { countRecords } from '@/core/db/store'
@@ -28,6 +29,7 @@ import { OUTLINE_BUTTON, SOLID_BUTTON, SOLID_DANGER, SOLID_WARN, choiceTile } fr
 import { Icon } from '@/shared/ui/icons'
 import { desktopBridge } from '@/platform/desktop'
 import type { DesktopBridge } from '@/platform/desktop'
+import { isIosWebApp } from '@/platform/pwa'
 import { db } from '@/core/db/db'
 import {
   ALL_SECTIONS,
@@ -81,15 +83,15 @@ import {
 import type { BackupData, BackupSections, ImportStats, SectionCount } from '@/features/diary/diaryRepo'
 import ConflictDialog from '@/features/diary/ConflictDialog'
 import {
+  conflictKey,
   duplicateFoodNames,
-  findConflicts,
-  findFinanceConflicts,
-  findHealthConflicts,
+  findMergeCandidates,
+  pickChatSessions,
   pickFinance,
   pickHealth,
   pickIncoming,
 } from '@/features/diary/diaryMerge'
-import type { HealthPart, MergeConflict } from '@/features/diary/diaryMerge'
+import type { HealthPart, MergeCandidate } from '@/features/diary/diaryMerge'
 import RecordExportDialog from '@/features/records/RecordExportDialog'
 import {
   importRecords,
@@ -126,15 +128,17 @@ interface Pending {
   present: BackupSection[]
   /** 用户勾选要导入的块 */
   selected: Set<BackupSection>
-  /** 和本地对不上的日记条目，非空时先让用户逐条抉择 */
-  conflicts: MergeConflict[]
-  /** 用户选了「保留本地」的冲突项，导入时从备份里剔掉 */
-  keepLocal: Set<string>
-  /** 健康块这次要导入的内容；冲突由用户在弹窗里逐条选，导入时再按选择剔除 */
+  /** 备份中的每一条记录：冲突、备份新增项和内容相同项都会列出 */
+  candidates: MergeCandidate[]
+  /** 用户选择保留本机或跳过的项目，导入时从备份里剔除 */
+  excludeIncoming: Set<string>
+  /** 健康块这次要导入的内容，写入前按逐条选择剔除 */
   health: HealthPart | null
+  /** 同名食物检测只需轻量身份字段，避免把带图片的本机健康数据再留一份 */
+  localFoods: Array<{ id: string; name: string; deletedAt: number | null }>
   /** 同名不同 id 的食物：会各留一条，确认页提示一下 */
   duplicates: string[]
-  stage: 'range' | 'conflict' | 'confirm'
+  stage: 'range' | 'items' | 'confirm'
 }
 
 /** 导入之后要给用户看的账 */
@@ -147,6 +151,40 @@ interface Report {
   /** 偏好与助手设置也不在数据库里：写了多少项 */
   prefs?: number
   aiModels?: number
+}
+
+type OperationFeedbackKind = 'progress' | 'success' | 'info' | 'error'
+
+interface OperationFeedback {
+  kind: OperationFeedbackKind
+  message: string
+}
+
+function OperationFeedbackNote({ feedback }: { feedback: OperationFeedback | null }) {
+  if (!feedback) return null
+  const isError = feedback.kind === 'error'
+  const className =
+    feedback.kind === 'error'
+      ? 'border-danger/35 bg-danger/10 text-danger'
+      : feedback.kind === 'success'
+        ? 'border-brand/35 bg-brand/10 text-fg'
+        : feedback.kind === 'progress'
+          ? 'border-brand/30 bg-brand/5 text-muted'
+          : 'border-line bg-surface-2 text-muted'
+  const icon =
+    feedback.kind === 'success' ? '✓' : feedback.kind === 'error' ? '⚠' : feedback.kind === 'progress' ? '…' : 'i'
+
+  return (
+    <p
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
+      aria-atomic="true"
+      className={`m-0 mt-2 flex items-start gap-1.5 rounded-lg border px-3 py-2 text-xs leading-relaxed ${className}`}
+    >
+      <span aria-hidden="true" className="shrink-0">{icon}</span>
+      <span className="min-w-0">{feedback.message}</span>
+    </p>
+  )
 }
 
 /** 「数据在哪」：只有桌面程序里有这一块 */
@@ -612,6 +650,9 @@ function ImageQualityCard() {
 export default function DataPage() {
   const { showToast } = useToast()
   const { t } = useI18n()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const trayAction = (location.state as { trayAction?: unknown } | null)?.trayAction
   const fileRef = useRef<HTMLInputElement>(null)
   /** 点的是「融合」还是「替换」；文件选择框是同一个，用 ref 带过去 */
   const pickModeRef = useRef<ImportMode>('merge')
@@ -625,6 +666,9 @@ export default function DataPage() {
   const [pending, setPending] = useState<Pending | null>(null)
   const [report, setReport] = useState<Report | null>(null)
   const [error, setError] = useState('')
+  const [backupFeedback, setBackupFeedback] = useState<OperationFeedback | null>(null)
+  const [recordFeedback, setRecordFeedback] = useState<OperationFeedback | null>(null)
+  const [importFeedback, setImportFeedback] = useState<OperationFeedback | null>(null)
   const [busy, setBusy] = useState(false)
   /** 正在确认清空哪一块；safe 为 true 表示只放进回收站 */
 const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: boolean } | null>(null)
@@ -634,6 +678,24 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
   const [secretMode, setSecretMode] = useState<'encrypt' | 'decrypt' | null>(null)
   /** 分区选择后，选中加密数据或加密 AI 密钥时暂存并询问口令 */
   const pendingImportRef = useRef<Pending | null>(null)
+
+  useEffect(() => {
+    if (trayAction !== 'export-backup' && trayAction !== 'import-backup') return
+    const targetId = trayAction === 'export-backup' ? 'tray-backup-export' : 'tray-backup-import'
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(targetId)
+      if (target) {
+        target.scrollIntoView({ block: 'center' })
+        if (trayAction === 'export-backup') target.click()
+        else target.focus({ preventScroll: true })
+      }
+      navigate(
+        { pathname: location.pathname, search: location.search, hash: location.hash },
+        { replace: true, state: null },
+      )
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [location.hash, location.pathname, location.search, navigate, trayAction])
 
   const backupDays = backupAt === null ? null : daysSince(backupAt)
   /** 从没导出过，或者已经到 / 超过提醒天数：用警示色，别让它混在灰字里 */
@@ -680,8 +742,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
   }
 
   async function handleExportStart() {
-    setError('')
-    setReport(null)
+    setBackupFeedback({ kind: 'progress', message: t('data.exportReading') })
     setBusy(true)
     try {
       const payload = asPayload(await exportAllData())
@@ -689,8 +750,14 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
       setExportSelected(new Set(sectionsOf(payload)))
       setExportEncryptAiKeys(prefsContainSecrets(payload.aiModels))
       setExportEncryptOtherData(false)
+      setBackupFeedback({ kind: 'info', message: t('data.exportPrepared') })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      setBackupFeedback({
+        kind: 'error',
+        message: t('data.exportFailed', {
+          detail: caught instanceof Error ? caught.message : String(caught),
+        }),
+      })
     } finally {
       setBusy(false)
     }
@@ -718,6 +785,8 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
   async function runExport(passphrase: string) {
     if (!exportData || exportSelected.size === 0) return
     setSecretMode(null)
+    setBusy(true)
+    setBackupFeedback({ kind: 'progress', message: t('data.exportPreparing') })
     const sections = ALL_SECTIONS.filter((section) => exportSelected.has(section))
     let payload = exportData
     const encryptAiKeys =
@@ -726,61 +795,64 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
       prefsContainSecrets(exportData.aiModels)
     const encryptOtherData =
       exportEncryptOtherData && sections.some((section) => section !== 'aiModels')
-    if (passphrase && encryptAiKeys) {
-      try {
+    try {
+      // Let the progress note paint before the synchronous ZIP work. iOS sharing must
+      // stay in the original click call stack, so it deliberately skips this yield.
+      if (!isIosWebApp()) {
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+      }
+      if (passphrase && encryptAiKeys) {
         payload = {
           ...exportData,
           aiModels: await encryptPrefSecrets(exportData.aiModels ?? {}, passphrase),
         }
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : String(caught))
-        return
       }
-    }
-    let file: BackupZipFile
-    if (passphrase && encryptOtherData) {
-      try {
+      let file: BackupZipFile
+      if (passphrase && encryptOtherData) {
         const legacyFile = buildBackup(payload, t('data.backupFileBase'), sections)
         const encryptedContent = await encryptBackupSections(legacyFile.content, sections, passphrase)
         file = buildBackupZipFromJson(legacyFile.filename, encryptedContent)
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : String(caught))
+      } else {
+        file = buildBackupZip(payload, t('data.backupFileBase'), sections)
+      }
+      const outcome = await saveBinaryStreamFile(file)
+      const detail = t('data.savedSections', {
+        detail: describePayload(exportData, exportSelected, t),
+      })
+      if (outcome.kind === 'canceled') {
+        setBackupFeedback({ kind: 'info', message: describeSave(outcome, detail, t) })
         return
       }
-    } else {
-      file = buildBackupZip(payload, t('data.backupFileBase'), sections)
-    }
-    setExportData(null)
-    let outcome
-    try {
-      outcome = await saveBinaryStreamFile(file)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
-      return
-    }
-    // 只有真的落盘才算备份过：在保存对话框 / 分享面板里取消，文件并没有留下
-    if (outcome.kind !== 'canceled') {
+      setExportData(null)
+      // 只有保存面板没有取消才更新提醒日期。
       markBackupDone()
       setBackupAt(Date.now())
+      setBackupFeedback({ kind: 'success', message: describeSave(outcome, detail, t) })
+    } catch (caught) {
+      setBackupFeedback({
+        kind: 'error',
+        message: t('data.exportFailed', {
+          detail: caught instanceof Error ? caught.message : String(caught),
+        }),
+      })
+    } finally {
+      setBusy(false)
     }
-    showToast({
-      message: describeSave(
-        outcome,
-        t('data.savedSections', { detail: describePayload(exportData, exportSelected, t) }),
-        t,
-      ),
-    })
   }
 
   /** 打开「挑选记录导出」：先取整库，勾选与格式都在弹窗里定 */
   async function handleRecordExportStart() {
-    setError('')
-    setReport(null)
+    setRecordFeedback({ kind: 'progress', message: t('data.exportReading') })
     setBusy(true)
     try {
       setRecordData(await exportAllData())
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      setRecordFeedback({
+        kind: 'error',
+        message: t('data.exportFailed', {
+          detail: caught instanceof Error ? caught.message : String(caught),
+        }),
+      })
     } finally {
       setBusy(false)
     }
@@ -826,19 +898,23 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     const file = event.target.files?.[0]
     // 把 value 清掉，这样同一个文件再选一次也会触发
     event.target.value = ''
-    if (!file) return
+    if (!file) {
+      setImportFeedback({ kind: 'info', message: t('data.importFileCancelled') })
+      return
+    }
     setError('')
     setReport(null)
-    const signature = new Uint8Array(await file.slice(0, 4).arrayBuffer())
-    const isZip =
-      file.name.toLowerCase().endsWith('.zip') ||
-      (signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x03 && signature[3] === 0x04)
-    if (isZip) {
-      setBusy(true)
-      try {
+    setImportFeedback({ kind: 'progress', message: t('data.importReading', { name: file.name }) })
+    setBusy(true)
+    try {
+      const signature = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+      const isZip =
+        file.name.toLowerCase().endsWith('.zip') ||
+        (signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x03 && signature[3] === 0x04)
+      if (isZip) {
         const result = await readBackupZip(file)
         if (!result.ok) {
-          setError(t('data.importArchiveBad'))
+          setImportFeedback({ kind: 'error', message: t('data.importArchiveBad') })
           return
         }
         stageImport(
@@ -849,25 +925,21 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           result.sections,
           result.backupRaw,
         )
-      } catch {
-        setError(t('data.importArchiveBad'))
-      } finally {
-        setBusy(false)
-      }
-      return
-    }
-    const text = await file.text()
-
-    // 记录级导出文件（记录页里「导出 / 单条 JSON」产的那种）不走备份流程：
-    // 内容本身就是用户挑好的子集，直接按「同 id / 同一天覆盖」并进去
-    if (isRecordsFile(text)) {
-      const records = readRecordsFile(text)
-      if (!records.ok || recordsCount(records.file, RECORD_KINDS) === 0) {
-        setError(t(records.ok ? 'records.importNone' : 'records.importBadFile'))
         return
       }
-      setBusy(true)
-      try {
+      const text = await file.text()
+
+      // 记录级导出文件（记录页里「导出 / 单条 JSON」产的那种）不走备份流程：
+      // 内容本身就是用户挑好的子集，直接按「同 id / 同一天覆盖」并进去
+      if (isRecordsFile(text)) {
+        const records = readRecordsFile(text)
+        if (!records.ok || recordsCount(records.file, RECORD_KINDS) === 0) {
+          setImportFeedback({
+            kind: 'error',
+            message: t(records.ok ? 'records.importNone' : 'records.importBadFile'),
+          })
+          return
+        }
         const done = await importRecords(records.file, RECORD_KINDS)
         const total =
           done.stats.entries.total +
@@ -887,23 +959,31 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           done.weights.overwritten +
           done.stats.finance.overwritten +
           done.stats.foods.overwritten
-        showToast({ message: t('records.importDone', { total, overwritten }) })
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : String(caught))
-      } finally {
-        setBusy(false)
+        setImportFeedback({
+          kind: 'success',
+          message: t('records.importDone', { total, overwritten }),
+        })
+        return
       }
-      return
-    }
 
-    const result = readBackup(text)
-    if (!result.ok) {
-      setError(result.error)
-      return
-    }
+      const result = readBackup(text)
+      if (!result.ok) {
+        setImportFeedback({ kind: 'error', message: result.error })
+        return
+      }
 
-    // 先选要恢复的分区；只有选中加密的 AI 模型时才询问口令
-    stageImport(file.name, text, result.payload, result.skipped, result.sections)
+      // 先选要恢复的分区；只有选中加密的 AI 模型时才询问口令
+      stageImport(file.name, text, result.payload, result.skipped, result.sections)
+    } catch (caught) {
+      setImportFeedback({
+        kind: 'error',
+        message: t('data.importFailed', {
+          detail: caught instanceof Error ? caught.message : String(caught),
+        }),
+      })
+    } finally {
+      setBusy(false)
+    }
   }
 
   /** 把一份解析好的备份摆到「挑块」弹窗上；解密与不解密都汇到这儿 */
@@ -915,6 +995,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     present: BackupSection[],
     backupRaw?: unknown,
   ) {
+    setImportFeedback({ kind: 'info', message: t('data.importReady', { name }) })
     setPending({
       name,
       backupText,
@@ -924,9 +1005,10 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
       mode: pickModeRef.current,
       present,
       selected: new Set(present),
-      conflicts: [],
-      keepLocal: new Set(),
+      candidates: [],
+      excludeIncoming: new Set(),
       health: null,
+      localFoods: [],
       duplicates: [],
       stage: 'range',
     })
@@ -947,6 +1029,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     // 留空或口令错误时，跳过无法解开的用户数据分区；明文分区仍照常导入。
     // AI 密钥单独清空，绝不把 `enc:v1:…` 原样写进本地配置。
     setBusy(true)
+    setImportFeedback({ kind: 'progress', message: t('data.importUnlocking') })
     try {
       const encryptedSections = ALL_SECTIONS.filter(
         (section) =>
@@ -990,6 +1073,10 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
         await continueRangeConfirm(next)
       } else {
         setPending({ ...next, stage: 'range' })
+        setImportFeedback({
+          kind: 'info',
+          message: t('data.importReady', { name: waiting.name }),
+        })
       }
       const warnings: string[] = []
       if (failedSections.length > 0) {
@@ -998,7 +1085,12 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
       if (failed > 0) warnings.push(t('data.secretFailed', { count: failed }))
       if (warnings.length > 0) showToast({ message: warnings.join('；') })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      setImportFeedback({
+        kind: 'error',
+        message: t('data.importFailed', {
+          detail: caught instanceof Error ? caught.message : String(caught),
+        }),
+      })
     } finally {
       setBusy(false)
     }
@@ -1027,34 +1119,18 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
 
     // 替换等于快照恢复：选中的块整体重来，不需要逐条比冲突
     if (target.mode === 'replace') {
-      setPending({ ...target, conflicts: [], health: null, duplicates: [], stage: 'confirm' })
+      setPending({ ...target, candidates: [], excludeIncoming: new Set(), health: null, localFoods: [], duplicates: [], stage: 'confirm' })
+      setImportFeedback({ kind: 'info', message: t('data.importAwaitConfirm') })
       return
     }
 
     setBusy(true)
     setError('')
+    setImportFeedback({ kind: 'progress', message: t('data.importChecking') })
     try {
       const local = await exportAllData()
       const scoped = onlySections(target.payload, ALL_SECTIONS.filter((s) => selected.has(s)))
       const localPayload = asPayload(local)
-      const localHealth: HealthPart = {
-        profile: local.profile,
-        foods: local.foods,
-        meals: local.meals,
-        intakes: local.intakes,
-        sleeps: local.sleeps,
-        measurements: local.measurements ?? [],
-        trainings: local.trainings,
-      }
-
-      const conflicts: MergeConflict[] = []
-      if (selected.has('diary') || selected.has('schedule')) {
-        conflicts.push(...findConflicts(scoped, localPayload))
-      }
-      if (selected.has('finance')) {
-        conflicts.push(...findFinanceConflicts(scoped.finance, localPayload.finance))
-      }
-
       let health: HealthPart | null = null
       if (selected.has('health') || selected.has('training')) {
         health = {
@@ -1066,18 +1142,32 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           measurements: scoped.measurements ?? [],
           trainings: scoped.trainings,
         }
-        conflicts.push(...findHealthConflicts(health, localHealth))
       }
+      const candidates = findMergeCandidates(scoped, localPayload)
+      const excludeIncoming = new Set(
+        candidates.filter((item) => !item.defaultIncoming).map((item) => conflictKey(item)),
+      )
+      const localFoods = local.foods.map(({ id, name, deletedAt }) => ({ id, name, deletedAt }))
 
       setPending({
         ...target,
-        conflicts,
+        candidates,
+        excludeIncoming,
         health,
-        duplicates: health ? duplicateFoodNames(health, localHealth) : [],
-        stage: conflicts.length > 0 ? 'conflict' : 'confirm',
+        localFoods,
+        duplicates: health
+          ? duplicateFoodNames(pickHealth(health, excludeIncoming), { foods: localFoods })
+          : [],
+        stage: candidates.length > 0 ? 'items' : 'confirm',
       })
+      setImportFeedback({ kind: 'info', message: t('data.importAwaitConfirm') })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      setImportFeedback({
+        kind: 'error',
+        message: t('data.importFailed', {
+          detail: caught instanceof Error ? caught.message : String(caught),
+        }),
+      })
     } finally {
       setBusy(false)
     }
@@ -1089,6 +1179,9 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     setPending(null)
     setBusy(true)
     setError('')
+    setImportFeedback({ kind: 'progress', message: t('data.importPreparing') })
+    let snapshotName = ''
+    let snapshotReady = false
     try {
       const sections: BackupSections = {}
       if (target.mode === 'replace') {
@@ -1122,7 +1215,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
         }
       } else {
         if (target.selected.has('diary')) {
-          const incoming = pickIncoming(target.payload, target.keepLocal)
+          const incoming = pickIncoming(target.payload, target.excludeIncoming)
           sections.diary = {
             entries: incoming.entries,
             stamps: incoming.stamps,
@@ -1131,11 +1224,11 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           }
         }
         if (target.selected.has('schedule')) {
-          const incoming = pickIncoming(target.payload, target.keepLocal)
+          const incoming = pickIncoming(target.payload, target.excludeIncoming)
           sections.schedule = { items: incoming.schedules }
         }
         if ((target.selected.has('health') || target.selected.has('training')) && target.health) {
-          const pickedHealth = pickHealth(target.health, target.keepLocal)
+          const pickedHealth = pickHealth(target.health, target.excludeIncoming)
           if (target.selected.has('health')) {
             sections.health = {
               profile: pickedHealth.profile,
@@ -1151,7 +1244,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           }
         }
         if (target.selected.has('finance')) {
-          sections.finance = { entries: pickFinance(target.payload.finance, target.keepLocal) }
+          sections.finance = { entries: pickFinance(target.payload.finance, target.excludeIncoming) }
         }
       }
 
@@ -1164,23 +1257,36 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
       )
       const hasLocal = ALL_SECTIONS.some((section) => sectionSize(snapshot, section) > 0)
       if (hasLocal) {
-        const outcome = await saveBinaryStreamFile(
-          buildBackupZip(snapshot, t('data.snapshotFileBase'), [...target.selected]),
-        )
+        setImportFeedback({ kind: 'progress', message: t('data.importSnapshotSaving') })
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+        const file = buildBackupZip(snapshot, t('data.snapshotFileBase'), [...target.selected])
+        snapshotName = file.filename
+        const outcome = await saveBinaryStreamFile(file)
         // 快照没存下来就别导了：用户选了「要备份」，这个前提没满足
         if (outcome.kind === 'canceled') {
-          setError(t('data.snapshotCanceled'))
+          setPending(target)
+          setImportFeedback({ kind: 'info', message: t('data.snapshotCanceled') })
           return
         }
+        snapshotReady = true
+        setImportFeedback({
+          kind: 'info',
+          message: t('data.importSnapshotReady', { name: file.filename }),
+        })
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
       }
 
+      setImportFeedback({ kind: 'progress', message: t('data.importWriting') })
       const stats =
         target.mode === 'replace'
           ? await replaceSections(sections)
           : await importSections(sections)
       // 对话不在数据库层，等记录写完再单独合并；失败也不会回滚已经导入的记录
       const chats = target.selected.has('assistant')
-        ? importChatSessions(target.payload.chats ?? [], target.mode)
+        ? importChatSessions(
+            pickChatSessions(target.payload.chats ?? [], target.excludeIncoming),
+            target.mode,
+          )
         : undefined
       // 偏好同理：数据库那边写完之后才动 localStorage，坏在这一步也不会毁掉记录
       const prefs = target.selected.has('prefs')
@@ -1197,11 +1303,30 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
         ...(prefs !== undefined ? { prefs } : {}),
         ...(aiModels !== undefined ? { aiModels } : {}),
       })
+      setImportFeedback({
+        kind: 'success',
+        message: snapshotName
+          ? t('data.importCompletedWithSnapshot', { name: snapshotName })
+          : t('data.importCompleted'),
+      })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      const detail = caught instanceof Error ? caught.message : String(caught)
+      const message =
+        snapshotName && !snapshotReady
+          ? t('data.importSnapshotFailed', { detail })
+          : snapshotReady
+            ? t('data.importFailedSnapshot', { name: snapshotName, detail })
+            : t('data.importFailed', { detail })
+      setImportFeedback({ kind: 'error', message })
     } finally {
       setBusy(false)
     }
+  }
+
+  function cancelPendingImport() {
+    pendingImportRef.current = null
+    setPending(null)
+    setImportFeedback({ kind: 'info', message: t('data.importCancelled') })
   }
 
   const added = (part: SectionCount) => part.total - part.overwritten
@@ -1294,8 +1419,8 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           name: pending.name,
           detail: describePayload(pending.payload, pending.selected, t),
         })}${pending.skipped > 0 ? t('data.confirmImportSkip', { count: pending.skipped }) : ''}${
-          pending.keepLocal.size > 0
-            ? t('data.confirmKeepLocal', { count: pending.keepLocal.size })
+          pending.excludeIncoming.size > 0
+            ? t('data.confirmNotImported', { count: pending.excludeIncoming.size })
             : ''
         }${
           pending.duplicates.length > 0
@@ -1354,6 +1479,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
       >
         <SettingGroup label={t('data.exportGroup')}>
           <button
+            id="tray-backup-export"
             type="button"
             disabled={busy}
             onClick={() => void handleExportStart()}
@@ -1363,6 +1489,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
             {busy ? t('data.reading') : t('data.export')}
           </button>
           <p className="mt-2 text-xs text-muted">{t('data.exportHint')}</p>
+          <OperationFeedbackNote feedback={backupFeedback} />
           <p className={`mt-1 text-xs ${backupOverdue ? 'text-danger' : 'text-muted'}`}>
             {backupNote}
           </p>
@@ -1379,6 +1506,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
             {busy ? t('data.reading') : t('data.pickExport')}
           </button>
           <p className="mt-2 text-xs text-muted">{t('data.pickExportHint')}</p>
+          <OperationFeedbackNote feedback={recordFeedback} />
         </SettingGroup>
       </SettingCard>
 
@@ -1397,6 +1525,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           />
           <div className="flex flex-wrap gap-2">
             <button
+              id="tray-backup-import"
               type="button"
               disabled={busy}
               onClick={() => {
@@ -1423,18 +1552,23 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           </div>
           <p className="mt-2 text-xs text-muted">{t('data.pickHint')}</p>
 
+          <OperationFeedbackNote feedback={importFeedback} />
+
           {error !== '' && (
-            <p className="mt-2 rounded-lg border border-danger px-3 py-2 text-xs text-danger">
+            <p role="alert" aria-live="assertive" className="mt-2 rounded-lg border border-danger px-3 py-2 text-xs text-danger">
               {error}
             </p>
           )}
 
           {report && (
-            <div className="mt-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-xs">
+            <div role="status" aria-live="polite" aria-atomic="true" className="mt-2 rounded-lg border border-brand/35 bg-brand/5 px-3 py-2 text-xs">
               <div className="text-fg">
                 {t(report.mode === 'replace' ? 'data.replaceDone' : 'data.importDone')}
               </div>
               <ul className="mt-1 space-y-0.5 text-muted">
+                {reportSections.length === 0 && report.skipped === 0 && (
+                  <li>{t('data.importNoChanges')}</li>
+                )}
                 {reportSections.map((row) => (
                   <li key={row.key}>{row.text}</li>
                 ))}
@@ -1527,6 +1661,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
         <RecordExportDialog
           data={asPayload(recordData)}
           onClose={() => setRecordData(null)}
+          onResult={(kind, message) => setRecordFeedback({ kind, message })}
         />
       )}
 
@@ -1537,7 +1672,10 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           payload={exportData}
           selected={exportSelected}
           onToggle={(section) => setExportSelected(toggleIn(exportSelected, section))}
-          onCancel={() => setExportData(null)}
+          onCancel={() => {
+            setExportData(null)
+            setBackupFeedback({ kind: 'info', message: t('data.exportCancelled') })
+          }}
           onConfirm={() => void handleExportConfirm()}
           confirmLabel={t('data.exportRangeConfirm')}
           footer={
@@ -1584,6 +1722,11 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           onCancel={() => {
             pendingImportRef.current = null
             setSecretMode(null)
+            if (secretMode === 'decrypt') {
+              setImportFeedback({ kind: 'info', message: t('data.importUnlockCancelled') })
+            } else {
+              setBackupFeedback({ kind: 'info', message: t('data.exportCancelled') })
+            }
           }}
           onSubmit={(passphrase) => void handleSecretSubmit(passphrase)}
         />
@@ -1598,18 +1741,29 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           payload={pending.payload}
           selected={pending.selected}
           onToggle={(section) => setPending({ ...pending, selected: toggleIn(pending.selected, section) })}
-          onCancel={() => setPending(null)}
+          onCancel={cancelPendingImport}
           onConfirm={() => void handleRangeConfirm()}
           confirmLabel={t('data.importRangeConfirm')}
           hint={pending.selected.size === 0 ? t('data.nothingSelected') : undefined}
         />
       )}
 
-      {pending && pending.stage === 'conflict' && (
+      {pending && pending.stage === 'items' && (
         <ConflictDialog
-          conflicts={pending.conflicts}
-          onCancel={() => setPending(null)}
-          onDone={(keepLocal) => setPending({ ...pending, keepLocal, stage: 'confirm' })}
+          candidates={pending.candidates}
+          onCancel={cancelPendingImport}
+          onDone={(excludeIncoming) =>
+            setPending({
+              ...pending,
+              excludeIncoming,
+              duplicates: pending.health
+                ? duplicateFoodNames(pickHealth(pending.health, excludeIncoming), {
+                    foods: pending.localFoods,
+                  })
+                : [],
+              stage: 'confirm',
+            })
+          }
         />
       )}
 
@@ -1622,7 +1776,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           confirmLabel={t(pending.mode === 'replace' ? 'data.replaceConfirm' : 'data.import')}
           tone={pending.mode === 'replace' ? 'danger' : 'brand'}
           onConfirm={() => void handleConfirmImport()}
-          onCancel={() => setPending(null)}
+          onCancel={cancelPendingImport}
         />
       )}
     </PageShell>

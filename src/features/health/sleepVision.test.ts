@@ -3,7 +3,17 @@
  * 不能牵连整份结果；缺项保持 null，不补 0。
  */
 import { describe, expect, it } from 'vitest'
-import { parseSleepReply } from './sleepVision'
+import { buildSleepUserContent, parseSleepReply } from './sleepVision'
+
+describe('buildSleepUserContent', () => {
+  it('把同一夜的多张截图和描述一起交给模型', () => {
+    expect(buildSleepUserContent('读取这两张图', ['image-a', 'image-b'])).toEqual([
+      { type: 'text', text: '读取这两张图' },
+      { type: 'image_url', image_url: { url: 'image-a' } },
+      { type: 'image_url', image_url: { url: 'image-b' } },
+    ])
+  })
+})
 
 describe('parseSleepReply', () => {
   it('读出完整的一夜', () => {

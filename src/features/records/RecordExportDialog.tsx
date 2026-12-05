@@ -30,6 +30,7 @@ import Modal from '@/shared/ui/Modal'
 import { GHOST_BUTTON, OUTLINE_BUTTON, choiceTile } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
 import { describeSave, saveTextFile } from '@/platform/saveFile'
+import { isIosWebApp } from '@/platform/pwa'
 import {
   RECORD_KINDS,
   buildRecordExport,
@@ -136,12 +137,15 @@ export default function RecordExportDialog({
   data,
   initial,
   onClose,
+  onResult,
 }: {
   /** 整库数据：各类记录都从这儿取 */
   data: BackupPayload
   /** 列表页带进来的预选，例如健康页勾中的几笔摄入 */
   initial?: Partial<Record<RecordKind, string[]>>
   onClose: () => void
+  /** 数据页需要在弹窗关闭后继续显示结果；健康页可继续使用短提示。 */
+  onResult?: (kind: 'progress' | 'success' | 'info' | 'error', message: string) => void
 }) {
   const { t } = useI18n()
   const { showToast } = useToast()
@@ -158,6 +162,11 @@ export default function RecordExportDialog({
   // 列表页带着预选进来时，预选可能不在最近 7 天里，直接铺开全部
   const [range, setRange] = useState<Range>(selectionSize(selection) > 0 ? 'all' : '7d')
   const [format, setFormat] = useState<ExportFormat>('markdown')
+  const [exporting, setExporting] = useState(false)
+  const [exportStatus, setExportStatus] = useState<{
+    kind: 'progress' | 'success' | 'info' | 'error'
+    message: string
+  } | null>(null)
   // 打开就落在「有预选 / 有记录」的那一类，省得先看一个空列表
   const [active, setActive] = useState<RecordKind>(() => {
     const picked = RECORD_KINDS.find((kind) => (initial?.[kind]?.length ?? 0) > 0)
@@ -247,12 +256,35 @@ export default function RecordExportDialog({
 
   async function handleExport() {
     if (blocked) return
-    const file = buildRecordExport(data, selection, format)
-    const outcome = await saveTextFile(file)
-    onClose()
-    showToast({
-      message: describeSave(outcome, t('records.exported', { count, label: file.label }), t),
-    })
+    setExporting(true)
+    const report = (kind: 'progress' | 'success' | 'info' | 'error', message: string) => {
+      setExportStatus({ kind, message })
+      onResult?.(kind, message)
+    }
+    report('progress', t('records.exporting'))
+    try {
+      // 给大文件生成前一次绘制反馈；iOS 分享必须保留在原始点击调用栈中。
+      if (!isIosWebApp()) {
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+      }
+      const file = buildRecordExport(data, selection, format)
+      const outcome = await saveTextFile(file)
+      const message = describeSave(outcome, t('records.exported', { count, label: file.label }), t)
+      if (outcome.kind === 'canceled') {
+        report('info', message)
+        return
+      }
+      report('success', message)
+      if (!onResult) showToast({ message })
+      onClose()
+    } catch (caught) {
+      const message = t('records.exportFailed', {
+        detail: caught instanceof Error ? caught.message : String(caught),
+      })
+      report('error', message)
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
@@ -401,6 +433,21 @@ export default function RecordExportDialog({
           </div>
         </div>
         <p className="mt-1.5 text-[11px] text-muted">{t(activeFormat.hintKey)}</p>
+        {exportStatus && (
+          <p
+            role={exportStatus.kind === 'error' ? 'alert' : 'status'}
+            aria-live={exportStatus.kind === 'error' ? 'assertive' : 'polite'}
+            className={`m-0 mt-2 rounded-lg border px-3 py-2 text-xs ${
+              exportStatus.kind === 'error'
+                ? 'border-danger/35 bg-danger/10 text-danger'
+                : exportStatus.kind === 'success'
+                  ? 'border-brand/35 bg-brand/10 text-fg'
+                  : 'border-line bg-surface-2 text-muted'
+            }`}
+          >
+            {exportStatus.message}
+          </p>
+        )}
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-muted">{t('records.selected', { count })}</span>
@@ -410,12 +457,12 @@ export default function RecordExportDialog({
             </button>
             <button
               type="button"
-              disabled={blocked}
+              disabled={blocked || exporting}
               onClick={() => void handleExport()}
               className={`${OUTLINE_BUTTON} disabled:opacity-40`}
             >
               <Icon name="export" />
-              {t('records.export')}
+              {exporting ? t('records.exporting') : t('records.export')}
             </button>
           </div>
         </div>

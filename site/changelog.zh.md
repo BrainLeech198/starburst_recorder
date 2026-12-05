@@ -1,3 +1,22 @@
+## 0.25.0 · 2026-12-05
+
+融合导入可逐条挑选备份记录，备份操作会清楚报告进度与结果；睡眠识别支持多张截图，Windows 托盘增加常用入口。
+
+### 新增
+
+- **逐条挑选融合记录**：融合导入时逐条查看备份中的记录。备份独有记录可选择导入或跳过；与本机冲突的记录可选择保留本机或使用备份。选择只作用于对应记录；偏好设置仍按原分区处理。
+- **睡眠多图识别**：最多选择三张截图，一次识别同一晚的互补数据；确认预填内容后再保存。截图只发送给已配置的 AI 服务，不写入睡眠记录。
+- **桌面托盘快捷操作**：Windows 托盘菜单可打开今日清单、快速记一笔、导出或融合导入备份，并切换开机自启动；菜单跟随应用语言。
+
+### 改进
+
+- **导入导出反馈**：显示当前处理阶段，以及完成、取消或失败结果；备份和记录导出都能看到明确反馈。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.25.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0-setup.exe)
+- Android 10 以上：[starburst-recorder-0.25.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk)
+
 ## 0.24.1 · 2026-12-05
 
 备份默认改为压缩 ZIP，降低安卓大数据导出时的内存占用；TDEE 推算以近期记录为主。

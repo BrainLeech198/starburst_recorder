@@ -8,6 +8,7 @@ import WeighReminderHost from '@/features/health/WeighReminderHost'
 import NoticePopup from '@/features/notices/NoticePopup'
 import { useI18n } from '@/shared/i18n/context'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
+import { desktopBridge } from '@/platform/desktop'
 import { useAndroidBackButton } from '@/app/androidBack'
 import { ballVisible } from '@/app/debugFlags'
 import { nextRecordNavAction } from './recordNav'
@@ -78,8 +79,44 @@ function itemClass(active: boolean) {
 export default function AppShell() {
   // 安卓实体返回键（浏览器 / 桌面端不生效）：先关弹窗 → 再回上一级 → 首页再按一次退出
   useAndroidBackButton()
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const navigate = useNavigate()
+  const bridge = desktopBridge()
+
+  useEffect(() => {
+    if (!bridge) return
+    void bridge.tray
+      .setLabels({
+        appName: t('app.name'),
+        backgroundTitle: t('tray.backgroundTitle'),
+        backgroundHint: t('tray.backgroundHint'),
+        showWindow: t('tray.showWindow'),
+        today: t('home.todayChecklist.title'),
+        quickCapture: t('quick.title'),
+        dataTools: t('data.title'),
+        exportBackup: t('data.export'),
+        importBackup: t('data.importMerge'),
+        startup: t('settings.startupTitle'),
+        exit: t('tray.exit'),
+      })
+      .catch(() => {})
+  }, [bridge, locale, t])
+
+  useEffect(() => {
+    if (!bridge) return
+    const unsubscribe = bridge.tray.onAction((action) => {
+      if (action === 'today') {
+        navigate('/')
+        return
+      }
+      navigate('/me/settings/data', { state: { trayAction: action } })
+    })
+    bridge.tray.ready()
+    return () => {
+      unsubscribe()
+      bridge.tray.notReady()
+    }
+  }, [bridge, navigate])
 
   const contentRef = useRef<HTMLElement>(null)
   const navRef = useRef<HTMLElement>(null)

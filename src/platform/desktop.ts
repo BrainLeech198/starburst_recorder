@@ -78,6 +78,13 @@ export interface DesktopBridge {
     get: () => Promise<{ available: boolean; enabled: boolean }>
     set: (enabled: boolean) => Promise<{ available: boolean; enabled: boolean }>
   }
+  /** Native tray actions and localized labels for the Electron menu. */
+  tray: {
+    setLabels: (labels: DesktopTrayLabels) => Promise<boolean>
+    ready: () => void
+    notReady: () => void
+    onAction: (listener: (action: DesktopTrayAction) => void) => () => void
+  }
   /**
    * 从主进程发 AI 请求：绕开 CORS，key 也不经过渲染进程的网络栈。
    * requestId 只是这一趟的流水号，主进程靠它认「取消谁」，不进请求体。
@@ -144,6 +151,23 @@ export interface DesktopBridge {
       body?: unknown
     }) => Promise<DesktopChannelResponse>
   }
+}
+
+/** Local tray commands; add a sync command only when its opt-in UI and flow exist. */
+export type DesktopTrayAction = 'today' | 'export-backup' | 'import-backup'
+
+export interface DesktopTrayLabels {
+  appName: string
+  backgroundTitle: string
+  backgroundHint: string
+  showWindow: string
+  today: string
+  quickCapture: string
+  dataTools: string
+  exportBackup: string
+  importBackup: string
+  startup: string
+  exit: string
 }
 
 /** 主进程代取频道接口的结果 */

@@ -1,6 +1,12 @@
 // 预加载脚本：只把「窗口尺寸」「AI 请求」「数据目录」「本地数据库」递给网页，其余一概不开
 const { contextBridge, ipcRenderer } = require('electron')
 
+globalThis.addEventListener(
+  'beforeunload',
+  () => ipcRenderer.send('tray:renderer-not-ready'),
+  { once: true },
+)
+
 contextBridge.exposeInMainWorld('desktop', {
   isDesktop: true,
   setSize: (width, height) => ipcRenderer.invoke('window:set-size', width, height),
@@ -8,6 +14,20 @@ contextBridge.exposeInMainWorld('desktop', {
   startup: {
     get: () => ipcRenderer.invoke('startup:get'),
     set: (enabled) => ipcRenderer.invoke('startup:set', enabled),
+  },
+  tray: {
+    setLabels: (labels) => ipcRenderer.invoke('tray:set-labels', labels),
+    ready: () => ipcRenderer.send('tray:renderer-ready'),
+    notReady: () => ipcRenderer.send('tray:renderer-not-ready'),
+    onAction: (listener) => {
+      const handler = (_event, action) => {
+        if (action === 'today' || action === 'export-backup' || action === 'import-backup') {
+          listener(action)
+        }
+      }
+      ipcRenderer.on('tray:action', handler)
+      return () => ipcRenderer.removeListener('tray:action', handler)
+    },
   },
   // 由主进程代发，网页那边不用操心跨域。
   // requestId 是渲染层生成的流水号，只用来「取消这一次」，不进请求体。

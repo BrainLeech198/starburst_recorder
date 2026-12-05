@@ -5,6 +5,8 @@ import {
   findConflicts,
   findFinanceConflicts,
   findHealthConflicts,
+  findMergeCandidates,
+  pickChatSessions,
   pickFinance,
   pickHealth,
   pickIncoming,
@@ -12,6 +14,7 @@ import {
 import type { HealthPart } from './diaryMerge'
 import { emptyPayload } from './diaryBackup'
 import type { BackupPayload } from './diaryBackup'
+import type { ChatSession } from '@/features/assistant/assistantChatStore'
 import type {
   DiaryDay,
   DiaryEntry,
@@ -62,6 +65,14 @@ const day = (dateKey: string, weather: string | null): DiaryDay => ({
   dateKey,
   weather,
   updatedAt: 100,
+})
+
+const chat = (id: string, updatedAt: number, content: string): ChatSession => ({
+  id,
+  title: '对话',
+  messages: [{ id: `${id}-message`, role: 'user', content, at: updatedAt }],
+  createdAt: updatedAt,
+  updatedAt,
 })
 
 const schedule = (id: string, extra: Partial<ScheduleItem> = {}): ScheduleItem => ({
@@ -486,5 +497,63 @@ describe('经济块的导入冲突', () => {
       new Set(['finance:f1']),
     )
     expect(picked.map((item) => item.id)).toEqual(['f2'])
+  })
+})
+
+describe('融合导入逐条候选', () => {
+  it('列出备份中的每条日记，冲突默认保留本机，新增默认导入，本机独有不出现', () => {
+    const incoming = emptyPayload()
+    incoming.entries = [
+      entry('conflict', '备份版本'),
+      entry('new', '备份新增'),
+      entry('same', '两边相同'),
+    ]
+    incoming.chats = [chat('chat', 10, '旧的备份对话')]
+    const local = emptyPayload()
+    local.entries = [
+      entry('conflict', '本机版本'),
+      entry('same', '两边相同'),
+      entry('local-only', '只在本机'),
+    ]
+    local.chats = [chat('chat', 20, '较新的本机对话')]
+
+    const candidates = findMergeCandidates(incoming, local)
+    const byKey = new Map(candidates.map((item) => [`${item.kind}:${item.key}`, item]))
+
+    expect(byKey.get('entry:conflict')).toMatchObject({
+      localExists: true,
+      isConflict: true,
+      defaultIncoming: false,
+    })
+    expect(byKey.get('entry:new')).toMatchObject({
+      localExists: false,
+      isConflict: false,
+      defaultIncoming: true,
+    })
+    expect(byKey.get('entry:same')).toMatchObject({
+      localExists: true,
+      isConflict: false,
+      defaultIncoming: true,
+    })
+    expect(byKey.has('entry:local-only')).toBe(false)
+    expect(byKey.get('chat:chat')).toMatchObject({
+      isConflict: true,
+      defaultIncoming: false,
+    })
+  })
+
+  it('用户选择跳过的备份新增项不会进入待导入数据', () => {
+    const incoming = emptyPayload()
+    incoming.entries = [entry('keep', '导入'), entry('skip', '跳过')]
+
+    const picked = pickIncoming(incoming, new Set(['entry:skip']))
+
+    expect(picked.entries.map((item) => item.id)).toEqual(['keep'])
+  })
+
+  it('用户选择保留本机的 AI 对话不会进入会话导入', () => {
+    const chats = [chat('keep', 20, '本机更新'), chat('skip', 10, '备份旧版')]
+
+    expect(pickChatSessions(chats, new Set(['chat:skip'])).map((item) => item.id)).toEqual(['keep'])
   })
 })

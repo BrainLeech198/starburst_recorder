@@ -1,3 +1,22 @@
+## 0.25.0 · 2026-12-05
+
+Merge import now lets you choose backup records one by one, with clearer backup progress and outcomes. Sleep recognition accepts multiple screenshots, and Windows gains common tray shortcuts.
+
+### New
+
+- **Choose records during merge import** — review each record in the backup. Import or skip records that exist only in the backup; for conflicts, keep the local record or use the backup version. Choices affect only the selected records; preferences remain handled by their existing section-level import.
+- **Multi-image sleep recognition** — select up to three screenshots to read complementary details from one night. Review the prefilled result before saving. Images are sent only to your configured AI service and are not stored in the sleep record.
+- **Windows tray shortcuts** — open today's checklist, make a quick entry, export or merge a backup, and toggle startup at sign-in from the tray menu. Labels follow the app language.
+
+### Improved
+
+- **Import and export feedback** — see the current processing stage and clear completion, cancellation or failure results for full backups and record exports.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.25.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0-setup.exe)
+- Android 10+: [starburst-recorder-0.25.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.25.0/starburst-recorder-0.25.0.apk)
+
 ## 0.24.1 · 2026-12-05
 
 Backups now default to compressed ZIP archives to reduce Android export memory use; TDEE estimates now prioritize recent records.

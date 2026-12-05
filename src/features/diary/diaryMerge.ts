@@ -6,7 +6,7 @@
  * 会被一份上个月的备份盖掉，而且导入后才发现，找不回来。
  *
  * 这里只做纯计算，不碰数据库：输入是「备份里的数据」和「当前库里的数据」，
- * 输出是一串冲突描述 + 一个按用户选择剔除冲突项的函数。这样能单独测。
+ * 输出冲突描述与逐条选择候选，再按用户选择过滤要写入的数据。这样能单独测。
  */
 import type {
   DiaryDay,
@@ -23,6 +23,7 @@ import type {
   HealthTraining,
   ScheduleItem,
 } from '@/core/db/schema'
+import type { ChatSession } from '@/features/assistant/assistantChatStore'
 import type { BackupPayload } from './diaryBackup'
 
 export type ConflictKind =
@@ -39,6 +40,7 @@ export type ConflictKind =
   | 'training'
   | 'profile'
   | 'finance'
+  | 'chat'
 
 export interface MergeConflict {
   kind: ConflictKind
@@ -58,6 +60,16 @@ export interface MergeConflict {
   incomingDeleted: boolean
   localAt: number
   incomingAt: number
+}
+
+/** 融合导入中每一条来自备份、可由用户决定的记录。 */
+export interface MergeCandidate extends MergeConflict {
+  /** 当前设备是否已有同一条记录；没有时选项是「导入 / 跳过」。 */
+  localExists: boolean
+  /** 按字段比较是否发现实质冲突；无冲突项也列出供用户逐条跳过。 */
+  isConflict: boolean
+  /** 沿用旧版融合行为的初始选择；冲突默认本机，新增项默认导入。 */
+  defaultIncoming: boolean
 }
 
 /** 冲突项的唯一键：三张表可能各自有同名的 key，得带上类型 */
@@ -816,10 +828,220 @@ export function pickFinance(incoming: FinanceEntry[], keepLocal: Set<string>): F
   return incoming.filter((item) => !keepLocal.has(conflictKey({ kind: 'finance', key: item.id })))
 }
 
+/** 按逐条选择剔除不采用备份的 AI 对话会话。 */
+export function pickChatSessions(incoming: ChatSession[], excludeIncoming: Set<string>): ChatSession[] {
+  if (excludeIncoming.size === 0) return incoming
+  return incoming.filter((item) => !excludeIncoming.has(conflictKey({ kind: 'chat', key: item.id })))
+}
+
+/**
+ * 列出备份中所有可逐条选择的记录，而不只是内容冲突项。
+ * 本机独有的记录不在 incoming 中，因此不会出现在候选列表里，也不会被改动。
+ */
+export function findMergeCandidates(incoming: BackupPayload, local: BackupPayload): MergeCandidate[] {
+  const conflicts = [
+    ...findConflicts(incoming, local),
+    ...findHealthConflicts(
+      {
+        profile: incoming.profile,
+        foods: incoming.foods,
+        meals: incoming.meals,
+        intakes: incoming.intakes,
+        sleeps: incoming.sleeps,
+        measurements: incoming.measurements ?? [],
+        trainings: incoming.trainings,
+      },
+      {
+        profile: local.profile,
+        foods: local.foods,
+        meals: local.meals,
+        intakes: local.intakes,
+        sleeps: local.sleeps,
+        measurements: local.measurements ?? [],
+        trainings: local.trainings,
+      },
+    ),
+    ...findFinanceConflicts(incoming.finance, local.finance),
+  ]
+  const conflictByKey = new Map(conflicts.map((item) => [conflictKey(item), item]))
+  const result: MergeCandidate[] = []
+
+  function add(
+    kind: ConflictKind,
+    key: string,
+    label: string,
+    localExists: boolean,
+    localBody: string,
+    incomingBody: string,
+    localDeleted: boolean,
+    incomingDeleted: boolean,
+    localAt: number,
+    incomingAt: number,
+    defaultIncoming = true,
+    isConflict = false,
+  ) {
+    const conflict = conflictByKey.get(conflictKey({ kind, key }))
+    if (conflict) {
+      result.push({ ...conflict, localExists: true, isConflict: true, defaultIncoming: false })
+      return
+    }
+    result.push({
+      kind,
+      key,
+      label,
+      localExists,
+      localText: localExists ? snippet(localBody) : '',
+      incomingText: snippet(incomingBody),
+      localBody,
+      incomingBody,
+      localDeleted,
+      incomingDeleted,
+      localAt,
+      incomingAt,
+      isConflict,
+      defaultIncoming,
+    })
+  }
+
+  const localEntries = new Map(local.entries.map((item) => [item.id, item]))
+  for (const item of incoming.entries) {
+    const mine = localEntries.get(item.id)
+    add('entry', item.id, item.dateKey, !!mine,
+      mine ? withImageCount(mine.content, mine.images) : '',
+      withImageCount(item.content, item.images),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localStamps = new Map(local.stamps.map((item) => [item.id, item]))
+  for (const item of incoming.stamps) {
+    const mine = localStamps.get(item.id)
+    add('stamp', item.id, `${item.dateKey} · ${item.time}`, !!mine,
+      mine ? withImageCount(mine.content, mine.images) : '',
+      withImageCount(item.content, item.images),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localDays = new Map(local.days.map((item) => [item.dateKey, item]))
+  for (const item of incoming.days) {
+    const mine = localDays.get(item.dateKey)
+    add('day', item.dateKey, item.dateKey, !!mine,
+      mine?.weather ?? '', item.weather ?? '', false, false,
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localPresets = new Map(local.presets.map((item) => [item.id, item]))
+  for (const item of incoming.presets) {
+    const mine = localPresets.get(item.id)
+    add('preset', item.id, item.name, !!mine,
+      mine ? presetSummary(mine) : '', presetSummary(item),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localSchedules = new Map(local.schedules.map((item) => [item.id, item]))
+  for (const item of incoming.schedules) {
+    const mine = localSchedules.get(item.id)
+    add('schedule', item.id, item.title || item.dateKey, !!mine,
+      mine ? scheduleSummary(mine) : '', scheduleSummary(item),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localFoods = new Map(local.foods.map((item) => [item.id, item]))
+  for (const item of incoming.foods) {
+    const mine = localFoods.get(item.id)
+    add('food', item.id, item.name, !!mine,
+      mine ? foodSummary(mine) : '', foodSummary(item),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localMeals = new Map(local.meals.map((item) => [item.id, item]))
+  for (const item of incoming.meals) {
+    const mine = localMeals.get(item.id)
+    add('meal', item.id, item.name, !!mine,
+      mine ? mealSummary(mine) : '', mealSummary(item),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localIntakes = new Map(local.intakes.map((item) => [item.id, item]))
+  for (const item of incoming.intakes) {
+    const mine = localIntakes.get(item.id)
+    add('intake', item.id, `${item.dateKey} · ${item.time} · ${item.name}`, !!mine,
+      mine ? intakeSummary(mine) : '', intakeSummary(item),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localSleeps = new Map(local.sleeps.map((item) => [item.id, item]))
+  for (const item of incoming.sleeps) {
+    const mine = localSleeps.get(item.id)
+    add('sleep', item.id, `${item.dateKey} · ${item.bedtime}→${item.wakeTime}`, !!mine,
+      mine ? sleepSummary(mine) : '', sleepSummary(item),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localMeasurements = new Map((local.measurements ?? []).map((item) => [item.dateKey, item]))
+  for (const item of incoming.measurements ?? []) {
+    const mine = localMeasurements.get(item.dateKey)
+    add('measurement', item.dateKey, item.dateKey, !!mine,
+      mine ? measurementSummary(mine) : '', measurementSummary(item),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localTrainings = new Map(local.trainings.map((item) => [item.id, item]))
+  for (const item of incoming.trainings) {
+    const mine = localTrainings.get(item.id)
+    add('training', item.id, `${item.dateKey} · ${item.time} · ${item.title || item.kind}`, !!mine,
+      mine ? trainingSummary(mine) : '', trainingSummary(item),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  if (incoming.profile) {
+    const mine = local.profile
+    add('profile', incoming.profile.id, '', !!mine,
+      mine ? profileSummary(mine) : '', profileSummary(incoming.profile), false, false,
+      mine?.updatedAt ?? 0, incoming.profile.updatedAt)
+  }
+
+  const localFinance = new Map(local.finance.map((item) => [item.id, item]))
+  for (const item of incoming.finance) {
+    const mine = localFinance.get(item.id)
+    add('finance', item.id, `${item.dateKey} ${item.time} · ${item.name}`, !!mine,
+      mine ? financeSummary(mine) : '', financeSummary(item),
+      !!mine && isDeleted(mine.deletedAt), isDeleted(item.deletedAt),
+      mine?.updatedAt ?? 0, item.updatedAt)
+  }
+
+  const localChats = new Map((local.chats ?? []).map((item) => [item.id, item]))
+  for (const item of incoming.chats ?? []) {
+    const mine = localChats.get(item.id)
+    const body = (session: ChatSession) =>
+      [session.title, ...session.messages.map((message) => `${message.role}: ${message.content}`)]
+        .filter(Boolean)
+        .join('\n')
+    const localBody = mine ? body(mine) : ''
+    const incomingBody = body(item)
+    const isConflict = !!mine && JSON.stringify(mine) !== JSON.stringify(item)
+    add('chat', item.id, item.title || item.messages.find((message) => message.role === 'user')?.content || item.id,
+      !!mine, localBody, incomingBody, false, false,
+      mine?.updatedAt ?? 0, item.updatedAt,
+      !mine || item.updatedAt > mine.updatedAt, isConflict)
+  }
+
+  return result
+}
+
 /** 同名但 id 不同的食物：不自动合并，只提示导入后会多出一条 */
 export function duplicateFoodNames(
   incoming: HealthPart,
-  local: HealthPart,
+  local: { foods: Array<Pick<HealthFood, 'id' | 'name' | 'deletedAt'>> },
 ): string[] {
   const localNames = new Map(
     local.foods

@@ -18,6 +18,7 @@ import { compressImage } from '@/features/ai/aiVision'
 import { takeNativePhoto, usesNativeCamera } from '@/platform/camera'
 import { useI18n } from '@/shared/i18n/context'
 import Modal from '@/shared/ui/Modal'
+import ImageSourceDialog from '@/shared/ui/ImageSourceDialog'
 import {
   GHOST_BUTTON,
   ROW_DANGER,
@@ -30,6 +31,7 @@ import { INPUT } from '@/shared/ui/inputStyles'
 import { sleepMinutes, sleepNapStats, sleepParts, sortNaps, sortWakeEvents } from './sleepMath'
 import { saveHealthSleep } from './healthRepo'
 import { analyzeSleep, type SleepGuess } from './sleepVision'
+import { MAX_REFERENCE_IMAGES, addReferenceImage, removeReferenceImage } from './aiImages'
 
 const QUALITIES = [1, 2, 3, 4, 5]
 /** 一夜最多记这么多次夜醒，跟导入时的上限保持一致 */
@@ -98,13 +100,16 @@ export default function SleepDialog({
   )
   /** AI 帮填：只预填，不改库；截图也只是一次性输入 */
   const [aiText, setAiText] = useState('')
-  const [aiImage, setAiImage] = useState<string | null>(null)
+  const [aiImages, setAiImages] = useState<string[]>([])
+  const [aiImageSourceOpen, setAiImageSourceOpen] = useState(false)
+  const [aiImageBusy, setAiImageBusy] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
   const [aiError, setAiError] = useState('')
   const [aiDone, setAiDone] = useState(false)
   const [aiWakeCount, setAiWakeCount] = useState<number | null>(null)
   const [aiDate, setAiDate] = useState('')
   const aiFileRef = useRef<HTMLInputElement | null>(null)
+  const aiCameraRef = useRef<HTMLInputElement | null>(null)
   const aiReady = isConfigured(loadAiConfig())
 
   /** 每分钟数留空或不是 0–1440 的整数都算没填好 */
@@ -197,10 +202,10 @@ export default function SleepDialog({
     setAiDone(true)
   }
 
-  /** 一句话 / 截图 → 预填；识别失败只提示，不改已有输入 */
+  /** 一句话 / 多张截图 → 预填；识别失败只提示，不改已有输入 */
   async function fillFromAi() {
-    if (!aiReady || aiBusy) return
-    if (aiText.trim() === '' && !aiImage) {
+    if (!aiReady || aiBusy || aiImageBusy) return
+    if (aiText.trim() === '' && aiImages.length === 0) {
       setAiError(t('health.sleepAiNeedInput'))
       return
     }
@@ -210,7 +215,7 @@ export default function SleepDialog({
     try {
       const result = await analyzeSleep(loadAiConfig(), {
         phrase: aiText,
-        image: aiImage ?? undefined,
+        images: aiImages,
       })
       if (!result.ok || !result.guess) {
         setAiError(result.error || t('health.sleepAiFailed'))
@@ -224,29 +229,42 @@ export default function SleepDialog({
     }
   }
 
-  /** 选图：原生端直接调系统相机，浏览器端用 file input */
-  async function pickAiPhoto() {
-    if (!usesNativeCamera()) {
-      aiFileRef.current?.click()
+  /** 选取最多三张截图或拍照；图片只随本次请求发送，不落库。 */
+  async function addAiFiles(files: File[]) {
+    if (files.length === 0) return
+    const available = MAX_REFERENCE_IMAGES - aiImages.length
+    if (available <= 0) {
+      setAiError(t('health.sleepAiImageLimit'))
       return
     }
+    const selected = files.slice(0, available)
+    setAiImageBusy(true)
+    setAiError('')
     try {
-      const shot = await takeNativePhoto()
-      if (shot) setAiImage(await compressImage(shot))
+      const compressed: string[] = []
+      for (const file of selected) compressed.push(await compressImage(file))
+      setAiImages((current) => compressed.reduce(addReferenceImage, current))
+      if (files.length > selected.length) setAiError(t('health.sleepAiImageLimit'))
     } catch (error) {
       setAiError((error as Error).message || t('health.sleepAiFailed'))
+    } finally {
+      setAiImageBusy(false)
     }
   }
 
-  async function onAiFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    try {
-      setAiImage(await compressImage(file))
-    } catch (error) {
-      setAiError((error as Error).message || t('health.sleepAiFailed'))
+  async function takeAiPhoto() {
+    if (!usesNativeCamera()) {
+      aiCameraRef.current?.click()
+      return
     }
+    const shot = await takeNativePhoto()
+    if (shot) void addAiFiles([shot])
+  }
+
+  function onAiFiles(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? [])
+    event.currentTarget.value = ''
+    void addAiFiles(files)
   }
 
   async function handleSave() {
@@ -318,15 +336,16 @@ export default function SleepDialog({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => void pickAiPhoto()}
-                className="sb-pressable inline-flex min-h-8 items-center gap-1 rounded-lg border border-line px-2 text-xs text-muted transition hover:text-fg active:scale-[0.97]"
+                disabled={aiBusy || aiImageBusy || aiImages.length >= MAX_REFERENCE_IMAGES}
+                onClick={() => setAiImageSourceOpen(true)}
+                className="sb-pressable inline-flex min-h-8 items-center gap-1 rounded-lg border border-line px-2 text-xs text-muted transition hover:text-fg active:scale-[0.97] disabled:opacity-40"
               >
                 <Icon name="image" />
-                {t('health.sleepAiPickPhoto')}
+                {aiImageBusy ? t('foods.photoUploading') : t('health.sleepAiPickPhoto')}
               </button>
               <button
                 type="button"
-                disabled={aiBusy}
+                disabled={aiBusy || aiImageBusy}
                 onClick={() => void fillFromAi()}
                 className={SOLID_SMALL_BUTTON + ' disabled:opacity-40'}
               >
@@ -352,20 +371,38 @@ export default function SleepDialog({
           ref={aiFileRef}
           type="file"
           accept="image/*"
+          multiple
           className="hidden"
-          onChange={(event) => void onAiFile(event)}
+          onChange={onAiFiles}
+        />
+        <input
+          ref={aiCameraRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={onAiFiles}
         />
 
-        {aiImage && (
-          <div className="mt-2 flex items-center gap-2">
-            <img src={aiImage} alt="" className="h-12 w-12 rounded-lg object-cover" />
-            <button
-              type="button"
-              onClick={() => setAiImage(null)}
-              className="text-[11px] text-danger"
-            >
-              {t('health.sleepAiClearPhoto')}
-            </button>
+        {aiImages.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {aiImages.map((image, index) => (
+              <span key={`${index}-${image.slice(-16)}`} className="relative">
+                <img src={image} alt="" className="h-12 w-12 rounded-lg object-cover" />
+                <button
+                  type="button"
+                  aria-label={t('health.sleepAiClearPhoto')}
+                  title={t('health.sleepAiClearPhoto')}
+                  onClick={() => setAiImages((current) => removeReferenceImage(current, index))}
+                  className="absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-[10px] text-muted transition-colors hover:text-danger"
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+            <span className="text-[11px] tabular-nums text-muted">
+              {aiImages.length}/{MAX_REFERENCE_IMAGES}
+            </span>
           </div>
         )}
 
@@ -386,6 +423,14 @@ export default function SleepDialog({
         )}
 
         <p className="m-0 mt-2 text-[11px] text-muted">{t('health.sleepAiHint')}</p>
+
+        {aiImageSourceOpen && (
+          <ImageSourceDialog
+            onPickFile={() => aiFileRef.current?.click()}
+            onTakePhoto={() => void takeAiPhoto()}
+            onClose={() => setAiImageSourceOpen(false)}
+          />
+        )}
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3">
@@ -418,7 +463,10 @@ export default function SleepDialog({
       {/* 睡眠分期：设备或 AI 识别才有；留空表示没记，不补 0 */}
       <div className="mt-4 grid grid-cols-3 gap-3">
         <label className="block">
-          <span className="text-xs text-muted">{t('health.sleepDeep')}</span>
+          <span className="flex flex-wrap items-baseline justify-between gap-x-1 text-xs text-muted">
+            <span>{t('health.sleepDeep')}</span>
+            <span className="whitespace-nowrap text-[10px]">({t('health.trendMinuteUnit')})</span>
+          </span>
           <input
             value={deepText}
             inputMode="numeric"
@@ -428,7 +476,10 @@ export default function SleepDialog({
           />
         </label>
         <label className="block">
-          <span className="text-xs text-muted">{t('health.sleepLight')}</span>
+          <span className="flex flex-wrap items-baseline justify-between gap-x-1 text-xs text-muted">
+            <span>{t('health.sleepLight')}</span>
+            <span className="whitespace-nowrap text-[10px]">({t('health.trendMinuteUnit')})</span>
+          </span>
           <input
             value={lightText}
             inputMode="numeric"
@@ -438,7 +489,10 @@ export default function SleepDialog({
           />
         </label>
         <label className="block">
-          <span className="text-xs text-muted">{t('health.sleepRem')}</span>
+          <span className="flex flex-wrap items-baseline justify-between gap-x-1 text-xs text-muted">
+            <span>{t('health.sleepRem')}</span>
+            <span className="whitespace-nowrap text-[10px]">({t('health.trendMinuteUnit')})</span>
+          </span>
           <input
             value={remText}
             inputMode="numeric"

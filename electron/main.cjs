@@ -106,6 +106,21 @@ let isQuitting = false
 /** 托盘和主窗口都放模块级，单实例回切和菜单都要用 */
 let tray = null
 let mainWindow = null
+let trayRendererReady = false
+let pendingTrayAction = null
+let trayLabels = {
+  appName: '星芒记录者',
+  backgroundTitle: '星芒记录者还在后台',
+  backgroundHint: '窗口已收进托盘，点托盘图标可以叫回来；右键托盘可以退出。',
+  showWindow: '显示窗口',
+  today: '今日清单',
+  quickCapture: '快速记一笔',
+  dataTools: '数据与备份',
+  exportBackup: '导出数据…',
+  importBackup: '融合导入…',
+  startup: 'Windows 开机自启动',
+  exit: '退出应用',
+}
 const startedHidden = process.platform === 'win32' && process.argv.includes('--hidden-at-login')
 /** 快速记一笔的小窗，记录完就销毁，不常驻 */
 let quickWindow = null
@@ -195,10 +210,7 @@ function createWindow({ hidden = false } = {}) {
     // 托盘图标可能被 Windows 折进「^」里，第一次收起时说一句，免得以为程序已经关了
     if (!trayHintShown && tray && process.platform === 'win32') {
       trayHintShown = true
-      tray.displayBalloon({
-        title: '星芒记录者还在后台',
-        content: '窗口已收进托盘，点托盘图标可以叫回来；右键托盘可以退出。',
-      })
+      tray.displayBalloon({ title: trayLabels.backgroundTitle, content: trayLabels.backgroundHint })
     }
   })
 
@@ -293,23 +305,98 @@ ipcMain.on('db:notify', (event) => {
 
 /** 全局快捷键留给别的软件：本应用不注册任何系统级热键，入口只有托盘菜单 */
 
-function createTray() {
-  if (tray) return
-  tray = new Tray(trayIconPath())
-  tray.setToolTip('星芒记录者')
-  tray.on('click', showWindow)
-
-  // 以后要加的东西（开机自启、今日进度、AI 整理今天）都往这个数组里塞，
-  // 菜单结构不用再动
+function rebuildTrayMenu() {
+  if (!tray) return
+  const startup = windowsStartupStatus()
   const items = [
-    { label: '显示窗口', click: showWindow },
-    { label: '快速记一笔', click: showQuickCapture },
+    { label: trayLabels.showWindow, click: showWindow },
+    { label: trayLabels.today, click: () => openTrayAction('today') },
+    { label: trayLabels.quickCapture, click: showQuickCapture },
+    {
+      label: trayLabels.dataTools,
+      submenu: [
+        { label: trayLabels.exportBackup, click: () => openTrayAction('export-backup') },
+        { label: trayLabels.importBackup, click: () => openTrayAction('import-backup') },
+      ],
+    },
+    {
+      label: trayLabels.startup,
+      type: 'checkbox',
+      checked: startup.enabled,
+      enabled: startup.available,
+      click: () => {
+        setWindowsStartup(!windowsStartupStatus().enabled)
+        rebuildTrayMenu()
+      },
+    },
     { type: 'separator' },
-    { label: '退出应用', click: () => app.quit() },
+    { label: trayLabels.exit, click: () => app.quit() },
   ]
 
   tray.setContextMenu(Menu.buildFromTemplate(items))
 }
+
+function flushPendingTrayAction() {
+  if (!pendingTrayAction || !trayRendererReady || !mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send('tray:action', pendingTrayAction)
+  pendingTrayAction = null
+}
+
+function openTrayAction(action) {
+  if (!['today', 'export-backup', 'import-backup'].includes(action)) return
+  pendingTrayAction = action
+  showWindow()
+  flushPendingTrayAction()
+}
+
+function createTray() {
+  if (tray) return
+  tray = new Tray(trayIconPath())
+  tray.setToolTip(trayLabels.appName)
+  tray.on('click', showWindow)
+  rebuildTrayMenu()
+}
+
+const TRAY_LABEL_KEYS = [
+  'appName',
+  'backgroundTitle',
+  'backgroundHint',
+  'showWindow',
+  'today',
+  'quickCapture',
+  'dataTools',
+  'exportBackup',
+  'importBackup',
+  'startup',
+  'exit',
+]
+
+function hasValidTrayLabels(value) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    TRAY_LABEL_KEYS.every((key) => typeof value[key] === 'string' && value[key].length <= 160)
+  )
+}
+
+ipcMain.handle('tray:set-labels', (event, labels) => {
+  if (event.sender !== mainWindow?.webContents || !hasValidTrayLabels(labels)) return false
+  trayLabels = Object.fromEntries(TRAY_LABEL_KEYS.map((key) => [key, labels[key]]))
+  if (tray) tray.setToolTip(trayLabels.appName)
+  rebuildTrayMenu()
+  return true
+})
+
+ipcMain.on('tray:renderer-ready', (event) => {
+  if (event.sender !== mainWindow?.webContents) return
+  trayRendererReady = true
+  flushPendingTrayAction()
+})
+
+ipcMain.on('tray:renderer-not-ready', (event) => {
+  if (event.sender !== mainWindow?.webContents) return
+  trayRendererReady = false
+})
 
 // 设置页里的「窗口尺寸」通过这两个通道生效
 /** 当前窗口所在屏幕的可用区域；预设尺寸比屏幕还大时按它收一收 */
@@ -347,8 +434,7 @@ function windowsStartupStatus() {
   return { available: true, enabled: settings.openAtLogin === true }
 }
 
-ipcMain.handle('startup:get', () => windowsStartupStatus())
-ipcMain.handle('startup:set', (_event, enabled) => {
+function setWindowsStartup(enabled) {
   if (process.platform !== 'win32' || !app.isPackaged || typeof enabled !== 'boolean') {
     return windowsStartupStatus()
   }
@@ -358,6 +444,13 @@ ipcMain.handle('startup:set', (_event, enabled) => {
     args: ['--hidden-at-login'],
   })
   return windowsStartupStatus()
+}
+
+ipcMain.handle('startup:get', () => windowsStartupStatus())
+ipcMain.handle('startup:set', (_event, enabled) => {
+  const status = setWindowsStartup(enabled)
+  rebuildTrayMenu()
+  return status
 })
 
 /**

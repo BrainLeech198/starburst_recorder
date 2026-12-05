@@ -275,21 +275,13 @@ export default function HealthPage() {
         <div className="flex items-center justify-between gap-2">
           <h2 className="m-0 text-sm font-medium text-fg">{t('health.sleepTitle')}</h2>
           <div className="flex shrink-0 items-center gap-2 text-xs">
-            {sleep && (
-              <button
-                type="button"
-                onClick={() => setSleepDialogOpen(true)}
-                className="text-muted transition-colors hover:text-brand"
-              >
-                {t('health.sleepEdit')}
-              </button>
-            )}
             {/* 删除、回收站、批量都在「睡眠记录」页 */}
             <Link
               to={`/health/sleeps?date=${dayKey}`}
-              className="text-muted transition-colors hover:text-brand"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-muted transition-colors hover:bg-brand/10 hover:text-brand"
             >
-              {t('health.viewRecords')} ›
+              {t('health.viewRecords')}
+              <Icon name="arrow-right" className="mr-0 h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
@@ -341,6 +333,14 @@ export default function HealthPage() {
               idealWakeTime={profile?.idealWakeTime ?? '07:00'}
             />
             {sleep.note !== '' && <p className="m-0 mt-2 text-xs text-fg">{sleep.note}</p>}
+            <button
+              type="button"
+              onClick={() => setSleepDialogOpen(true)}
+              className={OUTLINE_BUTTON + ' mt-3 w-full justify-center sm:w-auto'}
+            >
+              <Icon name="edit" />
+              {t('health.sleepEdit')}
+            </button>
           </div>
         )}
 
