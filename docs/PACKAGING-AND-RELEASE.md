@@ -537,4 +537,4 @@ GitHub 普通 Release [v0.24.1](https://github.com/BrainLeech198/starburst_recor
 
 发布时 Gitee `origin/main`、GitHub 镜像 `main` 与标签均指向 `2efefef`。GitHub CI `47474742765`、`47474742858` 成功。`npm test`（106 个文件、1053 项）、`npm run typecheck`、`npm run lint`、`npm run build`、`npx cap sync android`、Android `assembleRelease` 与 Windows 安装包构建均通过；APK 版本与签名核验通过。生产 PWA 部署地址、构建号与探针结果见 `docs/PWA-IOS.md` §10。构建提示包括 npm 镜像配置项弃用、Vite 大 chunk、Android 第三方 Kotlin 元数据版本差异与 Gradle 弃用，均未阻断构建。未连接 Android 真机或实测已安装客户端更新。
 
-GitHub Pages 官网的 `deploy-pages` 在本次提交上两次返回平台通用错误；重跑后因运行内出现两个同名 `github-pages` artifact 也失败。手动触发的全新工作流仍在部署阶段报通用错误，官网当时仍显示 `0.24.0`，需在后续 Pages 成功后补录本版发布工作流与线上首页核验。
+GitHub Pages 工作流 `47475937440` 在发布记录提交 `ba9908d` 上成功；官网首页、更新日志及中英文说明均返回 HTTP 200，首页显示 `0.24.1`。标签提交上的首次自动部署与同运行重跑失败（重跑遇到两个同名 `github-pages` artifact），同 SHA 手动部署也返回平台通用错误；改用新提交触发后正常发布。
