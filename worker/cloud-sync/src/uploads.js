@@ -1,4 +1,5 @@
-import { consumeR2Operation, MAX_R2_STORAGE_BYTES, readR2Usage } from './quota.js'
+import { consumeStorageOperation, MAX_STORAGE_BYTES, readStorageUsage } from './quota.js'
+import { getSnapshotStorage } from './objectStorage.js'
 
 export const PART_SIZE_BYTES = 8 * 1024 * 1024
 
@@ -74,14 +75,14 @@ async function setUploadStatus(db, upload, status) {
     .run()
 }
 
-async function countR2Operation(env, operationClass) {
+async function countStorageOperation(env, operationType) {
   try {
-    return await consumeR2Operation(env.DB, operationClass)
+    return await consumeStorageOperation(env.DB, operationType)
   } catch (error) {
     console.error(
       JSON.stringify({
-        event: 'r2_usage_counter_failed',
-        operationClass,
+        event: 'storage_usage_counter_failed',
+        operationType,
         error: error instanceof Error ? error.name : 'unknown',
       }),
     )
@@ -105,7 +106,7 @@ export async function startUpload(request, env, session) {
   if (
     !Number.isSafeInteger(byteLength) ||
     byteLength <= 0 ||
-    byteLength > MAX_R2_STORAGE_BYTES ||
+    byteLength > MAX_STORAGE_BYTES ||
     !SLOT_KEYS.has(slot) ||
     !Array.isArray(partHashes)
   ) {
@@ -152,7 +153,7 @@ export async function startUpload(request, env, session) {
     throw error
   }
 
-  const operationAllowed = await countR2Operation(env, 'A')
+  const operationAllowed = await countStorageOperation(env, 'write')
   if (!operationAllowed) {
     await setUploadStatus(env.DB, { id, account_id: session.accountId }, 'failed')
     return responseForQuotaError()
@@ -160,20 +161,21 @@ export async function startUpload(request, env, session) {
 
   let multipart
   try {
-    multipart = await env.SNAPSHOTS.createMultipartUpload(objectKey, {
+    multipart = await getSnapshotStorage(env).createMultipartUpload(objectKey, {
       storageClass: 'Standard',
       httpMetadata: { contentType: 'application/zip' },
       customMetadata: { manifestSha256, expectedBytes: String(byteLength), uploadId: id },
     })
   } catch (error) {
-    await setUploadStatus(env.DB, { id, account_id: session.accountId }, 'failed')
-    console.error(JSON.stringify({ event: 'r2_multipart_start_failed', error: error instanceof Error ? error.name : 'unknown' }))
+    // The provider may have created the multipart session before the response was lost.
+    // Keep the reservation until provider lifecycle cleanup or a later explicit abort.
+    console.error(JSON.stringify({ event: 'object_multipart_start_failed', error: error instanceof Error ? error.name : 'unknown' }))
     return errorResponse('storage_unavailable', 503, '云端暂时无法接收备份；本机数据已保留。')
   }
 
   const result = await env.DB.prepare(
     `UPDATE snapshot_uploads
-     SET r2_upload_id = ?, status = 'uploading', cleanup_after = ?
+     SET multipart_upload_id = ?, status = 'uploading', cleanup_after = ?
      WHERE id = ? AND account_id = ? AND status = 'starting'`,
   )
     .bind(multipart.uploadId, Date.now() + UPLOAD_TTL_MS, id, session.accountId)
@@ -182,8 +184,9 @@ export async function startUpload(request, env, session) {
   if (result.meta.changes !== 1) {
     try {
       await multipart.abort()
-    } catch {
-      // R2 automatically aborts unfinished multipart uploads after seven days.
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'object_multipart_abort_failed', error: error instanceof Error ? error.name : 'unknown' }))
+      return errorResponse('upload_state_unavailable', 503, '上传会话未能保存；系统保留额度并会继续清理，本机数据已保留。')
     }
     await setUploadStatus(env.DB, { id, account_id: session.accountId }, 'failed')
     return errorResponse('upload_state_unavailable', 503, '上传会话未能保存；本机数据已保留。')
@@ -312,14 +315,14 @@ export async function uploadPart(request, env, session, uploadId, partNumber) {
     return errorResponse(claim.locked ? 'part_in_progress' : 'part_conflict', 409, '该分块正在处理，请稍后重试。')
   }
 
-  const operationAllowed = await countR2Operation(env, 'A')
+  const operationAllowed = await countStorageOperation(env, 'write')
   if (!operationAllowed) {
     await releasePartClaim(env.DB, uploadId, partNumber)
     return responseForQuotaError()
   }
 
   try {
-    const multipart = env.SNAPSHOTS.resumeMultipartUpload(upload.object_key, upload.r2_upload_id)
+    const multipart = getSnapshotStorage(env).resumeMultipartUpload(upload.object_key, upload.multipart_upload_id)
     const part = await multipart.uploadPart(partNumber, body.bytes)
     await env.DB.prepare(
       `UPDATE snapshot_upload_parts
@@ -331,7 +334,7 @@ export async function uploadPart(request, env, session, uploadId, partNumber) {
     return jsonResponse({ uploadId, partNumber, etag: part.etag })
   } catch (error) {
     await releasePartClaim(env.DB, uploadId, partNumber)
-    console.error(JSON.stringify({ event: 'r2_part_upload_failed', partNumber, error: error instanceof Error ? error.name : 'unknown' }))
+    console.error(JSON.stringify({ event: 'object_part_upload_failed', partNumber, error: error instanceof Error ? error.name : 'unknown' }))
     return errorResponse('part_upload_failed', 502, '分块未确认，可重试该分块；原有恢复点未改变。')
   }
 }
@@ -368,21 +371,16 @@ function completedObjectMatches(object, upload) {
     object &&
       object.size === upload.expected_bytes &&
       object.customMetadata?.manifestSha256 === upload.manifest_sha256 &&
+      object.customMetadata?.expectedBytes === String(upload.expected_bytes) &&
       object.customMetadata?.uploadId === upload.id,
   )
 }
 
 async function commitCompletedUpload(env, upload, object) {
   if (!completedObjectMatches(object, upload)) {
-    if (object) {
-      try {
-        await env.SNAPSHOTS.delete(upload.object_key)
-      } catch {
-        return errorResponse('object_validation_failed', 503, '云端对象校验失败，系统保留配额并会重试清理。')
-      }
-    }
-    await setUploadStatus(env.DB, upload, 'failed')
-    return errorResponse('object_validation_failed', 502, '云端对象校验失败；本机数据和其他恢复点未改变。')
+    // Do not delete or release the reservation: providers may retain hidden object
+    // versions after DELETE. Keep this state for safe inspection and recovery.
+    return errorResponse('object_validation_failed', 503, '云端对象与清单不符；系统保留该上传及配额，不会替换已有恢复点。')
   }
 
   const result = await env.DB.prepare(
@@ -449,23 +447,27 @@ export async function completeUpload(env, session, uploadId) {
   }
 
   try {
-    if (!(await countR2Operation(env, 'B'))) return responseForQuotaError()
-    const existingObject = await env.SNAPSHOTS.head(upload.object_key)
+    if (!(await countStorageOperation(env, 'read'))) return responseForQuotaError()
+    const storage = getSnapshotStorage(env)
+    const existingObject = await storage.head(upload.object_key)
     if (existingObject) return commitCompletedUpload(env, upload, existingObject)
 
-    if (!(await countR2Operation(env, 'A'))) return responseForQuotaError()
-    const multipart = env.SNAPSHOTS.resumeMultipartUpload(upload.object_key, upload.r2_upload_id)
-    const object = await multipart.complete(parts)
+    if (!(await countStorageOperation(env, 'write'))) return responseForQuotaError()
+    const multipart = storage.resumeMultipartUpload(upload.object_key, upload.multipart_upload_id)
+    await multipart.complete(parts)
+    if (!(await countStorageOperation(env, 'read'))) return responseForQuotaError()
+    const object = await storage.head(upload.object_key)
+    if (!object) throw new Error('COMPLETED_OBJECT_MISSING')
     return commitCompletedUpload(env, upload, object)
   } catch (error) {
     try {
-      if (!(await countR2Operation(env, 'B'))) return responseForQuotaError()
-      const object = await env.SNAPSHOTS.head(upload.object_key)
+      if (!(await countStorageOperation(env, 'read'))) return responseForQuotaError()
+      const object = await getSnapshotStorage(env).head(upload.object_key)
       if (object) return commitCompletedUpload(env, upload, object)
     } catch {
       // Leave the upload and storage reservation intact; the client can retry safely.
     }
-    console.error(JSON.stringify({ event: 'r2_multipart_complete_failed', error: error instanceof Error ? error.name : 'unknown' }))
+    console.error(JSON.stringify({ event: 'object_multipart_complete_failed', error: error instanceof Error ? error.name : 'unknown' }))
     return errorResponse('complete_failed', 502, '备份尚未确认完成，可安全重试；本机数据未改变。')
   }
 }
@@ -496,11 +498,11 @@ export async function abortUpload(env, session, uploadId) {
     }
   }
 
-  if (upload.r2_upload_id) {
+  if (upload.multipart_upload_id) {
     try {
-      await env.SNAPSHOTS.resumeMultipartUpload(upload.object_key, upload.r2_upload_id).abort()
+      await getSnapshotStorage(env).resumeMultipartUpload(upload.object_key, upload.multipart_upload_id).abort()
     } catch (error) {
-      console.error(JSON.stringify({ event: 'r2_multipart_abort_failed', error: error instanceof Error ? error.name : 'unknown' }))
+      console.error(JSON.stringify({ event: 'object_multipart_abort_failed', error: error instanceof Error ? error.name : 'unknown' }))
       return errorResponse('abort_failed', 503, '暂时无法释放上传空间，请稍后重试。')
     }
   }
@@ -526,7 +528,7 @@ export async function getUpload(env, session, uploadId) {
 
 export async function cleanupExpiredUploads(env, now = Date.now()) {
   const result = await env.DB.prepare(
-    `SELECT id, account_id, object_key, r2_upload_id, status, created_at
+    `SELECT id, account_id, object_key, multipart_upload_id, status, created_at
      FROM snapshot_uploads
      WHERE status IN ('starting', 'uploading', 'finalizing', 'aborting') AND cleanup_after <= ?
      ORDER BY cleanup_after LIMIT 10`,
@@ -540,7 +542,7 @@ export async function cleanupExpiredUploads(env, now = Date.now()) {
       continue
     }
 
-    if (upload.status === 'starting' || !upload.r2_upload_id) {
+    if (upload.status === 'starting' || !upload.multipart_upload_id) {
       if (now - upload.created_at >= STARTING_TTL_MS) {
         await setUploadStatus(env.DB, upload, 'failed')
       }
@@ -549,15 +551,11 @@ export async function cleanupExpiredUploads(env, now = Date.now()) {
 
     const response = await abortUpload(env, { accountId: upload.account_id }, upload.id)
     if (!response.ok) {
-      // R2 automatically aborts incomplete multipart uploads after seven days.
-      if (now - upload.created_at >= STARTING_TTL_MS) {
-        await setUploadStatus(env.DB, upload, 'aborted')
-      }
       console.error(JSON.stringify({ event: 'expired_upload_cleanup_failed', status: response.status }))
     }
   }
 }
 
 export async function getQuota(env) {
-  return jsonResponse(await readR2Usage(env.DB))
+  return jsonResponse(await readStorageUsage(env.DB))
 }

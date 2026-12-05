@@ -5,7 +5,8 @@
   "workers_dev": false,
   "observability": { "enabled": false },
   "vars": {
-    "CLOUD_SYNC_MODE": "disabled"
+    "CLOUD_SYNC_MODE": "disabled",
+    "OBJECT_STORAGE_PROVIDER": "b2"
   },
   "d1_databases": [
     {

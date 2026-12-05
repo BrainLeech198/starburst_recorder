@@ -1,6 +1,6 @@
 # 星芒记录者 · 可选云同步与恢复设计
 
-> 状态：产品方向已由用户确认；Cloudflare Workers + D1 + R2 已选为小规模试点方案；本地分块上传 Worker 原型已落地，远端 R2 尚未开通，手机号登录、设备同步、恢复槽 UI 和真实数据上传均未实现。
+> 状态：产品方向已由用户确认；Cloudflare Workers + D1 负责接口与元数据，Backblaze B2 S3 兼容对象存储负责完整 ZIP 恢复点；B2 适配器已实现并通过模拟接口测试，真实 B2 账户/桶/密钥尚未配置；手机号登录、设备同步、恢复槽 UI 和真实数据上传均未实现。
 > 更新：2026-12-05
 
 ## 1. 目标与底线
@@ -27,7 +27,7 @@
                                       └─ Cloudflare 试点实现
                                            ├─ Worker API：认证适配、设备与同步协议
                                            ├─ D1：账户、设备、版本、上传会话与用量预留
-                                           └─ 私有 R2：分块接收的 ZIP 恢复快照
+                                           └─ 私有 B2：每个恢复点一份完整 ZIP 对象
 ```
 
 手机号验证码由单独的短信服务商发送；Cloudflare 不包含短信发送额度。短信供应商和实际开通前的费用仍需确认。
@@ -88,9 +88,9 @@
 
 定时任务只能快照服务器已经收到并确认的版本。如果主源离线或待同步队列尚未传完，定时点保存远端最后版本，并显示云端数据落后于本机；服务器不能远程读取离线设备。定时任务按固定北京时间运行，不能依赖设备当前时区或 App 是否在后台。
 
-ZIP 是可携带的完整导出、导入和迁移格式；它不应该作为每次记录变更的网络协议。同步传变更事件和修改过的媒体；定时恢复点则保存可恢复到的完整状态。R2 使用 multipart 上传：客户端将 ZIP 拆成固定大小分块，Worker 逐块写入私有 R2；每块在服务端校验 SHA-256，所有分块齐全后才完成对象并登记。整体清单摘要由总字节数、分块尺寸和有序分块 SHA-256 列表构成；ZIP 自身的 CRC32 在恢复读取时再校验。未完成的上传只占临时空间，不得替换即时同步或任何已有恢复点；失败重试使用同一上传会话与分块编号。试点先以 8 MiB 分块作为工程默认值，真实设备验证后再调整。
+ZIP 是可携带的完整导出、导入和迁移格式；它不应该作为每次记录变更的网络协议。同步传变更事件和修改过的媒体；定时恢复点则保存可恢复到的完整状态。Worker 使用 B2 的 S3 兼容 multipart 接口：客户端将 ZIP 拆成固定大小分块，Worker 逐块写入私有 B2；每块在服务端校验 SHA-256，所有分块齐全后才完成对象并登记。D1 只保存索引、分块清单和状态，绝不保存 ZIP 字节或负责从多份记录重组档案。整体清单摘要由总字节数、分块尺寸和有序分块 SHA-256 列表构成；ZIP 自身的 CRC32 在恢复读取时再校验。未完成的上传只占临时空间，不得替换即时同步或任何已有恢复点；失败重试使用同一上传会话与分块编号。试点先以 8 MiB 分块作为工程默认值，真实设备验证后再调整。B2 桶启用前必须配置七天后自动取消未完成 multipart 上传的生命周期规则；清理异步执行，Worker 同时主动取消，确认不清楚时继续保留 D1 预留额度。
 
-免费额度是 Cloudflare 账号级共享额度，不是每个桶各有一份，也不是平台硬性停服阈值。应用先按保守上限拒绝新上传：R2 对象总量上限 5 GiB（含七个槽、30 天回收站与临时分块），每月预留上限为 A 类操作 500,000 次、B 类操作 5,000,000 次。用户已决定当前 Cloudflare 账号的 R2 只供本项目使用，避免其他项目消耗同一份额度。操作额度到顶时提前停云端读写并保留本地；这些应用闸门降低超额风险，但不等于 Cloudflare 保证账单为零。
+Backblaze 当前公开说明 B2 首 10 GB 存储免费，并提供按存储、下载和交易类别设置的每日费用上限；这些额度不是 Cloudflare 的额度，也不代表跨所有类别和账期的总账单硬停。应用侧先按保守上限拒绝新上传：B2 对象总量上限 5 GiB（含七个槽、30 天回收站与临时分块），每月最多 500,000 次写操作和 5,000,000 次读操作。操作额度到顶时提前停云端读写并保留本地。启用前仍需用户在 B2 控制台设置并检查费用上限；Cloudflare Worker 和 D1 也有独立账号额度与计费规则。
 
 ## 6. 同步请求的服务端校验
 
@@ -103,7 +103,7 @@ ZIP 是可携带的完整导出、导入和迁移格式；它不应该作为每�
 5. 先确认所有分块均已按声明的 SHA-256 校验，且最终对象长度、上传清单和会话一致，再提交记录引用和新 revision；失败时不得推进远端 head。
 6. 仅确认成功后让客户端清理对应 outbox 项；超时重试不会丢失或重复写入。
 
-ZIP 中现有 CRC32 用于发现文件损坏；云传输层对每块校验 SHA-256，并以有序分块摘要形成清单。R2 multipart 的 ETag 用于完成协议，不当作整文件 SHA-256。云端存储为私有，并用账户级权限隔离；任何客户端都不能读写其他账户的内容。
+ZIP 中现有 CRC32 用于发现文件损坏；云传输层对每块校验 SHA-256，并以有序分块摘要形成清单。B2 multipart 的 ETag 用于完成协议，不当作整文件 SHA-256。云端存储为私有，并用账户级权限隔离；任何客户端都不能读写其他账户的内容。
 
 ## 7. 可追踪的故障示例
 
@@ -117,9 +117,9 @@ ZIP 中现有 CRC32 用于发现文件损坏；云传输层对每块校验 SHA-2
 
 ### 阶段 A：无真实数据的 Cloudflare 试点
 
-- 新建与现有 PWA 和 Web Push Worker 分离的 Worker、D1 数据库和私有 R2 桶；先用 Wrangler 本地绑定与虚构数据，不接正式用户数据。
-- 本地 Worker 原型使用虚构令牌和 Wrangler 本地 R2/D1，上传端点在远端默认关闭。先完成本地流程检查，再考虑创建远端测试资源；R2 需要完成订阅结算并提供主支付方式，免费额度以上可能收费。2026-12-05 官方核查确认 Spend Management 不支持 R2，账号预算告警不停止服务；Workers 上限也不覆盖 R2，且 Cloudflare 表示限额不保证账单绝对封顶。应用端配额只是额外闸门；若用户要求绝不产生超额账单，未获得新的决定前不得激活 R2。不得启用付费 Workers 计划。
-- 验证 Cloudflare 免费额度当前值：Workers 每日请求数、D1 行读写/存储和 R2 月存储及 A/B 操作额度；所有资源与其免费额度按 Cloudflare 账号计算。
+- 使用与现有 PWA 和 Web Push Worker 分离的 Worker、D1 数据库和私有 B2 桶；本地流程用 Wrangler R2 模拟器与虚构数据，不接正式用户数据。
+- Cloudflare R2 需要账户主支付方式且没有覆盖 R2 的消费硬停，因此对象存储改为 Backblaze B2。B2 当前公开价格页说明首 10 GB 存储免费，并有分类每日费用上限；这仍不等于跨所有账期的账单绝对封顶。创建桶前由用户本人核对免费额度与每日上限，不配置 B2 密钥到源码。
+- 单独验证 Cloudflare 免费额度当前值：Workers 请求数、D1 行读写与存储；这些费用与 B2 分开核算。
 - 手机验证码需独立短信通道及已审核的签名/模板。若选腾讯云短信，个人认证可发国内验证码；按当前自定义套餐最低 1,000 条、约 50 元估算，正式启用前另行确认采购。
 - 用虚构记录与小 ZIP 验证分块中断重试、重复请求幂等、完成校验、额度耗尽停写、临时对象过期清理和最后有效快照不被覆盖。
 
@@ -154,19 +154,22 @@ ZIP 中现有 CRC32 用于发现文件损坏；云传输层对每块校验 SHA-2
 
 1. 用户指定备份槽再次上传时，是覆盖当前手动槽，还是先让用户选择保留/替换；被替换的旧副本进入 30 天回收站。
 2. 云端副本预计删除前是否主动通知用户，以及通知渠道。
-3. ✅ 用户决定当前 Cloudflare 账号的 R2 只供星芒记录者使用，避免与其他项目共用免费额度。
+3. 之前用户决定 Cloudflare 账号的 R2 只供星芒记录者使用；本次因 R2 需要支付方式且缺少对象存储费用硬停，试点对象存储改为 B2，本地烟测仍用 R2 模拟器。
 4. 手机验证码短信服务商、短信模板与费用；当前尚未购买短信套餐或配置发送密钥。
-5. ✅ 2026-12-05 已核对 R2 结算要求和 Spend Management 覆盖范围：R2 需账户主支付方式；没有 R2 硬性消费停机上限，budget alert 只通知。是否接受应用侧保守闸门仍有残余账单风险并激活 R2，或改选能硬停的服务商，由用户决定。
+5. ✅ 2026-12-05 已核对 Cloudflare R2 结算要求和 Spend Management 覆盖范围：R2 需账户主支付方式，且没有 R2 消费硬停；因此对象存储改用 B2。B2 每日分类上限、账单规则及账号可否不添加支付方式，必须在创建资源前由用户核实；真实桶尚未创建。
 
 以上未确认项不得由实现者自行设定为会影响数据归属或永久删除的行为。
 
 ## 10. 官方资料
 
-- [Cloudflare R2 定价与免费额度](https://developers.cloudflare.com/r2/pricing/)
-- [R2 开通与按量计费](https://developers.cloudflare.com/r2/get-started/)
+- [Backblaze B2 定价与免费额度](https://www.backblaze.com/cloud-storage/pricing)
+- [Backblaze B2 每日费用上限](https://www.backblaze.com/docs/en/cloud-storage-create-and-manage-caps-and-alerts)
+- [Backblaze B2 S3 兼容 API](https://www.backblaze.com/docs/cloud-storage-s3-compatible-api)
+- [Backblaze B2 multipart 生命周期清理](https://www.backblaze.com/apidocs/s3-put-lifecycle-configuration)
+- [Cloudflare R2 开通与按量计费](https://developers.cloudflare.com/r2/get-started/)
 - [Workers 免费额度与请求限制](https://developers.cloudflare.com/workers/platform/limits/)
 - [D1 定价、免费额度和超限行为](https://developers.cloudflare.com/d1/platform/pricing/)
-- [Workers R2 Multipart API](https://developers.cloudflare.com/r2/api/workers/workers-multipart-usage/)
+- [Workers R2 本地模拟器 Multipart API](https://developers.cloudflare.com/r2/api/workers/workers-multipart-usage/)
 - [Cloudflare Cron 使用 UTC](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
 - [Cloudflare 计费和消费限额](https://developers.cloudflare.com/billing/understand/faq/)
 - [腾讯云国内短信价格](https://cloud.tencent.com/document/product/382/36132)

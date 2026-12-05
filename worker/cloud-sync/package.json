@@ -1,0 +1,11 @@
+{
+  "name": "starburst-cloud-sync-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/object-storage-contract.mjs"
+  },
+  "dependencies": {
+    "aws4fetch": "1.0.20"
+  }
+}

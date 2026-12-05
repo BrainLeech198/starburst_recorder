@@ -5,7 +5,8 @@
   "workers_dev": false,
   "observability": { "enabled": false },
   "vars": {
-    "CLOUD_SYNC_MODE": "local"
+    "CLOUD_SYNC_MODE": "local",
+    "OBJECT_STORAGE_PROVIDER": "r2"
   },
   "d1_databases": [
     {
