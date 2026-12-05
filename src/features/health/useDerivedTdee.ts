@@ -5,11 +5,11 @@
 import { useLiveQuery } from '@/core/db/live'
 import type { HealthProfile } from '@/core/db/schema'
 import { shiftDay, todayKey } from '@/core/utils/dateKey'
-import { intakeDays, intakesOfDay } from './healthRepo'
+import { intakesBetween } from './healthRepo'
 import {
-  DERIVED_TDEE_WINDOW_DAYS,
-  derivedTdee,
+  DERIVED_TDEE_REFERENCE_DAYS,
   minimumPlausibleTdee,
+  recentDominantDerivedTdeeEstimate,
 } from './healthMath'
 
 export function useDerivedTdee(profile: HealthProfile | undefined): number | null | undefined {
@@ -17,20 +17,16 @@ export function useDerivedTdee(profile: HealthProfile | undefined): number | nul
     const weighIns = profile?.weighIns ?? []
     if (weighIns.length < 2) return null
     const today = todayKey()
-    const startDateKey = shiftDay(today, -(DERIVED_TDEE_WINDOW_DAYS - 1))
+    const startDateKey = shiftDay(today, -DERIVED_TDEE_REFERENCE_DAYS)
     const intakeKcalByDay: Record<string, number> = {}
-    for (const day of await intakeDays()) {
-      if (day < startDateKey || day >= today) continue
-      const items = await intakesOfDay(day)
-      const kcal = items.reduce((sum, item) => sum + item.kcal, 0)
-      if (kcal > 0) intakeKcalByDay[day] = kcal
+    for (const intake of await intakesBetween(startDateKey, today)) {
+      intakeKcalByDay[intake.dateKey] = (intakeKcalByDay[intake.dateKey] ?? 0) + intake.kcal
     }
-    return derivedTdee({
+    return recentDominantDerivedTdeeEstimate({
       weighIns,
       intakeKcalByDay,
-      startDateKey,
       endDateKeyExclusive: today,
       minimumTdee: minimumPlausibleTdee(profile, weighIns, today),
-    })
+    })?.value ?? null
   }, [profile?.weighIns, profile?.updatedAt])
 }

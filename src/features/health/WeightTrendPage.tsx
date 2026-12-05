@@ -21,7 +21,15 @@ import { formatDate, formatMonthDay, isDateKey, shiftDay, todayKey } from '@/cor
 import { useI18n } from '@/shared/i18n/context'
 import { NAV_BACK_BUTTON, choiceTile } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
-import { dayTargets, derivedTdeeEstimate, formatNum, round2, sumMacros } from './healthMath'
+import {
+  dayTargets,
+  DERIVED_TDEE_REFERENCE_DAYS,
+  formatNum,
+  minimumPlausibleTdee,
+  recentDominantDerivedTdeeEstimate,
+  round2,
+  sumMacros,
+} from './healthMath'
 import {
   DETAIL_TREND_RANGES,
   profileWeighIns,
@@ -148,23 +156,29 @@ export default function WeightTrendPage() {
     ])
     return { intakes: entries, sleeps: nights }
   }, [rangeStart, today])
+  const tdeeReferenceStart = shiftDay(today, -DERIVED_TDEE_REFERENCE_DAYS)
+  const tdeeIntakes = useLiveQuery(
+    () => intakesBetween(tdeeReferenceStart, today),
+    [tdeeReferenceStart, today],
+  )
   const summary = healthRangeSummary({
     intakes: rangeData?.intakes ?? [],
     sleeps: rangeData?.sleeps ?? [],
     proteinTarget: profile?.proteinTarget ?? null,
   })
-  const intakeKcalByDay: Record<string, number> = {}
-  for (const intake of rangeData?.intakes ?? []) {
-    intakeKcalByDay[intake.dateKey] = (intakeKcalByDay[intake.dateKey] ?? 0) + intake.kcal
+  const tdeeIntakeKcalByDay: Record<string, number> = {}
+  for (const intake of tdeeIntakes ?? []) {
+    tdeeIntakeKcalByDay[intake.dateKey] =
+      (tdeeIntakeKcalByDay[intake.dateKey] ?? 0) + intake.kcal
   }
   const derived =
     profile === undefined
       ? null
-      : derivedTdeeEstimate({
+      : recentDominantDerivedTdeeEstimate({
           weighIns,
-          intakeKcalByDay,
-          startDateKey: rangeStart,
+          intakeKcalByDay: tdeeIntakeKcalByDay,
           endDateKeyExclusive: today,
+          minimumTdee: minimumPlausibleTdee(profile, weighIns, today),
         })
   const avgSleepHours =
     summary.avgSleepMinutes === null
@@ -333,10 +347,10 @@ export default function WeightTrendPage() {
                 hint={
                   derived === null
                     ? null
-                    : t('health.trendDerivedHint', {
+                    : `${t('health.derivedWindowHint')} · ${t('health.trendDerivedHint', {
                         intakeDays: derived.intakeDays,
                         weighInCount: derived.weighInCount,
-                      })
+                      })}`
                 }
               />
             </div>

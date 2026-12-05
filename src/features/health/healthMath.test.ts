@@ -21,6 +21,7 @@ import {
   macroGramSharePercent,
   missingProfileFields,
   minimumPlausibleTdee,
+  recentDominantDerivedTdeeEstimate,
   remainingKcal,
   rollingWeightAverages,
   suggestProteinForPlan,
@@ -360,6 +361,45 @@ describe('推算 TDEE（能量收支法）', () => {
       intakeKcalByDay: intakeFull('2026-10-01', 15, 2000),
     })
     expect(result).toBe(2000)
+  })
+
+  it('近期值占九成、前 90 天历史值只占一成', () => {
+    const endDateKeyExclusive = '2026-12-01'
+    const recentWeights = days('2026-11-01', 30)
+      .filter((_, index) => index % 7 === 0)
+      .map((dateKey) => ({ dateKey, weightKg: 62 }))
+    const historyWeights = days('2026-08-03', 90)
+      .filter((_, index) => index % 7 === 0)
+      .map((dateKey) => ({ dateKey, weightKg: 62 }))
+    const result = recentDominantDerivedTdeeEstimate({
+      endDateKeyExclusive,
+      weighIns: [...historyWeights, ...recentWeights],
+      intakeKcalByDay: {
+        ...intakeFull('2026-08-03', 90, 1700),
+        ...intakeFull('2026-11-01', 30, 2200),
+      },
+    })
+    expect(result).toEqual({ value: 2150, intakeDays: 30, weighInCount: 5 })
+  })
+
+  it('近期样本不足时不让历史窗口单独产生 TDEE', () => {
+    const endDateKeyExclusive = '2026-12-01'
+    const historyWeights = days('2026-08-03', 90)
+      .filter((_, index) => index % 7 === 0)
+      .map((dateKey) => ({ dateKey, weightKg: 62 }))
+    const recentWeights = days('2026-11-01', 30)
+      .filter((_, index) => index % 7 === 0)
+      .map((dateKey) => ({ dateKey, weightKg: 62 }))
+    const recentIntakes = intakeFull('2026-11-01', 6, 2200)
+    const result = recentDominantDerivedTdeeEstimate({
+      endDateKeyExclusive,
+      weighIns: [...historyWeights, ...recentWeights],
+      intakeKcalByDay: {
+        ...intakeFull('2026-08-03', 90, 1700),
+        ...recentIntakes,
+      },
+    })
+    expect(result).toEqual({ value: null, intakeDays: 6, weighInCount: 5 })
   })
 
   it('对日常平稳体重中的孤立突变做七日平滑，并保留原始记录', () => {

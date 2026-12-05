@@ -484,6 +484,13 @@ export function minimumPlausibleTdee(
 export const DERIVED_TDEE_MIN_SPAN_DAYS = 13
 /** 首页推算窗口与近 30 天健康趋势使用同一日历区间。 */
 export const DERIVED_TDEE_WINDOW_DAYS = 30
+/** 近期窗口之前再取 90 天，作为低权重历史参考。 */
+export const DERIVED_TDEE_HISTORY_WINDOW_DAYS = 90
+/** 最近 30 天是主参考；前 90 天只作轻量修正。 */
+export const DERIVED_TDEE_RECENT_WEIGHT = 0.9
+export const DERIVED_TDEE_HISTORY_WEIGHT = 0.1
+export const DERIVED_TDEE_REFERENCE_DAYS =
+  DERIVED_TDEE_WINDOW_DAYS + DERIVED_TDEE_HISTORY_WINDOW_DAYS
 /** 窗口里至少七天有真实摄入记录，不然均值没意义 */
 export const DERIVED_TDEE_MIN_INTAKE_DAYS = 7
 /** 回归至少需要四个称重点，避免首末值和水分波动左右结果 */
@@ -587,6 +594,42 @@ export function derivedTdeeEstimate(params: {
   }
   const value = Math.round(estimate / DERIVED_TDEE_ROUNDING_KCAL) * DERIVED_TDEE_ROUNDING_KCAL
   return { value, intakeDays: intake.length, weighInCount: points.length }
+}
+
+/**
+ * 当前推算以最近 30 天为主，前 90 天只补 10% 的参考值。
+ * 最近窗口样本不足时不显示结果，不能让旧数据代替近期记录；历史窗口样本不足时只用近期值。
+ */
+export function recentDominantDerivedTdeeEstimate(params: {
+  weighIns: WeighPoint[]
+  intakeKcalByDay: Record<string, number>
+  endDateKeyExclusive?: string
+  minimumTdee?: number | null
+}): DerivedTdeeEstimate | null {
+  const endDateKeyExclusive = params.endDateKeyExclusive ?? todayKey()
+  const endDay = dayNumber(endDateKeyExclusive)
+  if (!Number.isFinite(endDay)) return null
+
+  const recentStartDateKey = dateKeyFromDayNumber(endDay - DERIVED_TDEE_WINDOW_DAYS)
+  const historyStartDateKey = dateKeyFromDayNumber(endDay - DERIVED_TDEE_REFERENCE_DAYS)
+  const recent = derivedTdeeEstimate({
+    ...params,
+    startDateKey: recentStartDateKey,
+    endDateKeyExclusive,
+  })
+  if (!recent || recent.value === null) return recent
+
+  const history = derivedTdeeEstimate({
+    ...params,
+    startDateKey: historyStartDateKey,
+    endDateKeyExclusive: recentStartDateKey,
+  })
+  if (!history || history.value === null) return recent
+
+  const blended =
+    recent.value * DERIVED_TDEE_RECENT_WEIGHT + history.value * DERIVED_TDEE_HISTORY_WEIGHT
+  const value = Math.round(blended / DERIVED_TDEE_ROUNDING_KCAL) * DERIVED_TDEE_ROUNDING_KCAL
+  return { ...recent, value }
 }
 
 /** 数值简写：需要样本数提示的区间概览用 derivedTdeeEstimate。 */
