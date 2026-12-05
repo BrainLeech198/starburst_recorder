@@ -7,7 +7,7 @@ This is an isolated Worker for transferring ZIP snapshots to a private R2 bucket
 - `CLOUD_SYNC_MODE` defaults to `disabled`. Every data endpoint returns `503` unless explicitly enabled for local development.
 - The only implemented authentication is a local bearer token from `.dev.vars`. Phone OTP, real account sessions, and device registration are not implemented. The remote configuration has no public route and keeps data APIs disabled. Never run local mode against remote bindings or use real diary data.
 - The prototype receives snapshot objects but does not yet assign/rotate the seven recovery slots, download or restore a snapshot, or connect to the app UI.
-- A remote pilot D1 database exists in Cloudflare's APAC location with only the `0001_upload_protocol.sql` schema applied; it has no user records and is not attached to a deployed Worker. The location is a hint, not a data residency guarantee. No R2 bucket or Worker deployment has been created. The checked-in D1 ID identifies this pilot database.
+- A remote pilot D1 database exists in Cloudflare's APAC location with only the `0001_upload_protocol.sql` schema applied; it has no user records. The Worker is deployed with no public targets, no R2 binding, no Cron, and `CLOUD_SYNC_MODE=disabled`. The location is a hint, not a data residency guarantee. No R2 bucket has been created. The checked-in D1 ID identifies this pilot database.
 
 ## Upload flow
 

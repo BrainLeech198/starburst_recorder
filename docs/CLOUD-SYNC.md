@@ -1,6 +1,6 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 ZIP 分块上传原型已完成并通过本地冒烟测试；APAC 试点 D1 与 `0001_upload_protocol.sql` 已创建，只有空表结构；Worker 未部署，R2 桶、手机号登录和 App 同步均未启用。
+> 状态：本地 ZIP 分块上传原型已完成并通过本地冒烟测试；APAC 试点 D1 已应用 `0001_upload_protocol.sql`，只有空表结构；Worker 已部署但无公开目标，数据接口关闭；R2 桶、手机号登录和 App 同步均未启用。
 > 更新：2026-12-05
 
 ## 1. 当前架构与文件边界
@@ -20,7 +20,7 @@
 
 现有 PWA 与 Web Push Worker 不在本目录，也不得在本目录配置中覆盖它们。
 
-当前远端 D1 使用 `--location=apac` 创建，确认位置为 APAC，尚无用户记录。Cloudflare 将 `--location` 定义为位置提示而非固定机房或数据驻留保证；任何真实用户数据试点前，都要重新评估数据位置、服务可达性与用户告知。
+当前远端 D1 使用 `--location=apac` 创建，确认位置为 APAC，尚无用户记录。Worker 版本已上传至 Cloudflare，但没有部署目标 (`workers_dev=false`、无 route)，无外部请求可到达；R2 binding、日志和 Cron 均未启用。Cloudflare 将 `--location` 定义为位置提示而非固定机房或数据驻留保证；任何真实用户数据试点前，都要重新评估数据位置、服务可达性与用户告知。
 
 ```text
 当前已实现：本地调用方 → CloudSync Worker → 本地 D1 + 本地 R2 模拟器
