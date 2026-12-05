@@ -192,7 +192,7 @@ Gitee 免费仓库（社区版）的 Release 附件有**两层限制**，不要�
 
 | 限制 | 数值 | 当前状态 |
 | --- | --- | --- |
-| 单个附件大小 | **≤ 100 MiB**（104,857,600 字节） | 当前 exe 为 100,509,304 字节（95.8 MiB），接近上限；上传前按 Gitee 实际响应核验 |
+| 单个附件大小 | **≤ 100 MiB**（104,857,600 字节） | 当前 exe 为 100,589,910 字节（95.9 MiB），接近上限；上传前按 Gitee 实际响应核验 |
 | 仓库附件总量 | **≤ 1 GiB** | 每版 `apk + exe` 约 162 MB（155 MiB），约 6 版占满 |
 
 GitHub 保存完整资产历史，不受 Gitee 的仓库附件总量约束。Gitee 每次发布先上传并验证最新版两项附件，再删除上一正式版的二进制附件，避免清理失败时出现无包窗口。不要删除旧 Release 条目、tag 或源码归档。上传前确认每个文件均不超过 100 MiB，并在清理旧附件后确认仓库总量不超过 1 GiB。
@@ -538,3 +538,5 @@ GitHub 普通 Release [v0.24.1](https://github.com/BrainLeech198/starburst_recor
 发布时 Gitee `origin/main`、GitHub 镜像 `main` 与标签均指向 `2efefef`。GitHub CI `47474742765`、`47474742858` 成功。`npm test`（106 个文件、1053 项）、`npm run typecheck`、`npm run lint`、`npm run build`、`npx cap sync android`、Android `assembleRelease` 与 Windows 安装包构建均通过；APK 版本与签名核验通过。生产 PWA 部署地址、构建号与探针结果见 `docs/PWA-IOS.md` §10。构建提示包括 npm 镜像配置项弃用、Vite 大 chunk、Android 第三方 Kotlin 元数据版本差异与 Gradle 弃用，均未阻断构建。未连接 Android 真机或实测已安装客户端更新。
 
 GitHub Pages 工作流 `47475937440` 在发布记录提交 `ba9908d` 上成功；官网首页、更新日志及中英文说明均返回 HTTP 200，首页显示 `0.24.1`。标签提交上的首次自动部署与同运行重跑失败（重跑遇到两个同名 `github-pages` artifact），同 SHA 手动部署也返回平台通用错误；改用新提交触发后正常发布。
+
+`0.25.0` 正式版：标签 `v0.25.0` 指向提交 `e515500c09f1f15e342e93155ba4291bec30644b`。APK 为 62,040,486 字节、`versionCode=2500999`、`versionName=0.25.0`、SHA-256 `AFDCCD2C825CFD2FE05DF5FD9DE263D45E7956E09DB2DCAE3A33AC15998A97FA`；签名证书 SHA-256 `2eb0978a6abad455b55aa06dc86d2ccd73816aa68059ce6e4289c35533f94b05` 与 §2.2 一致。Windows 安装包为 100,589,910 字节、Inno Setup `AppVersion=0.25.0`、SHA-256 `45FEE01A6362D5EFC8DEED0AC4F2F6DF6A70AD0EE2454BAC7225749908EA557D`。GitHub 普通 Release [v0.25.0](https://github.com/BrainLeech198/starburst_recorder/releases/tag/v0.25.0) 与 Gitee Release（API ID `1410469`）均含两项同名附件；GitHub API 资产摘要与本地哈希一致，四个当前版下载地址均返回 HTTP 200。从 Gitee 回下载的 APK / Windows 安装包大小与 SHA-256 均与本地一致，APK 指纹复验通过。Gitee `/latest` 与 GitHub `/releases/latest` 均指向 `v0.25.0`；Gitee `v0.24.1` Release（ID `1409704`）保留，两个旧二进制附件已移除。Gitee `origin/main`、GitHub 镜像 `main` 和标签均指向 `e515500`。GitHub CI `47490694723` 与标签 CI `47490694688` 成功；Pages 工作流 `47490694869` 首次因 artifact 元数据未返回而失败，重跑部署成功。官网首页与更新日志均返回 HTTP 200，并显示 `0.25.0`。生产 PWA 部署到 `https://358ebc0b.starburst-recorder.pages.dev`，部署 ID `358ebc0b-686b-4ca1-a10e-59dc1b8f5f5a`，构建号 `mxa1j8gy`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并接管页面，推送鉴权检查通过且测试订阅已删除。`npm test`（106 个文件、1057 项）、`npm run typecheck`、`npm run lint`、`npm run build`、Android `assembleRelease` 与 Windows 安装包构建均通过。构建仍有 Vite 大 chunk 提示、Kotlin 元数据版本不一致和 Gradle 9 弃用提示，均未阻断构建。
