@@ -27,9 +27,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * Environment 的公共 Documents/Downloads 不给写（要么申请 MANAGE_EXTERNAL_STORAGE，Play 会拒）。
  *
  * 为什么要分三步（begin / chunk / end）而不是一次传完整内容：
- * 一份 JSON 备份轻松几 MB，一次性作为参数穿过 Capacitor 桥会在同一时刻
- * 同时持有「JS 字符串 + 桥序列化副本 + Java String + 解码后的 byte[]」，
- * 低端机上直接 OutOfMemoryError 闪退。分块传，任一时刻内存里只有一小块。
+ * 大型 ZIP 备份一次性作为参数穿过 Capacitor 桥会同时持有多个完整副本；
+ * 分块传，任一时刻内存里只有一小块。
  */
 @CapacitorPlugin(name = "SaveFile")
 public class SaveFilePlugin extends Plugin {

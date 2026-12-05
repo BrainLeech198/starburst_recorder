@@ -228,56 +228,61 @@ export function buildBackup(
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(
     now.getHours(),
   )}${pad(now.getMinutes())}`
-  const data = onlySections(payload, sections)
-  const keep = new Set(sections)
   return {
     label: '备份 JSON',
     filename: `星芒记录者-${kind}-${stamp}.json`,
     mime: 'application/json',
-    content: JSON.stringify(
-      {
-        app: BACKUP_APP,
-        version: BACKUP_VERSION,
-        schemaVersion: SCHEMA_VERSION,
-        exportedAt: now.toISOString(),
-        sections: {
-          ...(keep.has('diary')
-            ? {
-                diary: {
-                  entries: data.entries,
-                  stamps: data.stamps,
-                  days: data.days,
-                  presets: data.presets,
-                  // 老版本只认识日记块；选中两块时同时写旧位置方便回退恢复。
-                  schedules: data.schedules,
-                },
-              }
-            : {}),
-          ...(keep.has('health')
-            ? {
-                health: {
-                  profile: data.profile,
-                  foods: data.foods,
-                  meals: data.meals,
-                  intakes: data.intakes,
-                  sleeps: data.sleeps,
-                  measurements: data.measurements ?? [],
-                  trainings: data.trainings,
-                },
-              }
-            : {}),
-          ...(keep.has('schedule') ? { schedule: { items: data.schedules } } : {}),
-          ...(keep.has('training') ? { training: { entries: data.trainings } } : {}),
-          ...(keep.has('finance') ? { finance: { entries: data.finance } } : {}),
-          ...(keep.has('assistant') ? { assistant: { sessions: data.chats ?? [] } } : {}),
-          // 写文件前再过一遍白名单：调用方拼出来的快照也不该把脏键带出去
-          ...(keep.has('prefs') ? { prefs: readPrefs(data.prefs, 'general') } : {}),
-          ...(keep.has('aiModels') ? { aiModels: readPrefs(data.aiModels, 'aiModels') } : {}),
-        },
-      },
-      null,
-      2,
-    ),
+    content: JSON.stringify(createBackupDocument(payload, sections, now), null, 2),
+  }
+}
+
+/** 构造 JSON / ZIP 共用的备份对象；ZIP 会逐块序列化它，避免整份 stringify。 */
+export function createBackupDocument(
+  payload: BackupPayload,
+  sections: BackupSection[] = ALL_SECTIONS,
+  exportedAt = new Date(),
+): Record<string, unknown> {
+  const data = onlySections(payload, sections)
+  const keep = new Set(sections)
+  return {
+    app: BACKUP_APP,
+    version: BACKUP_VERSION,
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: exportedAt.toISOString(),
+    sections: {
+      ...(keep.has('diary')
+        ? {
+            diary: {
+              entries: data.entries,
+              stamps: data.stamps,
+              days: data.days,
+              presets: data.presets,
+              // 老版本只认识日记块；选中两块时同时写旧位置方便回退恢复。
+              schedules: data.schedules,
+            },
+          }
+        : {}),
+      ...(keep.has('health')
+        ? {
+            health: {
+              profile: data.profile,
+              foods: data.foods,
+              meals: data.meals,
+              intakes: data.intakes,
+              sleeps: data.sleeps,
+              measurements: data.measurements ?? [],
+              trainings: data.trainings,
+            },
+          }
+        : {}),
+      ...(keep.has('schedule') ? { schedule: { items: data.schedules } } : {}),
+      ...(keep.has('training') ? { training: { entries: data.trainings } } : {}),
+      ...(keep.has('finance') ? { finance: { entries: data.finance } } : {}),
+      ...(keep.has('assistant') ? { assistant: { sessions: data.chats ?? [] } } : {}),
+      // 写文件前再过一遍白名单：调用方拼出来的快照也不该把脏键带出去
+      ...(keep.has('prefs') ? { prefs: readPrefs(data.prefs, 'general') } : {}),
+      ...(keep.has('aiModels') ? { aiModels: readPrefs(data.aiModels, 'aiModels') } : {}),
+    },
   }
 }
 
@@ -309,6 +314,18 @@ export function readBackup(
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return fail('这个文件的内容不是一份备份。请选星芒记录者导出的 .json 备份文件。')
+  }
+
+  return readBackupValue(raw, unlockedSections)
+}
+
+/** 已解析的备份对象入口，ZIP 读取器用它避免再拼一份含图片 dataURL 的大 JSON 字符串。 */
+export function readBackupValue(
+  raw: unknown,
+  unlockedSections: Partial<Record<BackupSection, unknown>> = {},
+): BackupReadResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return fail('这个文件的内容不是一份备份。请选星芒记录者导出的备份文件。')
   }
 
   const root = raw as Record<string, unknown>

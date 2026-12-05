@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { strFromU8, unzipSync } from 'fflate'
 import { buildBackup, emptyPayload, onlySections, readBackup, sectionSize } from './diaryBackup'
+import { buildBackupZip, readBackupZip } from './diaryBackupArchive'
 import type { BackupPayload } from './diaryBackup'
 import { emptyProfile } from '@/features/health/healthMath'
 
@@ -98,6 +100,96 @@ describe('备份读写的兼容口径', () => {
     expect(read.payload.stamps).toHaveLength(1)
     expect(read.payload.entries[0].content).toBe('今天在公园走了三公里。')
     expect(read.payload.stamps[0].code).toBe('d4e5f60')
+  })
+
+  it('ZIP 备份把图片拆成文件，读回时恢复原 dataURL', async () => {
+    const payload = sample()
+    payload.entries[0].content = '正文里的字样 data:image/jpeg;base64,这是普通文字'
+    const diaryImage = 'data:image/jpeg;base64,AQIDBA=='
+    const checkInImage = 'data:image/png;base64,BQYHCA=='
+    payload.entries[0].images = [{ id: 'photo-1', dataUrl: diaryImage, width: 10, height: 8 }]
+    payload.schedules = [
+      {
+        id: 'schedule-1',
+        code: 'abc1234',
+        dateKey: '2026-10-25',
+        endDate: null,
+        time: '09:00',
+        title: '散步',
+        note: '',
+        repeat: 'none',
+        weeklyDays: [],
+        remind: false,
+        doneAt: null,
+        doneDays: [],
+        checkIns: [
+          {
+            code: 'abc1235',
+            dateKey: '2026-10-25',
+            note: '',
+            photos: [{ id: 'photo-2', dataUrl: checkInImage, width: 10, height: 8 }],
+            recordedAt: 1,
+          },
+        ],
+        createdAt: 1,
+        updatedAt: 1,
+        deletedAt: null,
+      },
+    ]
+
+    const archive = buildBackupZip(payload)
+    expect(archive.filename.endsWith('.zip')).toBe(true)
+    const chunks = [...archive.chunks]
+    const size = chunks.reduce((total, chunk) => total + chunk.length, 0)
+    const bytes = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.length
+    }
+    const contents = unzipSync(bytes)
+    const backupJson = strFromU8(contents['backup.json'])
+    expect(backupJson).not.toContain(diaryImage)
+    expect(backupJson).not.toContain(checkInImage)
+    expect(backupJson).toContain('$sbMedia')
+    expect(Object.keys(contents).filter((path) => path.startsWith('media/'))).toHaveLength(2)
+
+    const restored = await readBackupZip(new Blob([bytes.buffer as ArrayBuffer]))
+    expect(restored.ok).toBe(true)
+    expect(restored.payload.entries[0].content).toBe(payload.entries[0].content)
+    expect(restored.payload.entries[0].images[0].dataUrl).toBe(diaryImage)
+    expect(restored.payload.schedules[0].checkIns?.[0].photos[0].dataUrl).toBe(checkInImage)
+  })
+
+  it('ZIP 缺少结束目录或图片校验不符时拒绝导入', async () => {
+    const payload = sample()
+    payload.entries[0].images = [
+      { id: 'photo-1', dataUrl: 'data:image/jpeg;base64,AQIDBA==', width: 10, height: 8 },
+    ]
+    const chunks = [...buildBackupZip(payload).chunks]
+    const size = chunks.reduce((total, chunk) => total + chunk.length, 0)
+    const bytes = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.length
+    }
+    const truncated = bytes.slice(0, bytes.length - 8)
+    expect((await readBackupZip(new Blob([truncated.buffer]))).ok).toBe(false)
+
+    const damaged = bytes.slice()
+    const name = new TextEncoder().encode('media/000001.jpg')
+    let nameOffset = -1
+    for (let index = 0; index <= damaged.length - name.length; index += 1) {
+      if (name.every((byte, position) => damaged[index + position] === byte)) {
+        nameOffset = index
+        break
+      }
+    }
+    expect(nameOffset).toBeGreaterThan(0)
+    const extraLength = damaged[nameOffset - 2] | (damaged[nameOffset - 1] << 8)
+    damaged[nameOffset + name.length + extraLength] ^= 0x01
+    expect((await readBackupZip(new Blob([damaged.buffer]))).ok).toBe(false)
   })
 
   it('加密分区保留可选择状态，解锁后仍走原有行校验', () => {

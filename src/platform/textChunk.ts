@@ -20,11 +20,14 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 /** 切块：最后一块可以小于 size；空内容返回空数组 */
-export function chunkToBase64(bytes: Uint8Array, size: number = SAVE_CHUNK_BYTES): string[] {
+export function* base64Chunks(bytes: Uint8Array, size: number = SAVE_CHUNK_BYTES): Generator<string> {
   if (size <= 0) throw new RangeError('size 必须是正数')
-  const out: string[] = []
   for (let i = 0; i < bytes.length; i += size) {
-    out.push(bytesToBase64(bytes.subarray(i, i + size)))
+    yield bytesToBase64(bytes.subarray(i, i + size))
   }
-  return out
+}
+
+/** 兼容旧调用者；大文件保存请用惰性分块，避免一次性留住全部 base64 字符串。 */
+export function chunkToBase64(bytes: Uint8Array, size: number = SAVE_CHUNK_BYTES): string[] {
+  return [...base64Chunks(bytes, size)]
 }

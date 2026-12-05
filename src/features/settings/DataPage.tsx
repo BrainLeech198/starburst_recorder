@@ -5,7 +5,7 @@
  * 以后要加「清空数据」「导入旧笔记」也有地方放。
  *
  * 导出有两条路，别混：
- *   - 「导出数据…」是整库备份：JSON、按日记 / 日程 / 健康 / 训练 / 经济分块，能导入恢复；
+ *   - 「导出数据…」是整库备份：ZIP 容器里按日记 / 日程 / 健康 / 训练 / 经济分块，能导入恢复；
  *   - 「挑选记录导出…」只认勾中的几条（四类记录可混选），给 AI 或别人看，
  *     格式可选 Markdown / 纯文本 / JSON。
  *
@@ -32,6 +32,7 @@ import { db } from '@/core/db/db'
 import {
   ALL_SECTIONS,
   buildBackup,
+  readBackupValue,
   emptyPayload,
   onlySections,
   readBackup,
@@ -39,7 +40,13 @@ import {
   sectionsOf,
 } from '@/features/diary/diaryBackup'
 import type { BackupPayload, BackupSection } from '@/features/diary/diaryBackup'
-import { describeSave, saveTextFile } from '@/platform/saveFile'
+import {
+  buildBackupZip,
+  buildBackupZipFromJson,
+  readBackupZip,
+} from '@/features/diary/diaryBackupArchive'
+import type { BackupZipFile } from '@/features/diary/diaryBackupArchive'
+import { describeSave, saveBinaryStreamFile } from '@/platform/saveFile'
 import {
   BACKUP_REMIND_DAYS,
   daysSince,
@@ -109,8 +116,9 @@ type ClearSection = Extract<BackupSection, 'diary' | 'health' | 'finance'>
 /** 选好但还没确认的一份备份 */
 interface Pending {
   name: string
-  /** 原始文件文本：解锁分区后重新经过同一套宽容校验。 */
+  /** 旧 JSON 文本；ZIP 直接保留已解析对象，避免再拼大 JSON。 */
   backupText: string
+  backupRaw?: unknown
   payload: BackupPayload
   skipped: number
   mode: ImportMode
@@ -729,22 +737,27 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
         return
       }
     }
-    let file = buildBackup(payload, t('data.backupFileBase'), sections)
+    let file: BackupZipFile
     if (passphrase && encryptOtherData) {
       try {
-        file = {
-          ...file,
-          content: await encryptBackupSections(file.content, sections, passphrase),
-        }
+        const legacyFile = buildBackup(payload, t('data.backupFileBase'), sections)
+        const encryptedContent = await encryptBackupSections(legacyFile.content, sections, passphrase)
+        file = buildBackupZipFromJson(legacyFile.filename, encryptedContent)
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : String(caught))
         return
       }
+    } else {
+      file = buildBackupZip(payload, t('data.backupFileBase'), sections)
     }
     setExportData(null)
-    // 安卓上这一步会把文件交给系统分享面板，用户不点保存就什么都没留下，
-    // 所以提示条要按实际结果说话（见 describeSave）
-    const outcome = await saveTextFile(file)
+    let outcome
+    try {
+      outcome = await saveBinaryStreamFile(file)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+      return
+    }
     // 只有真的落盘才算备份过：在保存对话框 / 分享面板里取消，文件并没有留下
     if (outcome.kind !== 'canceled') {
       markBackupDone()
@@ -816,6 +829,33 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     if (!file) return
     setError('')
     setReport(null)
+    const signature = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+    const isZip =
+      file.name.toLowerCase().endsWith('.zip') ||
+      (signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x03 && signature[3] === 0x04)
+    if (isZip) {
+      setBusy(true)
+      try {
+        const result = await readBackupZip(file)
+        if (!result.ok) {
+          setError(t('data.importArchiveBad'))
+          return
+        }
+        stageImport(
+          file.name,
+          '',
+          result.payload,
+          result.skipped,
+          result.sections,
+          result.backupRaw,
+        )
+      } catch {
+        setError(t('data.importArchiveBad'))
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     const text = await file.text()
 
     // 记录级导出文件（记录页里「导出 / 单条 JSON」产的那种）不走备份流程：
@@ -873,10 +913,12 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     payload: BackupPayload,
     skipped: number,
     present: BackupSection[],
+    backupRaw?: unknown,
   ) {
     setPending({
       name,
       backupText,
+      ...(backupRaw !== undefined ? { backupRaw } : {}),
       payload,
       skipped,
       mode: pickModeRef.current,
@@ -919,7 +961,12 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
         encryptedPayload,
         passphrase,
       )
-      const unlockedRead = readBackup(waiting.backupText, unlocked)
+      const hasLockedSections = Object.keys(waiting.payload.encryptedSections ?? {}).length > 0
+      const unlockedRead = hasLockedSections
+        ? waiting.backupRaw !== undefined
+          ? readBackupValue(waiting.backupRaw, unlocked)
+          : readBackup(waiting.backupText, unlocked)
+        : { ok: true, payload: waiting.payload, sections: waiting.present }
       const unlockedPayload = unlockedRead.ok ? unlockedRead.payload : emptyPayload()
       const { prefs: aiModels, failed } = waiting.selected.has('aiModels')
         ? await decryptPrefSecrets(unlockedPayload.aiModels ?? {}, passphrase)
@@ -1117,8 +1164,8 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
       )
       const hasLocal = ALL_SECTIONS.some((section) => sectionSize(snapshot, section) > 0)
       if (hasLocal) {
-        const outcome = await saveTextFile(
-          buildBackup(snapshot, t('data.snapshotFileBase'), [...target.selected]),
+        const outcome = await saveBinaryStreamFile(
+          buildBackupZip(snapshot, t('data.snapshotFileBase'), [...target.selected]),
         )
         // 快照没存下来就别导了：用户选了「要备份」，这个前提没满足
         if (outcome.kind === 'canceled') {
@@ -1344,7 +1391,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           <input
             ref={fileRef}
             type="file"
-            accept=".json,application/json"
+            accept=".zip,application/zip,.json,application/json"
             onChange={(event) => void handlePick(event)}
             className="hidden"
           />

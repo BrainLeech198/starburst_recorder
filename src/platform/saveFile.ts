@@ -17,12 +17,11 @@
  * 所以只在 iPhone / iPad 的网页版上走分享面板，其它平台维持原样——
  * 桌面壳和安卓壳的行为不因为这个改动发生任何变化。
  *
- * 安卓侧**分块**传：一份 JSON 备份几 MB，一次性当参数穿过 Capacitor 桥，
- * 同一时刻会同时存在「原文 + base64 + 桥序列化副本 + Java String + 解码 byte[]」，
- * 低端机直接 OutOfMemoryError 闪退（2026-10-25 线上崩了）。分块之后任一时刻只有一小块。
+ * 安卓侧逐块传：ZIP 备份不能一次性变成完整 Base64 参数穿过 Capacitor 桥；
+ * 每次只传一小块，避免原文、编码副本和 Java 解码副本同时占满 WebView / 手机内存。
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { chunkToBase64 } from './textChunk'
+import { base64Chunks } from './textChunk'
 import { isIosWebApp } from './pwa'
 import type { MessageParams } from '@/shared/i18n/context'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
@@ -40,6 +39,13 @@ export interface BinaryFile {
   filename: string
   mime: string
   bytes: Uint8Array
+}
+
+/** 大文件逐块产生；安卓直接写系统文件流，不在 JS 里拼整份二进制文件。 */
+export interface BinaryStreamFile {
+  filename: string
+  mime: string
+  chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>
 }
 
 /** 存到哪儿了，调用方据此说人话，别一律说"已导出" */
@@ -121,7 +127,7 @@ export async function saveTextFile(file: TextFile): Promise<SaveOutcome> {
   if (begun.canceled || begun.token === undefined) return { kind: 'canceled' }
 
   const bytes = new TextEncoder().encode(file.content)
-  for (const piece of chunkToBase64(bytes)) {
+  for (const piece of base64Chunks(bytes)) {
     await nativeSave.chunk({ token: begun.token, data: piece })
   }
   const done = await nativeSave.end({ token: begun.token })
@@ -147,11 +153,60 @@ export async function saveBinaryFile(file: BinaryFile): Promise<SaveOutcome> {
   const begun = await nativeSave.begin({ filename: file.filename, mime: file.mime })
   if (begun.canceled || begun.token === undefined) return { kind: 'canceled' }
 
-  for (const piece of chunkToBase64(file.bytes)) {
+  for (const piece of base64Chunks(file.bytes)) {
     await nativeSave.chunk({ token: begun.token, data: piece })
   }
   const done = await nativeSave.end({ token: begun.token })
   return done.saved ? { kind: 'saved' } : { kind: 'canceled' }
+}
+
+/**
+ * 保存流式二进制文件。安卓每次只把一小块 Base64 送过 Capacitor 桥；
+ * 浏览器把分块交给 Blob，避免再造一份完整 Uint8Array。
+ */
+export async function saveBinaryStreamFile(file: BinaryStreamFile): Promise<SaveOutcome> {
+  if (inAndroidShell()) {
+    const begun = await nativeSave.begin({ filename: file.filename, mime: file.mime })
+    if (begun.canceled || begun.token === undefined) return { kind: 'canceled' }
+    try {
+      for await (const chunk of file.chunks) {
+        for (const piece of base64Chunks(chunk)) {
+          await nativeSave.chunk({ token: begun.token, data: piece })
+        }
+      }
+      const done = await nativeSave.end({ token: begun.token })
+      return done.saved ? { kind: 'saved' } : { kind: 'canceled' }
+    } catch (error) {
+      // 尽力关闭 SAF 输出流；原始异常仍交给页面显示。
+      try {
+        await nativeSave.end({ token: begun.token })
+      } catch {
+        // 写入失败时插件可能已经关闭了流。
+      }
+      throw error
+    }
+  }
+
+  const parts: BlobPart[] = []
+  const append = (chunk: Uint8Array) => {
+    // BlobPart 需要完整 ArrayBuffer；复制单个分块后即可释放压缩器缓冲。
+    parts.push(new Uint8Array(chunk).buffer)
+  }
+  if (Symbol.asyncIterator in file.chunks) {
+    for await (const chunk of file.chunks) append(chunk)
+  } else {
+    // 当前 ZIP 生成器是同步的；保持这段路径里没有 await，iOS 分享仍在点击手势中发起。
+    for (const chunk of file.chunks) append(chunk)
+  }
+  const blob = new Blob(parts, { type: file.mime })
+  if (!isIosWebApp()) {
+    downloadBlob(file.filename, blob)
+    return { kind: 'downloaded' }
+  }
+  const shared = await tryShare(new File([blob], file.filename, { type: file.mime }))
+  if (shared) return shared
+  downloadBlob(file.filename, blob)
+  return { kind: 'downloaded' }
 }
 
 /**
