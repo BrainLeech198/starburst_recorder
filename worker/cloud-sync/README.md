@@ -1,11 +1,11 @@
 # Cloud Sync Worker Pilot
 
-This is an isolated, local-only prototype for transferring ZIP snapshots to a private R2 bucket. It does not change the existing Pages site or Web Push Worker.
+This is an isolated Worker for transferring ZIP snapshots to a private R2 bucket. Its upload protocol has only been exercised locally. It does not change the existing Pages site or Web Push Worker.
 
 ## Safety boundary
 
 - `CLOUD_SYNC_MODE` defaults to `disabled`. Every data endpoint returns `503` unless explicitly enabled for local development.
-- The only implemented authentication is a local bearer token from `.dev.vars`. Phone OTP, real account sessions, and device registration are not implemented. Do not deploy this Worker or use real diary data.
+- The only implemented authentication is a local bearer token from `.dev.vars`. Phone OTP, real account sessions, and device registration are not implemented. The remote configuration has no public route and keeps data APIs disabled. Never run local mode against remote bindings or use real diary data.
 - The prototype receives snapshot objects but does not yet assign/rotate the seven recovery slots, download or restore a snapshot, or connect to the app UI.
 - A remote pilot D1 database exists in Cloudflare's APAC location with only the `0001_upload_protocol.sql` schema applied; it has no user records and is not attached to a deployed Worker. The location is a hint, not a data residency guarantee. No R2 bucket or Worker deployment has been created. The checked-in D1 ID identifies this pilot database.
 
@@ -28,11 +28,11 @@ The manifest digest commits to the total byte length, fixed part size, and order
 
 ## Local development and smoke check
 
-From the repository root, copy `.dev.vars.example` to `.dev.vars` inside this directory and replace the placeholder with a long random local-only token. For an isolated smoke check, use a dedicated ignored state directory rather than the default Wrangler state:
+From the repository root, copy `.dev.vars.example` to `.dev.vars` inside this directory and replace the placeholder with a long random local-only token. For an isolated smoke check, use the local-only Wrangler config and a dedicated ignored state directory rather than the default Wrangler state:
 
 ```powershell
-npm exec -- wrangler d1 migrations apply starburst-cloud-sync-pilot --local --config worker/cloud-sync/wrangler.jsonc --persist-to .local/cloud-sync-smoke/state
-npm exec -- wrangler dev --config worker/cloud-sync/wrangler.jsonc --persist-to .local/cloud-sync-smoke/state --ip 127.0.0.1 --port 8792
+npm exec -- wrangler d1 migrations apply starburst-cloud-sync-local --local --config worker/cloud-sync/wrangler.local.jsonc --persist-to .local/cloud-sync-smoke/state
+npm exec -- wrangler dev --config worker/cloud-sync/wrangler.local.jsonc --persist-to .local/cloud-sync-smoke/state --ip 127.0.0.1 --port 8792
 $env:CLOUD_SYNC_TEST_TOKEN = '<the same local-only token from .dev.vars>'
 node worker/cloud-sync/test/local-upload-smoke.mjs
 ```

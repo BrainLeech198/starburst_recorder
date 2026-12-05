@@ -14,7 +14,8 @@
 | `worker/cloud-sync/src/quota.js` | 项目级存储预留及 R2 A/B 类操作计数 |
 | `worker/cloud-sync/migrations/` | D1 正向迁移 |
 | `worker/cloud-sync/test/local-upload-smoke.mjs` | 虚构 ZIP 的本地上传冒烟流程 |
-| `worker/cloud-sync/wrangler.jsonc` | 独立 Worker、D1、私有 R2 和 Cron 配置 |
+| `worker/cloud-sync/wrangler.jsonc` | 远端 Worker 配置；绑定 APAC D1，公开路由、日志、Cron 与 R2 暂时关闭 |
+| `worker/cloud-sync/wrangler.local.jsonc` | 本地专用 D1/R2 模拟器配置 |
 | `docs/CLOUD-SYNC-DESIGN.md` | 产品边界、账户/设备/分支及七个恢复槽设计 |
 
 现有 PWA 与 Web Push Worker 不在本目录，也不得在本目录配置中覆盖它们。
@@ -54,13 +55,13 @@
 2. 在仓库根目录运行本地迁移：
 
    ```powershell
-   npm exec -- wrangler d1 migrations apply starburst-cloud-sync-pilot --local --config worker/cloud-sync/wrangler.jsonc --persist-to .local/cloud-sync-smoke/state
+   npm exec -- wrangler d1 migrations apply starburst-cloud-sync-local --local --config worker/cloud-sync/wrangler.local.jsonc --persist-to .local/cloud-sync-smoke/state
    ```
 
 3. 只监听回环地址启动 Worker：
 
    ```powershell
-   npm exec -- wrangler dev --config worker/cloud-sync/wrangler.jsonc --persist-to .local/cloud-sync-smoke/state --ip 127.0.0.1 --port 8792
+   npm exec -- wrangler dev --config worker/cloud-sync/wrangler.local.jsonc --persist-to .local/cloud-sync-smoke/state --ip 127.0.0.1 --port 8792
    ```
 
 4. 在另一 PowerShell 窗口，将同一测试令牌放入进程变量，再运行冒烟脚本：
@@ -113,7 +114,7 @@ R2 可能要求启用按量计费或添加支付方式。应用中的 5 GiB / A/
 4. Worker 部署先核对 diff、资源绑定和 Secret 名称，再执行 dry-run；生产部署需独立确认并在部署后检查 `/health`、日志、绑定及默认关闭状态。
 5. Worker 回滚不等于 D1 回滚。schema 迁移必须与新旧 Worker 兼容，不能依赖部署撤回恢复已删数据。
 
-当前配置中的 D1 ID 是占位符；占位值替换为真实 ID 前不得部署。不要为了让部署成功而开通付费计划或启用数据路由。
+远端配置中的 D1 ID 指向已建的 APAC 试点库；本地配置中的 ID 是本地占位符。远端 Worker 配置没有 R2 绑定，也关闭 `workers_dev`、日志和 Cron；当前不会接收用户请求或运行定时任务。不要为了让部署成功而开通付费计划或启用数据路由。
 
 ## 6. 提交与阶段验收
 

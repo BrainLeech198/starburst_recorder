@@ -14,11 +14,5 @@
       "database_id": "4909e147-4b3d-4d02-a9d2-208d04d50098",
       "migrations_dir": "migrations"
     }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "SNAPSHOTS",
-      "bucket_name": "starburst-cloud-sync-pilot"
-    }
-  ],
+  ]
 }
