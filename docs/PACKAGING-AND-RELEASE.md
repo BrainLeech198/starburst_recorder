@@ -528,3 +528,13 @@ GitHub 普通 Release [v0.23.17](https://github.com/BrainLeech198/starburst_reco
 GitHub 普通 Release [v0.24.0](https://github.com/BrainLeech198/starburst_recorder/releases/tag/v0.24.0) 与 Gitee Release（API ID `1408646`）均含 APK / EXE；GitHub asset digest、Gitee 回下载文件大小和 SHA-256 均与本地一致。Gitee 当前附件 ID 为 `3983578`（APK）与 `3983582`（EXE）；上一正式版 `v0.23.17` Release（ID `1383776`）的附件 ID `3886691` / `3886704` 已在新版回下载校验后删除（HTTP 204），Release、tag 与源码归档保留。Gitee 当前两项附件合计 162,550,184 字节。四个安装包链接、官网首页、更新日志和中英文说明均返回 HTTP 200 并显示本版。
 
 发布时 Gitee `origin/main`、GitHub 镜像 `main` 与标签均指向 `33be9f6`。GitHub 主线 CI `47379095855`、tag CI `47379095955` 与官网 Pages 工作流 `47379095896` 均成功。`npm test`（106 个文件、1049 项）、`npm run typecheck`、`npm run lint`、`npm run build`、`npx cap sync android`、Android `assembleRelease` 与 Windows 安装包构建均通过；APK 版本与签名核验通过。生产 PWA 地址 `https://8e727e59.starburst-recorder.pages.dev`，部署 ID `8e727e59-bf5e-46a2-adbe-8ebefeb16525`，构建号 `mx97w0jw`；本地 PWA 探针 20/20，线上探针延长 Service Worker 等待后 10/10，Service Worker 已激活并控制页面，推送鉴权与 `/health` 通过，测试订阅已删除。部署使用 Wrangler 4.161.0。已安装桌面客户端在隔离数据目录启动后显示当前版本 `0.23.17` 并发现 `0.24.0`；未下载或安装更新。本次构建提示包括 npm 镜像配置项弃用、Vite 大 chunk、Android 第三方 Kotlin 元数据版本不一致与 Gradle 9 弃用，均未阻断构建。未连接 Android 真机。
+
+`0.24.1` 正式版：标签 `v0.24.1` 指向发布准备提交 `2efefef702c023c6d2084637905b7cddccd5c2f3`。默认完整备份与导入前恢复快照改为 ZIP，图片作为独立文件存放并用大小和 CRC32 校验；安卓大备份分块生成与写入；旧版 JSON 仍可导入。健康趋势 TDEE 改为近期记录占主要权重。
+
+APK 为 62,026,936 字节、`versionCode=2401999`、`versionName=0.24.1`、SHA-256 `6A91E33C6F789693C448226BFCDA4812F96AE35A93077032C22A47BB8AD5AFF4`；签名证书 SHA-256 `2eb0978a6abad455b55aa06dc86d2ccd73816aa68059ce6e4289c35533f94b05` 与 §2.2 一致。Windows 安装包为 100,578,999 字节、ProductVersion `0.24.1`、SHA-256 `7A8381A07D0F11CE9EB13BA0C5C272CD93447E17F2442DB11F235573F250BE7`，低于 Gitee 单附件 100 MiB 上限。
+
+GitHub 普通 Release [v0.24.1](https://github.com/BrainLeech198/starburst_recorder/releases/tag/v0.24.1) 与 Gitee Release（API ID `1409704`）均含同名 APK / EXE；GitHub asset digest、Gitee 回下载大小及 SHA-256 均与本地一致。Gitee 附件 ID 为 `3987657`（APK）与 `3987665`（EXE）；上一正式版 `v0.24.0` Release（ID `1408646`）附件 ID `3983578` / `3983582` 已在校验新版回下载后删除（HTTP 204），旧 Release 与 tag 保留。Gitee 最新版为 `v0.24.1`，两项附件合计 162,605,935 字节；GitHub 两个下载地址均返回 HTTP 200。
+
+发布时 Gitee `origin/main`、GitHub 镜像 `main` 与标签均指向 `2efefef`。GitHub CI `47474742765`、`47474742858` 成功。`npm test`（106 个文件、1053 项）、`npm run typecheck`、`npm run lint`、`npm run build`、`npx cap sync android`、Android `assembleRelease` 与 Windows 安装包构建均通过；APK 版本与签名核验通过。生产 PWA 部署地址、构建号与探针结果见 `docs/PWA-IOS.md` §10。构建提示包括 npm 镜像配置项弃用、Vite 大 chunk、Android 第三方 Kotlin 元数据版本差异与 Gradle 弃用，均未阻断构建。未连接 Android 真机或实测已安装客户端更新。
+
+GitHub Pages 官网的 `deploy-pages` 在本次提交上两次返回平台通用错误；重跑后因运行内出现两个同名 `github-pages` artifact 也失败。手动触发的全新工作流仍在部署阶段报通用错误，官网当时仍显示 `0.24.0`，需在后续 Pages 成功后补录本版发布工作流与线上首页核验。
