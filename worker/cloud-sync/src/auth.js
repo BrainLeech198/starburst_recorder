@@ -2,7 +2,7 @@ const encoder = new TextEncoder()
 const OTP_TTL_MS = 5 * 60 * 1000
 const OTP_RESEND_MS = 60 * 1000
 const OTP_WINDOW_MS = 60 * 60 * 1000
-const OTP_MAX_PER_PHONE = 5
+const OTP_MAX_PER_IDENTITY = 5
 const OTP_MAX_PER_IP = 20
 const OTP_MAX_ATTEMPTS = 5
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
@@ -42,6 +42,49 @@ export function normalizePhone(value) {
   if (typeof value !== 'string') return null
   const phone = value.trim()
   return /^\+[1-9]\d{7,14}$/.test(phone) ? phone : null
+}
+
+export function normalizeEmail(value) {
+  if (typeof value !== 'string') return null
+  const email = value.trim().toLowerCase()
+  if (email.length === 0 || email.length > 254) return null
+  const separator = email.lastIndexOf('@')
+  if (separator <= 0 || separator !== email.indexOf('@')) return null
+  const local = email.slice(0, separator)
+  const domain = email.slice(separator + 1)
+  if (local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..')) return null
+  if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/i.test(local)) return null
+  if (domain.length > 253 || !domain.includes('.')) return null
+  const labels = domain.split('.')
+  if (labels.some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) return null
+  return email
+}
+
+export function normalizeOtpIdentity(channel, value) {
+  if (channel === 'email') {
+    const email = normalizeEmail(value)
+    return email ? { channel, value: email } : null
+  }
+  if (channel === 'phone') {
+    const phone = normalizePhone(value)
+    return phone ? { channel, value: phone } : null
+  }
+  return null
+}
+
+function otpIdentity(body) {
+  // Keep the previous phone-only request shape working for older clients.
+  const channel = body?.channel ?? (typeof body?.phone === 'string' ? 'phone' : null)
+  const value = body?.identifier ?? (channel === 'phone' ? body?.phone : null)
+  return normalizeOtpIdentity(channel, value)
+}
+
+function identitySecretName(channel) {
+  return channel === 'email' ? 'EMAIL_LOOKUP_HMAC_KEY' : 'PHONE_LOOKUP_HMAC_KEY'
+}
+
+async function lookupIdentityKey(env, identity) {
+  return hmacHex(env, identitySecretName(identity.channel), `${identity.channel}:${identity.value}`)
 }
 
 function authSecret(env, name) {
@@ -132,38 +175,62 @@ function rateLimitedResponse(now, resetAt) {
   )
 }
 
-async function readRequestCounts(db, column, key, since) {
+async function readIdentityRequestCounts(db, identityType, identityKey, since) {
   return db
     .prepare(
       `SELECT COUNT(*) AS request_count, MIN(created_at) AS oldest_at, MAX(created_at) AS latest_at
-       FROM otp_challenges WHERE ${column} = ? AND created_at >= ?`,
+       FROM otp_challenges WHERE identity_type = ? AND identity_key = ? AND created_at >= ?`,
     )
-    .bind(key, since)
+    .bind(identityType, identityKey, since)
     .first()
 }
 
-export async function requestOtp(request, env) {
+async function readIpRequestCounts(db, ipKey, since) {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS request_count, MIN(created_at) AS oldest_at, MAX(created_at) AS latest_at
+       FROM otp_challenges WHERE request_ip_key = ? AND created_at >= ?`,
+    )
+    .bind(ipKey, since)
+    .first()
+}
+
+export async function requestOtp(request, env, options = {}) {
   if (env.CLOUD_SYNC_MODE !== 'local') {
     return errorResponse('sync_not_enabled', 503, '云同步服务尚未启用。')
   }
   const body = await readSmallJson(request)
-  const phone = normalizePhone(body?.phone)
-  if (!phone) return errorResponse('invalid_phone', 400, '请输入带国家区号的有效手机号。')
+  const identity = otpIdentity(body)
+  if (!identity) return errorResponse('invalid_otp_identity', 400, '邮箱或手机号格式不正确。')
+  const purpose = options.purpose === 'link' ? 'link' : 'login'
+  const targetAccountId = purpose === 'link' ? options.session?.accountId : null
+  if (purpose === 'link' && !targetAccountId) {
+    return errorResponse('unauthorized', 401, '登录会话无效或已过期。')
+  }
+
+  if (purpose === 'link') {
+    const channelAlreadyBound = await env.DB.prepare(
+      'SELECT 1 FROM cloud_account_identities WHERE account_id = ? AND identity_type = ? LIMIT 1',
+    ).bind(targetAccountId, identity.channel).first()
+    if (channelAlreadyBound) {
+      return errorResponse('identity_channel_already_bound', 409, '该账户已经绑定此类登录方式。')
+    }
+  }
 
   const now = Date.now()
-  const phoneKey = await hmacHex(env, 'PHONE_LOOKUP_HMAC_KEY', `phone:${phone}`)
+  const identityKey = await lookupIdentityKey(env, identity)
   const ipAddress = request.headers.get('cf-connecting-ip') || 'local-loopback'
   const ipKey = await hmacHex(env, 'IP_RATE_LIMIT_HMAC_KEY', `ip:${ipAddress}`)
-  const [phoneCounts, ipCounts] = await Promise.all([
-    readRequestCounts(env.DB, 'phone_key', phoneKey, now - OTP_WINDOW_MS),
-    readRequestCounts(env.DB, 'request_ip_key', ipKey, now - OTP_WINDOW_MS),
+  const [identityCounts, ipCounts] = await Promise.all([
+    readIdentityRequestCounts(env.DB, identity.channel, identityKey, now - OTP_WINDOW_MS),
+    readIpRequestCounts(env.DB, ipKey, now - OTP_WINDOW_MS),
   ])
 
-  if (phoneCounts.latest_at !== null && now - phoneCounts.latest_at < OTP_RESEND_MS) {
-    return rateLimitedResponse(now, phoneCounts.latest_at + OTP_RESEND_MS)
+  if (identityCounts.latest_at !== null && now - identityCounts.latest_at < OTP_RESEND_MS) {
+    return rateLimitedResponse(now, identityCounts.latest_at + OTP_RESEND_MS)
   }
-  if (phoneCounts.request_count >= OTP_MAX_PER_PHONE) {
-    return rateLimitedResponse(now, phoneCounts.oldest_at + OTP_WINDOW_MS)
+  if (identityCounts.request_count >= OTP_MAX_PER_IDENTITY) {
+    return rateLimitedResponse(now, identityCounts.oldest_at + OTP_WINDOW_MS)
   }
   if (ipCounts.request_count >= OTP_MAX_PER_IP) {
     return rateLimitedResponse(now, ipCounts.oldest_at + OTP_WINDOW_MS)
@@ -171,17 +238,24 @@ export async function requestOtp(request, env) {
 
   const challengeId = crypto.randomUUID()
   const code = createOtpCode()
-  const codeDigest = await hmacHex(env, 'OTP_CODE_HMAC_KEY', `otp:${challengeId}:${phoneKey}:${code}`)
+  const codeDigest = await hmacHex(
+    env,
+    'OTP_CODE_HMAC_KEY',
+    `otp:${challengeId}:${identity.channel}:${identityKey}:${code}`,
+  )
   const expiresAt = now + OTP_TTL_MS
   try {
     await env.DB.batch([
-      env.DB.prepare('UPDATE otp_challenges SET consumed_at = ? WHERE phone_key = ? AND consumed_at IS NULL')
-        .bind(now, phoneKey),
+      env.DB.prepare(
+        `UPDATE otp_challenges SET consumed_at = ?
+         WHERE identity_type = ? AND identity_key = ? AND consumed_at IS NULL`,
+      ).bind(now, identity.channel, identityKey),
       env.DB.prepare(
         `INSERT INTO otp_challenges
-           (id, phone_key, code_digest, request_ip_key, created_at, expires_at, attempt_count)
-         VALUES (?, ?, ?, ?, ?, ?, 0)`,
-      ).bind(challengeId, phoneKey, codeDigest, ipKey, now, expiresAt),
+           (id, identity_type, identity_key, code_digest, request_ip_key, created_at, expires_at,
+            attempt_count, purpose, target_account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      ).bind(challengeId, identity.channel, identityKey, codeDigest, ipKey, now, expiresAt, purpose, targetAccountId),
       env.DB.prepare('DELETE FROM otp_challenges WHERE created_at < ?').bind(now - CHALLENGE_RETENTION_MS),
       env.DB.prepare(
         'DELETE FROM auth_sessions WHERE expires_at <= ? OR (revoked_at IS NOT NULL AND revoked_at <= ?)',
@@ -190,15 +264,15 @@ export async function requestOtp(request, env) {
   } catch (error) {
     // The migration trigger repeats the limits atomically with the insert.
     // This second check turns a concurrency race into the same safe 429 response.
-    const [latestPhoneCounts, latestIpCounts] = await Promise.all([
-      readRequestCounts(env.DB, 'phone_key', phoneKey, now - OTP_WINDOW_MS),
-      readRequestCounts(env.DB, 'request_ip_key', ipKey, now - OTP_WINDOW_MS),
+    const [latestIdentityCounts, latestIpCounts] = await Promise.all([
+      readIdentityRequestCounts(env.DB, identity.channel, identityKey, now - OTP_WINDOW_MS),
+      readIpRequestCounts(env.DB, ipKey, now - OTP_WINDOW_MS),
     ])
-    if (latestPhoneCounts.latest_at !== null && now - latestPhoneCounts.latest_at < OTP_RESEND_MS) {
-      return rateLimitedResponse(now, latestPhoneCounts.latest_at + OTP_RESEND_MS)
+    if (latestIdentityCounts.latest_at !== null && now - latestIdentityCounts.latest_at < OTP_RESEND_MS) {
+      return rateLimitedResponse(now, latestIdentityCounts.latest_at + OTP_RESEND_MS)
     }
-    if (latestPhoneCounts.request_count >= OTP_MAX_PER_PHONE) {
-      return rateLimitedResponse(now, latestPhoneCounts.oldest_at + OTP_WINDOW_MS)
+    if (latestIdentityCounts.request_count >= OTP_MAX_PER_IDENTITY) {
+      return rateLimitedResponse(now, latestIdentityCounts.oldest_at + OTP_WINDOW_MS)
     }
     if (latestIpCounts.request_count >= OTP_MAX_PER_IP) {
       return rateLimitedResponse(now, latestIpCounts.oldest_at + OTP_WINDOW_MS)
@@ -211,43 +285,56 @@ export async function requestOtp(request, env) {
     expiresAt,
     resendAfterSeconds: OTP_RESEND_MS / 1000,
     delivery: 'local-mock',
+    channel: identity.channel,
   }
   if (env.LOCAL_OTP_DEBUG === 'true') result.debugCode = code
   return jsonResponse(result, 200)
 }
 
-export async function verifyOtp(request, env) {
+export async function verifyOtp(request, env, options = {}) {
   if (env.CLOUD_SYNC_MODE !== 'local') {
     return errorResponse('sync_not_enabled', 503, '云同步服务尚未启用。')
   }
   const body = await readSmallJson(request)
-  const phone = normalizePhone(body?.phone)
+  const identity = otpIdentity(body)
   const challengeId = body?.challengeId
   const code = body?.code
   const deviceId = body?.deviceId
   const platform = body?.platform === undefined ? 'unknown' : body.platform
+  const purpose = options.purpose === 'link' ? 'link' : 'login'
+  const targetAccountId = purpose === 'link' ? options.session?.accountId : null
   if (
-    !phone ||
+    !identity ||
     !isUuid(challengeId) ||
     typeof code !== 'string' ||
     !/^\d{6}$/.test(code) ||
-    !isUuid(deviceId)
+    (purpose === 'login' && !isUuid(deviceId))
   ) {
     return errorResponse('invalid_otp_request', 400, '验证码信息格式不正确。')
+  }
+  if (purpose === 'link' && !targetAccountId) {
+    return errorResponse('unauthorized', 401, '登录会话无效或已过期。')
   }
   if (typeof platform !== 'string' || !PLATFORMS.has(platform)) {
     return errorResponse('invalid_device_platform', 400, '设备类型无效。')
   }
 
   const now = Date.now()
-  const phoneKey = await hmacHex(env, 'PHONE_LOOKUP_HMAC_KEY', `phone:${phone}`)
+  const identityKey = await lookupIdentityKey(env, identity)
   const challenge = await env.DB.prepare(
-    `SELECT id, phone_key, code_digest, expires_at, attempt_count, consumed_at
-     FROM otp_challenges WHERE id = ? AND phone_key = ?`,
+    `SELECT id, identity_type, identity_key, code_digest, expires_at, attempt_count,
+            consumed_at, purpose, target_account_id
+     FROM otp_challenges WHERE id = ? AND identity_type = ? AND identity_key = ?`,
   )
-    .bind(challengeId, phoneKey)
+    .bind(challengeId, identity.channel, identityKey)
     .first()
-  if (!challenge || challenge.consumed_at !== null || challenge.expires_at <= now) {
+  if (
+    !challenge ||
+    challenge.purpose !== purpose ||
+    (purpose === 'link' && challenge.target_account_id !== targetAccountId) ||
+    challenge.consumed_at !== null ||
+    challenge.expires_at <= now
+  ) {
     return errorResponse('otp_invalid_or_expired', 401, '验证码无效或已过期，请重新获取。')
   }
   if (challenge.attempt_count >= OTP_MAX_ATTEMPTS) {
@@ -257,41 +344,97 @@ export async function verifyOtp(request, env) {
   const expectedDigest = await hmacHex(
     env,
     'OTP_CODE_HMAC_KEY',
-    `otp:${challenge.id}:${phoneKey}:${code}`,
+    `otp:${challenge.id}:${identity.channel}:${identityKey}:${code}`,
   )
   if (!secureHexEqual(expectedDigest, challenge.code_digest)) {
     await env.DB.prepare(
       `UPDATE otp_challenges
        SET attempt_count = attempt_count + 1,
            consumed_at = CASE WHEN attempt_count + 1 >= ? THEN ? ELSE consumed_at END
-       WHERE id = ? AND consumed_at IS NULL AND expires_at > ? AND attempt_count < ?`,
+       WHERE id = ? AND identity_type = ? AND identity_key = ?
+         AND consumed_at IS NULL AND expires_at > ? AND attempt_count < ?`,
     )
-      .bind(OTP_MAX_ATTEMPTS, now, challenge.id, now, OTP_MAX_ATTEMPTS)
+      .bind(OTP_MAX_ATTEMPTS, now, challenge.id, identity.channel, identityKey, now, OTP_MAX_ATTEMPTS)
       .run()
     return errorResponse('otp_invalid_or_expired', 401, '验证码无效或已过期，请重新获取。')
   }
 
   const consumed = await env.DB.prepare(
     `UPDATE otp_challenges SET consumed_at = ?
-     WHERE id = ? AND phone_key = ? AND consumed_at IS NULL AND expires_at > ? AND attempt_count < ?`,
+     WHERE id = ? AND identity_type = ? AND identity_key = ? AND purpose = ?
+       AND consumed_at IS NULL AND expires_at > ? AND attempt_count < ?`,
   )
-    .bind(now, challenge.id, phoneKey, now, OTP_MAX_ATTEMPTS)
+    .bind(now, challenge.id, identity.channel, identityKey, purpose, now, OTP_MAX_ATTEMPTS)
     .run()
   if (consumed.meta.changes !== 1) {
     return errorResponse('otp_invalid_or_expired', 401, '验证码无效或已过期，请重新获取。')
   }
 
+  if (purpose === 'link') {
+    const identityConflict = await env.DB.prepare(
+      'SELECT account_id FROM cloud_account_identities WHERE identity_type = ? AND identity_key = ?',
+    ).bind(identity.channel, identityKey).first()
+    if (identityConflict && identityConflict.account_id !== targetAccountId) {
+      return errorResponse('identity_already_linked', 409, '此邮箱或手机号已属于另一个账户，不能自动合并账户。')
+    }
+    const channelConflict = await env.DB.prepare(
+      'SELECT identity_key FROM cloud_account_identities WHERE account_id = ? AND identity_type = ?',
+    ).bind(targetAccountId, identity.channel).first()
+    if (channelConflict && channelConflict.identity_key !== identityKey) {
+      return errorResponse('identity_channel_already_bound', 409, '该账户已经绑定另一个此类登录方式。')
+    }
+    try {
+      await env.DB.prepare(
+        `INSERT INTO cloud_account_identities (account_id, identity_type, identity_key, created_at)
+         VALUES (?, ?, ?, ?) ON CONFLICT(identity_type, identity_key) DO NOTHING`,
+      ).bind(targetAccountId, identity.channel, identityKey, now).run()
+    } catch {
+      const channelClaim = await env.DB.prepare(
+        'SELECT identity_key FROM cloud_account_identities WHERE account_id = ? AND identity_type = ?',
+      ).bind(targetAccountId, identity.channel).first()
+      if (channelClaim) {
+        return errorResponse('identity_channel_already_bound', 409, '该账户已经绑定另一个此类登录方式。')
+      }
+      const owner = await env.DB.prepare(
+        'SELECT account_id FROM cloud_account_identities WHERE identity_type = ? AND identity_key = ?',
+      ).bind(identity.channel, identityKey).first()
+      if (owner && owner.account_id !== targetAccountId) {
+        return errorResponse('identity_already_linked', 409, '此邮箱或手机号已属于另一个账户，不能自动合并账户。')
+      }
+      throw new Error('AUTH_IDENTITY_LINK_FAILED')
+    }
+    const linked = await env.DB.prepare(
+      'SELECT account_id FROM cloud_account_identities WHERE identity_type = ? AND identity_key = ?',
+    ).bind(identity.channel, identityKey).first()
+    if (!linked || linked.account_id !== targetAccountId) {
+      return errorResponse('identity_already_linked', 409, '此邮箱或手机号已属于另一个账户，不能自动合并账户。')
+    }
+    return jsonResponse({ linked: true, channel: identity.channel })
+  }
+
   const accountIdCandidate = crypto.randomUUID()
-  await env.DB.prepare(
-    `INSERT INTO cloud_accounts (id, phone_key, created_at, last_authenticated_at)
-     VALUES (?, ?, ?, ?) ON CONFLICT(phone_key) DO NOTHING`,
-  )
-    .bind(accountIdCandidate, phoneKey, now, now)
-    .run()
-  const account = await env.DB.prepare('SELECT id FROM cloud_accounts WHERE phone_key = ?').bind(phoneKey).first()
-  if (!account) throw new Error('AUTH_ACCOUNT_CREATE_FAILED')
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO cloud_accounts (id, identity_type, identity_key, created_at, last_authenticated_at)
+       SELECT ?, ?, ?, ?, ?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM cloud_account_identities WHERE identity_type = ? AND identity_key = ?
+       )
+       ON CONFLICT(identity_key) DO NOTHING`,
+    ).bind(accountIdCandidate, identity.channel, identityKey, now, now, identity.channel, identityKey),
+    env.DB.prepare(
+      `INSERT INTO cloud_account_identities (account_id, identity_type, identity_key, created_at)
+       SELECT id, ?, ?, ? FROM cloud_accounts WHERE identity_type = ? AND identity_key = ?
+       ON CONFLICT(identity_type, identity_key) DO NOTHING`,
+    ).bind(identity.channel, identityKey, now, identity.channel, identityKey),
+  ])
+  const accountIdentity = await env.DB.prepare(
+    'SELECT account_id FROM cloud_account_identities WHERE identity_type = ? AND identity_key = ?',
+  ).bind(identity.channel, identityKey).first()
+  if (!accountIdentity) throw new Error('AUTH_ACCOUNT_CREATE_FAILED')
+  const accountId = accountIdentity.account_id
   await env.DB.prepare('UPDATE cloud_accounts SET last_authenticated_at = ? WHERE id = ?')
-    .bind(now, account.id)
+    .bind(now, accountId)
     .run()
 
   const name = deviceName(body.deviceName)
@@ -309,25 +452,42 @@ export async function verifyOtp(request, env) {
          platform = excluded.platform,
          last_seen_at = excluded.last_seen_at,
          revoked_at = NULL`,
-    ).bind(account.id, deviceId, name, platform, now, now),
+    ).bind(accountId, deviceId, name, platform, now, now),
     env.DB.prepare(
       `INSERT INTO auth_sessions
          (id, account_id, device_id, token_hash, created_at, expires_at, revoked_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL)`,
-    ).bind(sessionId, account.id, deviceId, tokenHash, now, expiresAt),
+    ).bind(sessionId, accountId, deviceId, tokenHash, now, expiresAt),
     env.DB.prepare(
       `UPDATE cloud_accounts SET primary_device_id = COALESCE(primary_device_id, ?)
        WHERE id = ?`,
-    ).bind(deviceId, account.id),
+    ).bind(deviceId, accountId),
   ])
 
   return jsonResponse({
-    accountId: account.id,
+    accountId,
     deviceId,
     accessToken,
     expiresAt,
     deviceName: name,
     platform,
+  })
+}
+
+export async function listAccountIdentities(env, session) {
+  const result = await env.DB.prepare(
+    `SELECT i.identity_type, i.created_at,
+            CASE WHEN a.identity_type = i.identity_type AND a.identity_key = i.identity_key THEN 1 ELSE 0 END AS is_primary
+     FROM cloud_account_identities i
+     JOIN cloud_accounts a ON a.id = i.account_id
+     WHERE i.account_id = ? ORDER BY i.identity_type`,
+  ).bind(session.accountId).all()
+  return jsonResponse({
+    identities: result.results.map((item) => ({
+      channel: item.identity_type,
+      createdAt: item.created_at,
+      isPrimary: item.is_primary === 1,
+    })),
   })
 }
 

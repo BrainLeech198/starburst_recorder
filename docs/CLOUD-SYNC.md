@@ -1,6 +1,6 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 支持 OTP 模拟、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。完整快照列表与清单携带其 sourceEpoch/revision。副设备首次接入会校验最新同代次快照并与本机数据合并；已有游标时按有界增量同步。两种路径都逐条处理同键分支、应用前导出本机 ZIP 并确认、成功后记录精确游标；也支持“同步后成为主源”。本机成为主源后由现有自动推送流程上传修改。冲突选项出现前不读取整份本机数据，应用前会复核冲突相关的本机修改，待同步队列达到扫描上限时暂停。所有云端路由仍只允许本地模式，真实短信、B2 账户与生产 Cron 尚未配置。真实用户数据不得进入当前试点。
+> 状态：本地 Worker 支持邮箱/手机号 OTP 模拟、可选身份绑定、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。完整快照列表与清单携带其 sourceEpoch/revision。副设备首次接入会校验最新同代次快照并与本机数据合并；已有游标时按有界增量同步。两种路径都逐条处理同键分支、应用前导出本机 ZIP 并确认、成功后记录精确游标；也支持“同步后成为主源”。本机成为主源后由现有自动推送流程上传修改。冲突选项出现前不读取整份本机数据，应用前会复核冲突相关的本机修改，待同步队列达到扫描上限时暂停。所有云端路由仍只允许本地模式；邮件/短信供应商、B2 账户与生产 Cron 尚未配置，App 登录/绑定界面仍待接入双身份 API。真实用户数据不得进入当前试点。
 > 更新：2026-12-06
 
 ## 1. 当前架构与文件边界
@@ -91,26 +91,31 @@
 
 ## 4. 本地验证码原型、账号与设备
 
-本地模式新增了手机号验证码与会话 API，但它只是**本地模拟认证**：不连接短信供应商、不建立真实用户账号；设置页的本地模拟 OTP 登录不发送真实短信，也不改变远端关闭状态。设置页支持显式开启、账户设备/恢复点列表、手动完整备份上传、校验下载和带本机快照保护的 ZIP 恢复导入，也支持副设备首次快照合并、增量同步、分支选择及同步后主源切换。协调器不保存手机号或验证码；验证码验证成功后才持久化会话令牌，启动时验证会话，退出时尽力撤销远端会话并清除本地令牌。设备 ID 是本机随机 UUID，单独保存在 `localStorage`、不随用户备份导出；云同步启用开关与上传检查点保存在 `cloudSyncState` 本机状态表，也不随备份迁移；若设备 ID 存储不可用就停止登录，不临时生成会变化的 ID。旧 `LOCAL_DEV_TOKEN` 仍供既有本地烟测使用，不能复制到 Cloudflare 或 App。平台令牌存储现状：Android 使用 Android Keystore AES-GCM；Electron 使用系统 `safeStorage` 并只在安全后端可用时读写加密令牌；浏览器/PWA 只保存在当前页面内存。任何平台都不把云会话令牌写进 localStorage，明文回退不可用。
+本地模式支持邮箱/手机号验证码与会话 API，但它只是**本地模拟认证**：不连接邮件或短信供应商、不建立真实用户账号；设置页当前尚未接入双身份登录/绑定界面。邮箱按去空格并转小写规范化，手机号仍须 E.164 格式；旧 `{ phone }` 请求形状暂时兼容。D1 只保存带通道区分的 HMAC 身份键，不保存邮箱、手机号或验证码明文。一个账户每种通道最多绑定一个身份；用户先登录，再验证另一身份才能绑定。未绑定的邮箱和手机号分别创建两个账户；已属于另一个账户的身份会拒绝绑定，不自动合并账户、设备或备份数据。身份映射与验证码通道由 `0008_account_identity_channels.sql` 建立。本地模拟 OTP 不发送真实邮件或短信，也不改变远端关闭状态。设备 ID 是本机随机 UUID，单独保存在 `localStorage`、不随用户备份导出；云同步启用开关与上传检查点保存在 `cloudSyncState` 本机状态表，也不随备份迁移；若设备 ID 存储不可用就停止登录，不临时生成会变化的 ID。旧 `LOCAL_DEV_TOKEN` 仍供既有本地烟测使用，不能复制到 Cloudflare 或 App。平台令牌存储现状：Android 使用 Android Keystore AES-GCM；Electron 使用系统 `safeStorage` 并只在安全后端可用时读写加密令牌；浏览器/PWA 只保存在当前页面内存。任何平台都不把云会话令牌写进 localStorage，明文回退不可用。
+
+当前 Worker 身份 API：
 
 | 路由 | 行为 | 限制 |
 | --- | --- | --- |
-| `POST /v1/auth/otp/request` | 输入 E.164 手机号，建立本地模拟验证码挑战 | 6 位、5 分钟有效、60 秒后可重发、每号码每滚动小时 5 次、每 IP 每小时 20 次；本地调试开关打开时响应才带 `debugCode` |
-| `POST /v1/auth/otp/verify` | 校验挑战/验证码/设备信息，创建或复用账户与设备并签发随机 bearer 会话 | 最多 5 次错误尝试，验证码一次性；设备 ID 必须是调用方提供的 UUID |
+| `POST /v1/auth/otp/request` | `{ channel, identifier }` 请求邮箱或手机号本地模拟验证码；旧 `{ phone }` 仍兼容 | 6 位、5 分钟有效、60 秒后可重发、每身份每滚动小时 5 次、每 IP 每小时 20 次；本地调试开关打开时响应才带 `debugCode` |
+| `POST /v1/auth/otp/verify` | 校验挑战/验证码/设备信息，按身份映射查找或创建账户并签发随机 bearer 会话 | 最多 5 次错误尝试，验证码一次性；设备 ID 必须是调用方提供的 UUID |
+| `GET /v1/auth/identities` | 返回当前账户已绑定的通道与主身份标记 | 不返回邮箱、手机号或 HMAC 身份键 |
+| `POST /v1/auth/identities/link/request` | 当前登录会话为待绑定身份请求本地模拟验证码 | 每账户每通道最多一种身份 |
+| `POST /v1/auth/identities/link/verify` | 验证挑战后将该身份关联到当前账户 | 身份已属于其他账户时拒绝，不自动合并账户 |
 | `GET /v1/auth/session` | 返回当前账户、设备与会话过期时间 | 不返回手机号或会话令牌 |
 | `POST /v1/auth/logout` | 立即撤销当前 OTP 会话 | 旧固定本地测试令牌不可撤销；真实 OTP 会话可撤销 |
 
-本地测试用 HMAC 摘要查找账户手机号与限流 IP，D1 不存明文手机号；验证码也只存 HMAC，随机 bearer 令牌只存 SHA-256。`PHONE_LOOKUP_HMAC_KEY`、`IP_RATE_LIMIT_HMAC_KEY`、`OTP_CODE_HMAC_KEY` 可独立配置；本地未配置时由 `LOCAL_DEV_TOKEN` 派生。未来任何远端启用都必须先配置独立随机 Secret，不能沿用本地 fallback。D1 触发器在写入事务内再次执行限流，避免并发请求绕过应用预检查。App 登录协调器还会核对验证码响应的 `deviceId` 与本机持久设备 UUID 一致；不一致时不保存服务器会话令牌。
+本地测试用带通道域分隔的 HMAC 摘要查找邮箱/手机号身份与限流 IP；验证码也只存 HMAC，随机 bearer 令牌只存 SHA-256。`EMAIL_LOOKUP_HMAC_KEY`、`PHONE_LOOKUP_HMAC_KEY`、`IP_RATE_LIMIT_HMAC_KEY`、`OTP_CODE_HMAC_KEY` 可独立配置；本地未配置时由 `LOCAL_DEV_TOKEN` 派生。未来任何远端启用都必须先配置独立随机 Secret，不能沿用本地 fallback。D1 触发器在写入事务内再次执行限流，避免并发请求绕过应用预检查。App 登录协调器还会核对验证码响应的 `deviceId` 与本机持久设备 UUID 一致；不一致时不保存服务器会话令牌。
 
 正式接入前仍必须实现并单独审查：
 
-- 真实短信供应商、费用、模板与签名；生产限流还要结合短信供应商风控，并评估号码被接管/短信拦截风险。
-- 服务端校验短信并签发短期会话；服务端保存手机号到账户 ID 的映射，不保存账户密码。
+- 真实邮件供应商与发件域验证；真实短信供应商、费用、模板与签名；生产限流还要结合服务商风控。当前手机号通道没有短信发送适配器，不能用于真实验证。
+- Worker 远端模式的邮件/短信发送、OTP 消费、账户会话签发与身份绑定仍须针对真实服务商单独审查。
 - 每次请求校验会话、账户、设备和权限；Token 只能放在 Cloudflare Secret 或安全的本机凭据存储里，不能写进 `VITE_*`、源码或日志。
 - 账户设备列表、当前主源和 `sourceEpoch`；切主源必须使旧主源代次失效。
 - 变更级同步使用持久化 outbox、`changeId` 幂等键、`baseRevision` 冲突检测和明确的本机分支处理。ZIP 只作为完整恢复点，不能拿每次全库 ZIP 冒充增量同步。
 
-在上述能力没有完成前，远端数据路由保持关闭，不得让真实用户登录或上传真实记录。2026-12-06 只读检查确认远端 APAC D1 已应用 `0001_upload_protocol.sql`，`0002` 至 `0007` 仍待应用；本地通过不代表这些迁移已审查或可以直接推送到远端。
+在上述能力没有完成前，远端数据路由保持关闭，不得让真实用户登录或上传真实记录。2026-12-06 只读检查确认远端 APAC D1 已应用 `0001_upload_protocol.sql`；`0002` 至 `0008` 仍待应用。本地通过不代表这些迁移已审查或可以直接推送到远端。
 
 ## 5. Cloudflare 资源创建、迁移与部署闸门
 
@@ -163,8 +168,9 @@
 | 路由 | 读写对象 | 作用 |
 | --- | --- | --- |
 | `GET /health` | Worker | 健康状态，不返回账户资料 |
-| `POST /v1/auth/otp/request` | D1 | 本地模拟手机号验证码；无真实短信 |
-| `POST /v1/auth/otp/verify` | D1 | 验证一次性验证码并签发会话令牌 |
+| `POST /v1/auth/otp/request` | D1 | 本地模拟邮箱/手机号验证码；无真实邮件或短信 |
+| `POST /v1/auth/otp/verify` | D1 | 按身份映射验证 OTP 并创建/复用账户，签发会话令牌 |
+| `/v1/auth/identities/*` | D1 | 列出身份、验证后绑定邮箱或手机号；不执行账户合并 |
 | `GET /v1/auth/session` | D1 | 查看当前会话账户/设备/过期时间 |
 | `POST /v1/auth/logout` | D1 | 撤销当前 OTP 会话 |
 | `GET /v1/devices` | D1 | 返回账户设备、主源、sourceEpoch 和远端 revision |
@@ -191,7 +197,7 @@
 
 下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证、本机快照安全闸和恢复 UI/数据库导入已经连接。恢复会替换本机全量数据，且遇到坏记录时拒绝操作。
 
-App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；`cloudSyncRestore.ts` 提供完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认。设置页已接入云端 ZIP 查看、保存、整库恢复和副本同步写入；跨数据库与 localStorage 无法提供单事务回滚，失败时游标不前进，用户可用刚保存的本机 ZIP 恢复。生产手机号短信认证、B2 凭据/桶与公开 Worker 仍未配置。
+App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；`cloudSyncRestore.ts` 提供完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认。设置页已接入云端 ZIP 查看、保存、整库恢复和副本同步写入；跨数据库与 localStorage 无法提供单事务回滚，失败时游标不前进，用户可用刚保存的本机 ZIP 恢复。Worker 的本地认证已支持邮箱/手机号和身份绑定 API，但 App 登录与绑定界面、真实邮件/短信发送、B2 凭据/桶与公开 Worker 仍未配置。
 
 ### D1 数据与对象映射
 
@@ -202,12 +208,13 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `snapshot_upload_parts` | 每个分块编号、SHA-256、大小、ETag 和上传锁状态 | 仅上传中恢复需要；完成后用于审计上传过程，不保存 ZIP 字节 |
 | `account_storage_usage` | 已完成对象和预留空间累计值 | 当前是单实例试点额度表；正式多账户额度需要按账户建模 |
 | `monthly_storage_operations` | UTC 月份下读写尝试计数 | 是应用闸门，不是云服务账单记录 |
-| `cloud_accounts` | 账户 UUID、手机号 HMAC 索引、创建/最近认证时间 | 不保存手机号明文；只在本地认证原型创建 |
-| `otp_challenges` | 手机 HMAC、验证码 HMAC、限流 IP HMAC、过期/尝试/消费状态 | 真实验证码不落库；触发器在本地 D1 内执行限流；只在本地认证原型使用 |
+| `cloud_accounts` | 账户 UUID、主身份通道和 HMAC 键、创建/最近认证时间 | 不保存邮箱或手机号明文；只在本地认证原型创建 |
+| `cloud_account_identities` | 账户与邮箱/手机号通道的 HMAC 身份映射 | 通道/身份唯一；每账户每通道最多一种；只在本地认证原型使用 |
+| `otp_challenges` | 身份通道与 HMAC 键、验证码 HMAC、限流 IP HMAC、用途、绑定目标、过期/尝试/消费状态 | 真实验证码不落库；触发器在本地 D1 内执行限流；只在本地认证原型使用 |
 | `cloud_devices` | 账户与设备 UUID、设备名/平台、首次/最近活动和撤销状态 | 当前支持列表；设备撤销 API 尚未实现 |
 | `auth_sessions` | 账户/设备、令牌 SHA-256、创建/到期/撤销时间 | 不存 bearer 明文；当前 30 天测试会话，只在本地认证原型使用 |
 
-当前对象 key 格式为 `uploads/{accountId}/{snapshotId}.zip`。备份数据只在对象存储里作为完整 ZIP；D1 记录其索引和校验清单。本地迁移已建立账户设备主源版本、七槽指针、回收站和增量批次；远端 D1 目前只应用了 `0001_upload_protocol.sql`，`0002` 至 `0007` 尚未应用。
+当前对象 key 格式为 `uploads/{accountId}/{snapshotId}.zip`。备份数据只在对象存储里作为完整 ZIP；D1 记录其索引和校验清单。本地迁移已建立账户设备主源版本、七槽指针、回收站、增量批次和双身份映射；远端 D1 目前只应用了 `0001_upload_protocol.sql`，`0002` 至 `0008` 尚未应用。
 
 ### 配置与凭据清单
 
@@ -219,7 +226,7 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `B2_KEY_ID` / `B2_APPLICATION_KEY` | 未来 Wrangler secrets | 未设置；不得写入 Git 或前端环境变量 |
 | `LOCAL_DEV_TOKEN` | 忽略的 `.dev.vars` | 只用于回环地址的合成数据测试 |
 | `LOCAL_OTP_DEBUG` | 忽略的 `.dev.vars` | 仅本地显式开启时将模拟验证码回显给烟测；不能放到远端配置 |
-| `PHONE_LOOKUP_HMAC_KEY` / `IP_RATE_LIMIT_HMAC_KEY` / `OTP_CODE_HMAC_KEY` | 未来 Wrangler secrets | 本地原型缺省从 `LOCAL_DEV_TOKEN` 派生；远端正式认证必须分别配置独立密钥 |
+| `EMAIL_LOOKUP_HMAC_KEY` / `PHONE_LOOKUP_HMAC_KEY` / `IP_RATE_LIMIT_HMAC_KEY` / `OTP_CODE_HMAC_KEY` | 未来 Wrangler secrets | 本地原型缺省从 `LOCAL_DEV_TOKEN` 派生；远端正式认证必须分别配置独立密钥 |
 | `APP_ALLOWED_ORIGINS` | Wrangler vars | 远端仅 `https://starburst-recorder.pages.dev` 与 Android `https://localhost`；本地另外允许 Vite 的 `http://localhost:5173`、`http://127.0.0.1:5173` |
 | `VITE_CLOUD_SYNC_API` | 本机 `.env.local` / 构建环境 | App 云同步入口使用的 Worker HTTPS 地址；默认空值，未配置时页面明确显示不可连接；不得把 Token 或密钥放进前端变量 |
 | D1 数据库名与 ID | `worker/cloud-sync/wrangler.jsonc` | 远端试点已建；ID 不是凭据，但迁移时必须记录目标环境 |

@@ -89,6 +89,56 @@ const currentSession = await readJson(await fetch(`${baseUrl}/v1/auth/session`, 
 assert.equal(currentSession.accountId, login.accountId)
 assert.equal(currentSession.deviceId, deviceId)
 
+async function requestIdentityCode(channel, identifier, path = '/v1/auth/otp/request', headers = otpRequestHeaders) {
+  return readJson(await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ channel, identifier }),
+  }))
+}
+
+async function verifyIdentityCode(channel, identifier, challenge, path = '/v1/auth/otp/verify', headers = otpRequestHeaders) {
+  return fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      channel,
+      identifier,
+      challengeId: challenge.challengeId,
+      code: challenge.debugCode,
+      deviceId,
+      deviceName: 'Synthetic smoke device',
+      platform: 'desktop',
+    }),
+  })
+}
+
+const syntheticEmail = `linked-${Date.now()}@example.com`
+const separateEmail = `separate-${Date.now()}@example.com`
+const separateEmailChallenge = await requestIdentityCode('email', separateEmail)
+const separateEmailLogin = await readJson(await verifyIdentityCode('email', separateEmail, separateEmailChallenge))
+assert.notEqual(separateEmailLogin.accountId, login.accountId, 'unlinked email must get its own account')
+
+const linkChallenge = await requestIdentityCode('email', syntheticEmail, '/v1/auth/identities/link/request', jsonHeaders)
+const linkResponse = await verifyIdentityCode(
+  'email',
+  syntheticEmail,
+  linkChallenge,
+  '/v1/auth/identities/link/verify',
+  jsonHeaders,
+)
+assert.equal(linkResponse.status, 200)
+assert.deepEqual(await linkResponse.json(), { linked: true, channel: 'email' })
+const secondEmailLink = await fetch(`${baseUrl}/v1/auth/identities/link/request`, {
+  method: 'POST',
+  headers: jsonHeaders,
+  body: JSON.stringify({ channel: 'email', identifier: `another-${Date.now()}@example.com` }),
+})
+assert.equal(secondEmailLink.status, 409, 'an account can bind at most one identity for each channel')
+assert.equal((await secondEmailLink.json()).error.code, 'identity_channel_already_bound')
+const linkedIdentities = await readJson(await fetch(`${baseUrl}/v1/auth/identities`, { headers: authHeaders }))
+assert.deepEqual(linkedIdentities.identities.map(({ channel }) => channel).sort(), ['email', 'phone'])
+
 const reusedCode = await fetch(`${baseUrl}/v1/auth/otp/verify`, {
   method: 'POST',
   headers: { origin: appOrigin, 'content-type': 'application/json' },

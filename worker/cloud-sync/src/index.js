@@ -24,6 +24,7 @@ import { becomePrimary, listDevices } from './devices.js'
 import {
   currentSessionResponse,
   findOtpSession,
+  listAccountIdentities,
   requestOtp,
   revokeSession,
   verifyOtp,
@@ -124,8 +125,8 @@ async function handleRequest(request, env) {
     return jsonResponse({ ok: true, mode: env.CLOUD_SYNC_MODE === 'local' ? 'local' : 'disabled' })
   }
 
-  // Auth is a local mock only. Keep the entire remote surface closed until a
-  // real SMS provider and production session lifecycle are separately reviewed.
+  // Authentication is still local-only. Keep the remote surface closed until
+  // real email/SMS delivery and the production session lifecycle are reviewed.
   if (env.CLOUD_SYNC_MODE !== 'local') {
     return jsonResponse({ error: { code: 'sync_not_enabled', message: '云同步服务尚未启用。' } }, 503)
   }
@@ -141,6 +142,15 @@ async function handleRequest(request, env) {
     }
     if (request.method === 'POST' && url.pathname === '/v1/auth/logout') {
       return await revokeSession(env, session)
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/auth/identities') {
+      return await listAccountIdentities(env, session)
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/auth/identities/link/request') {
+      return await requestOtp(request, env, { purpose: 'link', session })
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/auth/identities/link/verify') {
+      return await verifyOtp(request, env, { purpose: 'link', session })
     }
 
     if (request.method === 'GET' && url.pathname === '/v1/devices') return await listDevices(env, session)
