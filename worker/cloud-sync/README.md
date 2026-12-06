@@ -6,10 +6,10 @@ This isolated Worker transfers full recovery snapshots and incremental change ZI
 
 - `CLOUD_SYNC_MODE` defaults to `disabled`. Every data endpoint returns `503` unless local development is explicitly enabled.
 - Browser origins are exact-matched against `APP_ALLOWED_ORIGINS`; there is no wildcard, `null`, or credentialed-cookie CORS. Preflight allows only `GET`, `POST`, `PUT`, and `DELETE` with the headers used by the client.
-- Phone authentication is a local mock only: no SMS is sent. The local Worker can issue one-time codes and hashed bearer sessions against its isolated D1 database; the app has transport methods but no login UI or credential persistence. The old `LOCAL_DEV_TOKEN` remains only for the existing synthetic smoke path. Never run local mode against remote bindings or use real diary data.
-- The remote config has no public route and keeps data APIs disabled. No B2 bucket or B2 credentials have been created/configured, and no user data has been uploaded.
-- The remote D1 database has only migration `0001_upload_protocol.sql` applied and contains no user records. Migrations `0002_generic_object_storage.sql` and `0003_phone_otp_auth.sql` have only been applied to the local synthetic smoke database; do not apply them remotely until separately reviewed.
-- The prototype does not send real SMS or automatically schedule app sync. The app has manual recovery point upload/restore and session persistence; Worker batch routes accept incremental archives and expose a revision index, but no app coordinator consumes them yet.
+- Phone authentication remains a local mock only: no SMS is sent. The app has the OTP login UI, platform-specific protected token storage, session resume/logout, device identity, primary/replica roles, incremental push/pull, first-snapshot merge, explicit conflict choices, and pre-apply local ZIP protection. Production authentication is not implemented and remote data routes stay disabled.
+- The remote config has no public route and keeps data APIs disabled. No B2 bucket or credentials have been configured, and no user data has been uploaded.
+- The remote D1 database has `0001_upload_protocol.sql` applied. Read-only `wrangler d1 migrations list --remote` on 2026-12-06 showed `0002` through `0007` still pending. Remote deployment history contains one uploaded Worker version, but it has no public route. Do not apply migrations or publish a route until each migration is reviewed, a recoverable D1 backup is confirmed, and the rollout plan is approved.
+- The primary automatically pushes while the app is active: on local change, network/focus resume, and a 30-second poll. Server-side scheduled recovery snapshots and sync while the app is closed are not configured.
 
 ## Local mock phone authentication
 
@@ -19,7 +19,7 @@ This isolated Worker transfers full recovery snapshots and incremental change ZI
 - D1 stores only an HMAC phone lookup key, HMAC code digest, HMAC IP rate key, and SHA-256 session-token hash. It never stores the raw phone, code, or bearer token.
 - Local HMAC keys derive from `LOCAL_DEV_TOKEN` unless explicit local values are configured. Production must use separate Wrangler Secrets named `PHONE_LOOKUP_HMAC_KEY`, `IP_RATE_LIMIT_HMAC_KEY`, and `OTP_CODE_HMAC_KEY`.
 - `LOCAL_OTP_DEBUG=true` makes the local mock response include `debugCode`, solely for the fake-data HTTP smoke. It is in `.dev.vars.example`; do not add it to `wrangler.jsonc`, deploy it, or use this endpoint for real phone numbers.
-- The app client exposes request/verify/session/logout transport calls, but leaves session persistence to a future secure platform adapter. No UI consumes these calls yet.
+- The settings UI consumes these local-only endpoints. The app persists the resulting session token with Android Keystore, Electron `safeStorage`, or in-memory browser storage; no token is written to `localStorage`.
 
 ## Upload flow
 
