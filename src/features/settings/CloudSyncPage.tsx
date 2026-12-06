@@ -15,6 +15,9 @@ import { CloudSyncClientError as ClientError } from '@/features/cloudSync/cloudS
 import { createCloudSnapshotCheckpointStore } from '@/features/cloudSync/cloudSnapshotCheckpoint'
 import { createCloudBackupArchiveFactory, resumeCloudSnapshotUpload, uploadCloudSnapshot } from '@/features/cloudSync/cloudSnapshotUpload'
 import { exportCloudBackupPayload } from '@/features/cloudSync/cloudBackupData'
+import { acknowledgeCloudSyncChange, readCloudSyncPendingChanges } from '@/features/cloudSync/cloudSyncOutbox'
+import { pushCloudSyncPendingChanges, saveCloudSyncCursor } from '@/features/cloudSync/cloudSyncPush'
+import { subscribeChanges } from '@/core/db/changes'
 import { CloudRestoreGuardError, restoreCloudSnapshotSafely } from '@/features/cloudSync/cloudSyncRestore'
 import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
 import { applyPrefs } from '@/features/settings/userPrefs'
@@ -68,6 +71,7 @@ export default function CloudSyncPage() {
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([])
   const [trash, setTrash] = useState<TrashedSnapshotSummary[]>([])
   const [busy, setBusy] = useState(false)
+  const [autoSyncStatus, setAutoSyncStatus] = useState<'idle' | 'working' | 'synced' | 'baseline' | 'branch' | 'not-primary' | 'error'>('idle')
   const [pendingUpload, setPendingUpload] = useState<RecoverySlot | null>(null)
   const [pendingRestore, setPendingRestore] = useState<{ snapshotId: string; fromTrash: boolean } | null>(null)
   const [snapshotConfirmation, setSnapshotConfirmation] = useState<string | null>(null)
@@ -93,6 +97,68 @@ export default function CloudSyncPage() {
     setSnapshots(nextSnapshots)
     setTrash(nextTrash)
   }, [enabled, runtime])
+
+  useEffect(() => {
+    if (!enabled || !runtime || !session || busy) return
+
+    let active = true
+    let running = false
+    let debounceTimer: number | undefined
+    const owner = { accountId: session.accountId, deviceId: session.deviceId }
+    const changeCheckpoints = createCloudSnapshotCheckpointStore(
+      store,
+      `active-change-upload-v1:${encodeURIComponent(owner.accountId)}:${encodeURIComponent(owner.deviceId)}`,
+    )
+
+    const syncOnce = async () => {
+      if (!active || running || (typeof navigator !== 'undefined' && !navigator.onLine)) return
+      running = true
+      setAutoSyncStatus('working')
+      try {
+        for (let attempt = 0; attempt < 5 && active; attempt += 1) {
+          const result = await pushCloudSyncPendingChanges({
+            client: runtime.client,
+            owner,
+            state: store,
+            checkpoints: changeCheckpoints,
+            pendingChanges: readCloudSyncPendingChanges,
+            acknowledgeChange: acknowledgeCloudSyncChange,
+          })
+          if (result.status === 'not-primary') { setAutoSyncStatus('not-primary'); return }
+          if (result.status === 'baseline-required') { setAutoSyncStatus('baseline'); return }
+          if (result.status === 'branch-required') { setAutoSyncStatus('branch'); return }
+          if (result.status === 'idle') { setAutoSyncStatus('idle'); return }
+          setAutoSyncStatus('synced')
+          if (!result.morePending) break
+        }
+        await refresh()
+      } catch {
+        if (active) setAutoSyncStatus('error')
+      } finally {
+        running = false
+      }
+    }
+
+    const schedule = () => {
+      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer)
+      debounceTimer = window.setTimeout(() => { void syncOnce() }, 1200)
+    }
+    const unsubscribe = subscribeChanges(schedule)
+    const onResume = () => { void syncOnce() }
+    window.addEventListener('online', onResume)
+    window.addEventListener('focus', onResume)
+    const poll = window.setInterval(() => { void syncOnce() }, 30_000)
+    void syncOnce()
+
+    return () => {
+      active = false
+      unsubscribe()
+      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer)
+      window.clearInterval(poll)
+      window.removeEventListener('online', onResume)
+      window.removeEventListener('focus', onResume)
+    }
+  }, [busy, enabled, runtime, session, refresh])
 
   useEffect(() => {
     if (!runtime || !enabled) return
@@ -172,6 +238,7 @@ export default function CloudSyncPage() {
     try {
       const sourceState = { sourceEpoch: devices.sourceEpoch, revision: devices.revision }
       const owner = { accountId: session.accountId, deviceId: session.deviceId }
+      const pendingBeforeSnapshot = await readCloudSyncPendingChanges(500)
       const checkpoint = await checkpoints.load()
       const payload = await exportCloudBackupPayload()
       const archiveTime = checkpoint?.archiveTime ?? Date.now()
@@ -181,18 +248,28 @@ export default function CloudSyncPage() {
         ALL_SECTIONS,
         new Date(archiveTime),
       )
+      let completed: Awaited<ReturnType<typeof uploadCloudSnapshot>>
       if (checkpoint) {
         if (
           checkpoint.owner.accountId !== owner.accountId || checkpoint.owner.deviceId !== owner.deviceId ||
           checkpoint.request.slot !== slot || checkpoint.request.sourceEpoch !== sourceState.sourceEpoch ||
-          checkpoint.request.baseRevision !== sourceState.revision
+          checkpoint.request.baseRevision > sourceState.revision
         ) throw new ClientError('source_state_changed', 409)
-        await resumeCloudSnapshotUpload(runtime.client, owner, checkpoint, createArchive)
+        completed = await resumeCloudSnapshotUpload(runtime.client, owner, checkpoint, createArchive)
       } else {
-        await uploadCloudSnapshot(runtime.client, owner, sourceState, slot, createArchive, checkpoints.save)
+        completed = await uploadCloudSnapshot(runtime.client, owner, sourceState, slot, createArchive, checkpoints.save)
       }
+      for (const change of pendingBeforeSnapshot) await acknowledgeCloudSyncChange(change)
+      await saveCloudSyncCursor(store, {
+        accountId: owner.accountId,
+        deviceId: owner.deviceId,
+        sourceEpoch: sourceState.sourceEpoch,
+        revision: completed.revision,
+        lastSyncedAt: Date.now(),
+      })
       await checkpoints.clear()
       await refresh()
+      setAutoSyncStatus('idle')
       showToast({ message: t('cloudSync.uploadComplete') })
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
@@ -351,6 +428,16 @@ export default function CloudSyncPage() {
             <SettingCard>
               <p className="text-sm text-fg">{session.deviceName} · {session.deviceId === devices.primaryDeviceId ? t('cloudSync.primary') : t('cloudSync.secondary')}</p>
               <p className="mt-2 text-xs text-muted">{t('cloudSync.revision')}: {devices.revision}</p>
+              {autoSyncStatus !== 'idle' && (
+                <p className="mt-2 text-xs text-muted" role="status" aria-live="polite">
+                  {autoSyncStatus === 'working' ? t('cloudSync.autoSyncRunning')
+                    : autoSyncStatus === 'synced' ? t('cloudSync.autoSyncDone')
+                      : autoSyncStatus === 'baseline' ? t('cloudSync.autoSyncBaseline')
+                        : autoSyncStatus === 'branch' ? t('cloudSync.autoSyncBranch')
+                          : autoSyncStatus === 'not-primary' ? t('cloudSync.autoSyncNotPrimary')
+                            : t('cloudSync.errorGeneral')}
+                </p>
+              )}
               <div className="mt-3 border-t border-line pt-2">
                 <p className="mb-1 text-xs text-muted">{t('cloudSync.devices')}</p>
                 {devices.devices.map((device) => (

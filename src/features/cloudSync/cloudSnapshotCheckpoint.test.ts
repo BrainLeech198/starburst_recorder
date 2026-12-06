@@ -45,4 +45,19 @@ describe('cloud snapshot checkpoint store', () => {
     state.value = JSON.stringify({ version: 2, checkpoint })
     expect(await store.load()).toBeNull()
   })
+
+  it('keeps incremental checkpoint identity without persisting any record content', async () => {
+    const state = new MemoryState()
+    const store = createCloudSnapshotCheckpointStore(state, 'active-change-upload-v1')
+    const changeCheckpoint: CloudSnapshotUploadCheckpoint = {
+      ...checkpoint,
+      request: { ...checkpoint.request, archiveKind: 'changes' },
+      session: { ...checkpoint.session, archiveKind: 'changes' },
+      changeIds: ['change-id-1'],
+    }
+    await store.save(changeCheckpoint)
+    expect(await store.load()).toEqual(changeCheckpoint)
+    expect(state.value).toContain('change-id-1')
+    expect(state.value).not.toContain('record')
+  })
 })

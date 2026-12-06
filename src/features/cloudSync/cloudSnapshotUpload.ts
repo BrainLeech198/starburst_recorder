@@ -24,6 +24,8 @@ export interface CloudSnapshotUploadCheckpoint {
   request: UploadRequest
   session: UploadSession
   archiveTime?: number
+  /** IDs only, so a resumed delta can re-read exactly the same outbox values. */
+  changeIds?: string[]
 }
 
 export class CloudSnapshotUploadError extends Error {
@@ -137,14 +139,14 @@ export async function uploadCloudSnapshot(
   slot: RecoverySlot,
   createArchive: BackupZipFactory,
   saveCheckpoint: SaveUploadCheckpoint,
-  archiveKind: 'snapshot' | 'changes' = 'snapshot',
+  options: { archiveKind?: 'snapshot' | 'changes'; changeIds?: string[] } = {},
 ): Promise<CompletedUpload> {
   if (!owner.accountId.trim() || !owner.deviceId.trim()) {
     throw new CloudSnapshotUploadError('checkpoint_owner_mismatch')
   }
   const description = await describeArchive(createArchive)
   const request: UploadRequest = {
-    ...(archiveKind === 'changes' ? { archiveKind } : {}),
+    ...(options.archiveKind === 'changes' ? { archiveKind: options.archiveKind } : {}),
     slot,
     sourceEpoch: sourceState.sourceEpoch,
     baseRevision: sourceState.revision,
@@ -155,6 +157,7 @@ export async function uploadCloudSnapshot(
     owner,
     request,
     session,
+    ...(options.changeIds ? { changeIds: [...options.changeIds] } : {}),
     ...(createArchive.archiveTime === undefined ? {} : { archiveTime: createArchive.archiveTime }),
   }
   try {

@@ -62,7 +62,8 @@ class MockTransport implements CloudSnapshotUploadTransport {
     return {
       snapshotId: 'upload-1', slot: this.checkpoint.request.slot,
       byteLength: this.checkpoint.request.byteLength,
-      manifestSha256: 'a'.repeat(64), etag: 'object-etag', completedAt: 3,
+      manifestSha256: 'a'.repeat(64), revision: this.checkpoint.request.baseRevision + 1,
+      etag: 'object-etag', completedAt: 3,
     }
   }
 

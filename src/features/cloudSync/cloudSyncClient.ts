@@ -81,6 +81,7 @@ export interface CompletedUpload {
   slot: RecoverySlot
   byteLength: number
   manifestSha256: string
+  revision: number
   etag: string
   completedAt: number
   alreadyCompleted?: boolean
@@ -786,6 +787,7 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
       !isPositiveInteger(value.byteLength) ||
       typeof value.manifestSha256 !== 'string' ||
       !SHA256_PATTERN.test(value.manifestSha256) ||
+      !isPositiveInteger(value.revision) ||
       typeof value.etag !== 'string' ||
       !isNonNegativeInteger(value.completedAt)
     ) {
