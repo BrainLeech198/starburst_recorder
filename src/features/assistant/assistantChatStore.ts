@@ -110,7 +110,8 @@ export interface ChatSession {
   forkAt?: number
 }
 
-const SESSIONS_KEY = 'sb_assistant_sessions_v1'
+export const ASSISTANT_SESSIONS_STORAGE_KEY = 'sb_assistant_sessions_v1'
+const SESSIONS_KEY = ASSISTANT_SESSIONS_STORAGE_KEY
 /** 老版本只有一段对话，迁移一次后删掉 */
 const LEGACY_KEY = 'sb_assistant_chat_v1'
 const MAX_MESSAGES = 60
