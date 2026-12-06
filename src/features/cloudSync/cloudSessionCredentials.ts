@@ -87,8 +87,10 @@ export function getCloudSessionCredentialStore(): CloudSessionCredentialStore {
   if (resolvedStore) return resolvedStore
 
   if (desktopBridge()?.isDesktop) {
-    // Electron support is added through its own safeStorage bridge. Until then, fail closed.
-    resolvedStore = unavailableStore
+    const desktop = desktopBridge()
+    resolvedStore = desktop?.cloudSession
+      ? createSecureCloudSessionCredentialStore(desktop.cloudSession)
+      : unavailableStore
   } else if (Capacitor.isNativePlatform()) {
     if (Capacitor.getPlatform() === 'android') {
       resolvedStore = createSecureCloudSessionCredentialStore({

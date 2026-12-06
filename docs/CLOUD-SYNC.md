@@ -79,7 +79,7 @@
 
 ## 4. 本地验证码原型、账号与设备
 
-本地模式新增了手机号验证码与会话 API，但它只是**本地模拟认证**：不连接短信供应商、不建立真实用户账号、不接入 App 设置页，也不改变远端关闭状态。旧 `LOCAL_DEV_TOKEN` 仍供既有本地烟测使用，不能复制到 Cloudflare 或 App。App 登录尚未接入。平台令牌存储现状：Android 已有由 Android Keystore AES-GCM 加密的 Capacitor 存储接口；浏览器/PWA 只保存在当前页面内存；Electron 的系统 `safeStorage` 适配仍待实现。任何平台都不把云会话令牌写进 localStorage。
+本地模式新增了手机号验证码与会话 API，但它只是**本地模拟认证**：不连接短信供应商、不建立真实用户账号、不接入 App 设置页，也不改变远端关闭状态。旧 `LOCAL_DEV_TOKEN` 仍供既有本地烟测使用，不能复制到 Cloudflare 或 App。App 登录尚未接入。平台令牌存储现状：Android 使用 Android Keystore AES-GCM；Electron 使用系统 `safeStorage` 并只在安全后端可用时读写加密令牌；浏览器/PWA 只保存在当前页面内存。任何平台都不把云会话令牌写进 localStorage，明文回退不可用。
 
 | 路由 | 行为 | 限制 |
 | --- | --- | --- |

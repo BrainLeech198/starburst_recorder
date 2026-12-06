@@ -48,6 +48,11 @@ contextBridge.exposeInMainWorld('desktop', {
     call: (method, args) => ipcRenderer.invoke('db:call', method, args),
     path: () => ipcRenderer.invoke('db:path'),
   },
+  cloudSession: {
+    getAccessToken: () => ipcRenderer.invoke('cloud-session:get'),
+    setAccessToken: (accessToken) => ipcRenderer.invoke('cloud-session:set', accessToken),
+    clearAccessToken: () => ipcRenderer.invoke('cloud-session:clear'),
+  },
   // 快速记一笔的小窗：记完自己关掉，并顺手通知其他窗口刷新
   quick: {
     close: () => ipcRenderer.invoke('quick:close'),

@@ -120,6 +120,12 @@ export interface DesktopBridge {
   }
   /** 其他窗口写了数据时触发；返回退订函数 */
   onDbChanged: (listener: () => void) => () => void
+  /** OS-encrypted cloud session token; the renderer receives only explicit get/set/clear calls. */
+  cloudSession: {
+    getAccessToken: () => Promise<string | null>
+    setAccessToken: (token: string) => Promise<void>
+    clearAccessToken: () => Promise<void>
+  }
   /** 用系统浏览器打开 https 链接 */
   openExternal: (url: string) => Promise<boolean>
   /** 清理临时缓存：HTTP 缓存与已下载的更新安装包 */

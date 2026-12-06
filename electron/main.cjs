@@ -14,6 +14,7 @@ const {
   Menu,
   screen,
   session,
+  safeStorage,
 } = require('electron')
 const path = require('node:path')
 const nodeUrl = require('node:url')
@@ -21,6 +22,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const { Readable } = require('node:stream')
 const { createDatabase } = require('./database.cjs')
+const { createCloudCredentialStore } = require('./cloudCredentialStore.cjs')
 const { isAllowedDownloadUrl, isInstallerName, resolveInstallerPath, INSTALLER_OR_PARTIAL } = require('./updateGuards.cjs')
 const log = require('./log.cjs')
 
@@ -612,6 +614,45 @@ function getDatabase() {
 // 渲染进程只有这一个入口，方法名由 database.cjs 的白名单兜底
 ipcMain.handle('db:call', (_event, method, args) => getDatabase().call(method, args))
 ipcMain.handle('db:path', () => getDatabase().file)
+
+let cloudCredentialStore = null
+function getCloudCredentialStore() {
+  if (!cloudCredentialStore) {
+    cloudCredentialStore = createCloudCredentialStore({
+      safeStorage,
+      filePath: path.join(app.getPath('userData'), 'cloud-session.enc'),
+      platform: process.platform,
+    })
+  }
+  return cloudCredentialStore
+}
+
+function requireTrustedCloudSessionSender(event) {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('Untrusted cloud session request.')
+  }
+  try {
+    const senderUrl = new URL(event.senderFrame.url)
+    if (senderUrl.protocol !== 'app:' || senderUrl.hostname !== 'starburst') {
+      throw new Error('Untrusted cloud session request.')
+    }
+  } catch {
+    throw new Error('Untrusted cloud session request.')
+  }
+}
+
+ipcMain.handle('cloud-session:get', (event) => {
+  requireTrustedCloudSessionSender(event)
+  return getCloudCredentialStore().getAccessToken()
+})
+ipcMain.handle('cloud-session:set', (event, token) => {
+  requireTrustedCloudSessionSender(event)
+  return getCloudCredentialStore().setAccessToken(token)
+})
+ipcMain.handle('cloud-session:clear', (event) => {
+  requireTrustedCloudSessionSender(event)
+  return getCloudCredentialStore().clearAccessToken()
+})
 
 /**
  * 检查更新：主进程代取 Release JSON（没有 CORS，也跟系统代理走）。
