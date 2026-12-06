@@ -20,6 +20,7 @@
 | `src/features/cloudSync/cloudSyncOutbox.ts` | 合并读取 SQLite/Dexie 与 localStorage 待同步项，并按变更 ID 确认 |
 | `src/features/cloudSync/cloudSyncChangeArchive.ts` | 将 outbox 批次编码为带版本信封的 ZIP；图片沿用 ZIP 媒体文件，不内联到请求 JSON |
 | `src/features/cloudSync/cloudSyncPush.ts` | 校验主设备、代次和 revision，按批上传并只确认服务器完成的变化 |
+| `src/features/cloudSync/CloudSyncAutoSyncProvider.tsx` | App 根层的主源自动推送；仅在用户启用且会话有效时订阅本地变更、联网/焦点恢复和 30 秒轮询，手动操作期间暂停 |
 | `src/features/cloudSync/cloudSyncPull.ts` | 有界下载连续批次并校验 ZIP、分块与 revision 信封；识别本机同记录待同步分支 |
 | `src/features/cloudSync/cloudSyncMerge.ts` | 生成纯数据合并计划；重复记录要求选择本机或云端，支持数据、删除、偏好和助手会话 |
 | `src/features/cloudSync/cloudSyncApply.ts` | 导出完整本机 ZIP 并等待保存确认后，才允许进入应用回调 |
@@ -42,7 +43,7 @@
 后续目标：App 本机数据库 → 持久化 outbox / ZIP → CloudSyncProvider → Cloudflare Worker → D1 元数据 + 私有 B2 完整 ZIP 对象
 ```
 
-当前 Worker 支持完整 ZIP 恢复点，以及独立增量 ZIP 批次的上传、账户范围索引、版本连续性检查、清单读取和对象流式下载。增量对象不会进入七个恢复槽或回收站；批次断档或遇到完整快照造成的版本跳跃时，接口要求客户端先比较完整恢复点。App 侧主设备自动推送、首次快照基线合并、有限批次下载/校验、同键分支规划和安全应用构件已实现。无游标副设备选择最新的同代次完整快照，将其中可识别的记录、偏好和助手会话作为合成云端 upsert，与本机现有内容一起规划；快照里缺少的键不推断为删除，删除只由后续增量 tombstone 表达。副设备在写入前必须把完整本机 ZIP 导出到文件；浏览器或分享平台仅启动保存时仍要求用户确认。数据库变更会在同一事务内写入记录、硬删除和清理对应 outbox；偏好与助手会话随后写入，不在云端应用时制造反向 outbox。跨 SQLite/IndexedDB 与 localStorage 无法组成同一事务；任何中途失败都不推进同步游标，可从已导出的本机 ZIP 恢复。
+当前 Worker 支持完整 ZIP 恢复点，以及独立增量 ZIP 批次的上传、账户范围索引、版本连续性检查、清单读取和对象流式下载。增量对象不会进入七个恢复槽或回收站；批次断档或遇到完整快照造成的版本跳跃时，接口要求客户端先比较完整恢复点。App 根层的主源自动推送在用户启用且会话有效时运行：本地变更延迟约 1.2 秒触发、每 30 秒轮询，并在联网或页面恢复焦点时重试；设置页手动上传、恢复或切换操作期间暂停。App 侧首次快照基线合并、有限批次下载/校验、同键分支规划和安全应用构件已实现。无游标副设备选择最新的同代次完整快照，将其中可识别的记录、偏好和助手会话作为合成云端 upsert，与本机现有内容一起规划；快照里缺少的键不推断为删除，删除只由后续增量 tombstone 表达。副设备在写入前必须把完整本机 ZIP 导出到文件；浏览器或分享平台仅启动保存时仍要求用户确认。数据库变更会在同一事务内写入记录、硬删除和清理对应 outbox；偏好与助手会话随后写入，不在云端应用时制造反向 outbox。跨 SQLite/IndexedDB 与 localStorage 无法组成同一事务；任何中途失败都不推进同步游标，可从已导出的本机 ZIP 恢复。
 
 ## 2. 不可破坏的数据安全规则
 

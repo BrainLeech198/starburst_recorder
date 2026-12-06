@@ -2868,7 +2868,7 @@ export const ko: Record<MessageKey, string> = {
   'cloudSync.enabled': "클라우드 동기화 켜짐",
   'cloudSync.disabled': "클라우드 동기화 꺼짐",
   'cloudSync.endpointUnavailable': "클라우드 서비스 주소가 설정되지 않아 이 빌드에서는 연결할 수 없습니다.",
-  'cloudSync.noAutomaticSync': "주 기기는 로컬 변경 사항을 자동 업로드합니다. 복제 기기는 주 기기로 전환할지 선택하기 전에 클라우드에서 동기화해야 합니다. 첫 증분 동기화 전에 전체 복원 지점을 복원하세요.",
+  'cloudSync.noAutomaticSync': "주 기기는 로컬 변경 사항을 자동 업로드합니다. 복제 기기는 최신 클라우드 스냅샷을 병합하고 동기화한 다음 주 기기로 전환할지 선택할 수 있습니다.",
   'cloudSync.autoSyncRunning': "로컬 변경 사항을 동기화하는 중…",
   'cloudSync.autoSyncDone': "로컬 변경 사항을 클라우드에 동기화했습니다.",
   'cloudSync.autoSyncBaseline': "로컬과 클라우드의 기준을 만들려면 먼저 전체 즉시 복구 지점을 업로드하세요.",

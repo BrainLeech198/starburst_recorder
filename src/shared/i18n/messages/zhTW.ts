@@ -2859,7 +2859,7 @@ export const zhTW: Record<MessageKey, string> = {
   'cloudSync.enabled': "雲端同步已開啟",
   'cloudSync.disabled': "雲端同步已關閉",
   'cloudSync.endpointUnavailable': "尚未設定雲端服務位址；目前版本無法連線。",
-  'cloudSync.noAutomaticSync': "主源會自動上傳本機修改；副本裝置需要先同步雲端，再選擇是否切換為主源。首次同步前請先從雲端還原一個完整還原點。",
+  'cloudSync.noAutomaticSync': "主源會自動上傳本機修改；副本裝置可先合併雲端快照並同步，再選擇是否切換為主源。",
   'cloudSync.autoSyncRunning': "正在同步本機修改…",
   'cloudSync.autoSyncDone': "本機修改已同步至雲端。",
   'cloudSync.autoSyncBaseline': "首次同步前，請先上傳完整即時還原點，建立本機與雲端基線。",

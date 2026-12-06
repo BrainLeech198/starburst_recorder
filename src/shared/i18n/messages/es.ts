@@ -2899,7 +2899,7 @@ export const es: Record<MessageKey, string> = {
   'cloudSync.enabled': "Sincronización activada",
   'cloudSync.disabled': "Sincronización desactivada",
   'cloudSync.endpointUnavailable': "La dirección del servicio en la nube no está configurada; esta versión no puede conectarse.",
-  'cloudSync.noAutomaticSync': "El dispositivo principal sube los cambios locales automáticamente. Los dispositivos secundarios deben sincronizarse desde la nube antes de elegir si pasan a ser el principal. Restaura un punto de recuperación completo antes de la primera sincronización incremental.",
+  'cloudSync.noAutomaticSync': "El dispositivo principal sube los cambios locales automáticamente. Un dispositivo secundario puede combinar la instantánea más reciente de la nube y sincronizarse antes de decidir si pasa a ser el principal.",
   'cloudSync.autoSyncRunning': "Sincronizando cambios locales…",
   'cloudSync.autoSyncDone': "Los cambios locales se sincronizaron con la nube.",
   'cloudSync.autoSyncBaseline': "Sube primero un punto de recuperación instantáneo completo para establecer la base local y la nube.",

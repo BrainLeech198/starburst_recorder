@@ -2856,7 +2856,7 @@ export const fr: Record<MessageKey, string> = {
   'cloudSync.enabled': "Synchronisation cloud activée",
   'cloudSync.disabled': "Synchronisation cloud désactivée",
   'cloudSync.endpointUnavailable': "L’adresse du service cloud n’est pas configurée ; cette version ne peut pas se connecter.",
-  'cloudSync.noAutomaticSync': "L’appareil principal envoie automatiquement les modifications locales. Les appareils secondaires doivent d’abord se synchroniser depuis le cloud avant de choisir s’ils deviennent principaux. Restaurez un point complet avant la première synchronisation incrémentielle.",
+  'cloudSync.noAutomaticSync': "L’appareil principal envoie automatiquement les modifications locales. Un appareil secondaire peut fusionner le dernier instantané du cloud et se synchroniser avant de choisir s’il devient principal.",
   'cloudSync.autoSyncRunning': "Synchronisation des modifications locales…",
   'cloudSync.autoSyncDone': "Les modifications locales ont été synchronisées avec le cloud.",
   'cloudSync.autoSyncBaseline': "Envoyez d’abord un point de restauration instantané complet pour établir la base locale et cloud.",

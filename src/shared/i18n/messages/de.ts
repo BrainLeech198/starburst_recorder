@@ -2851,7 +2851,7 @@ export const de: Record<MessageKey, string> = {
   'cloudSync.enabled': "Cloud-Synchronisierung ist aktiv",
   'cloudSync.disabled': "Cloud-Synchronisierung ist deaktiviert",
   'cloudSync.endpointUnavailable': "Die Cloud-Dienstadresse ist nicht konfiguriert; dieser Build kann keine Verbindung herstellen.",
-  'cloudSync.noAutomaticSync': "Das Hauptgerät lädt lokale Änderungen automatisch hoch. Zweitgeräte sollten zuerst aus der Cloud synchronisieren und danach entscheiden, ob sie Hauptgerät werden. Stelle vor der ersten inkrementellen Synchronisierung einen vollständigen Wiederherstellungspunkt wieder her.",
+  'cloudSync.noAutomaticSync': "Das Hauptgerät lädt lokale Änderungen automatisch hoch. Ein Zweitgerät kann zuerst den neuesten Cloud-Snapshot zusammenführen und synchronisieren, bevor es entscheidet, ob es zum Hauptgerät wird.",
   'cloudSync.autoSyncRunning': "Lokale Änderungen werden synchronisiert…",
   'cloudSync.autoSyncDone': "Lokale Änderungen wurden mit der Cloud synchronisiert.",
   'cloudSync.autoSyncBaseline': "Lade zuerst einen vollständigen Sofort-Wiederherstellungspunkt hoch, um die lokale und die Cloud-Basis festzulegen.",

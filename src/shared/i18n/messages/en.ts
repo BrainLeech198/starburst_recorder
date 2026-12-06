@@ -2947,7 +2947,7 @@ export const en: Record<MessageKey, string> = {
   'cloudSync.enabled': "Cloud sync is on",
   'cloudSync.disabled': "Cloud sync is off",
   'cloudSync.endpointUnavailable': "The cloud service address is not configured. This build cannot connect to the cloud.",
-  'cloudSync.noAutomaticSync': "The primary uploads local edits automatically. Replica devices should sync from the cloud before choosing whether to become primary. Restore a full recovery point before the first incremental sync.",
+  'cloudSync.noAutomaticSync': "The primary uploads local edits automatically. A replica can merge the latest cloud snapshot and sync before choosing whether to become primary.",
   'cloudSync.autoSyncRunning': "Syncing local changes…",
   'cloudSync.autoSyncDone': "Local changes synced to the cloud.",
   'cloudSync.autoSyncBaseline': "Upload a full instant recovery point first to establish the local and cloud baseline.",

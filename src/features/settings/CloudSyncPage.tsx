@@ -16,13 +16,12 @@ import { createCloudSnapshotCheckpointStore } from '@/features/cloudSync/cloudSn
 import { createCloudBackupArchiveFactory, resumeCloudSnapshotUpload, uploadCloudSnapshot } from '@/features/cloudSync/cloudSnapshotUpload'
 import { exportCloudBackupPayload } from '@/features/cloudSync/cloudBackupData'
 import { acknowledgeCloudSyncChange, readCloudSyncPendingChanges } from '@/features/cloudSync/cloudSyncOutbox'
-import { loadCloudSyncCursor, pushCloudSyncPendingChanges, saveCloudSyncCursor } from '@/features/cloudSync/cloudSyncPush'
+import { loadCloudSyncCursor, saveCloudSyncCursor } from '@/features/cloudSync/cloudSyncPush'
 import { syncCloudReplicaOnce } from '@/features/cloudSync/cloudSyncReplica'
 import { CloudSyncReplicaPartialError, CloudSyncReplicaPrimaryCursorError } from '@/features/cloudSync/cloudSyncReplica'
 import type { CloudSyncConflictChoiceVersion } from '@/features/cloudSync/cloudSyncReplica'
 import type { CloudSyncConflictChoice, CloudSyncMergeConflict } from '@/features/cloudSync/cloudSyncMerge'
 import { applyCloudSyncDatabaseChanges, applyCloudSyncLocalStorageChanges } from '@/features/cloudSync/cloudSyncLocalApply'
-import { subscribeChanges } from '@/core/db/changes'
 import { CloudRestoreGuardError, restoreCloudSnapshotSafely } from '@/features/cloudSync/cloudSyncRestore'
 import { CloudSyncApplyGuardError } from '@/features/cloudSync/cloudSyncApply'
 import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
@@ -31,6 +30,12 @@ import { importChatSessions } from '@/features/assistant/assistantChatStore'
 import { saveBinaryStreamFile, describeSave } from '@/platform/saveFile'
 import { desktopBridge } from '@/platform/desktop'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
+import {
+  notifyCloudSyncStateChanged,
+  notifyCloudSyncSessionChanged,
+  notifyCloudSyncUiBusy,
+  useCloudSyncAutoSyncStatus,
+} from '@/features/cloudSync/cloudSyncAutoSyncContext'
 
 const ENABLED_KEY = 'cloud-sync-enabled-v1'
 const CLOUD_API = ((import.meta.env.VITE_CLOUD_SYNC_API as string | undefined) ?? '').trim()
@@ -102,8 +107,9 @@ export default function CloudSyncPage() {
   const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof runtime>['client']['getDevices']>> | null>(null)
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([])
   const [trash, setTrash] = useState<TrashedSnapshotSummary[]>([])
-  const [busy, setBusy] = useState(false)
-  const [autoSyncStatus, setAutoSyncStatus] = useState<'idle' | 'working' | 'synced' | 'baseline' | 'branch' | 'not-primary' | 'error'>('idle')
+  const [busy, setBusyState] = useState(false)
+  const autoSyncStatus = useCloudSyncAutoSyncStatus()
+  const operationBusy = busy || autoSyncStatus === 'working'
   const [pendingUpload, setPendingUpload] = useState<RecoverySlot | null>(null)
   const [pendingRestore, setPendingRestore] = useState<{ snapshotId: string; fromTrash: boolean } | null>(null)
   const [snapshotConfirmation, setSnapshotConfirmation] = useState<string | null>(null)
@@ -117,6 +123,11 @@ export default function CloudSyncPage() {
   const deviceId = useMemo(() => {
     try { return getCloudSyncDeviceId() } catch { return null }
   }, [])
+
+  function setBusy(next: boolean) {
+    setBusyState(next)
+    notifyCloudSyncUiBusy(next)
+  }
 
   useEffect(() => {
     let active = true
@@ -137,66 +148,9 @@ export default function CloudSyncPage() {
   }, [enabled, runtime])
 
   useEffect(() => {
-    if (!enabled || !runtime || !session || busy) return
-
-    let active = true
-    let running = false
-    let debounceTimer: number | undefined
-    const owner = { accountId: session.accountId, deviceId: session.deviceId }
-    const changeCheckpoints = createCloudSnapshotCheckpointStore(
-      store,
-      `active-change-upload-v1:${encodeURIComponent(owner.accountId)}:${encodeURIComponent(owner.deviceId)}`,
-    )
-
-    const syncOnce = async () => {
-      if (!active || running || (typeof navigator !== 'undefined' && !navigator.onLine)) return
-      running = true
-      setAutoSyncStatus('working')
-      try {
-        for (let attempt = 0; attempt < 5 && active; attempt += 1) {
-          const result = await pushCloudSyncPendingChanges({
-            client: runtime.client,
-            owner,
-            state: store,
-            checkpoints: changeCheckpoints,
-            pendingChanges: readCloudSyncPendingChanges,
-            acknowledgeChange: acknowledgeCloudSyncChange,
-          })
-          if (result.status === 'not-primary') { setAutoSyncStatus('not-primary'); return }
-          if (result.status === 'baseline-required') { setAutoSyncStatus('baseline'); return }
-          if (result.status === 'branch-required') { setAutoSyncStatus('branch'); return }
-          if (result.status === 'idle') { setAutoSyncStatus('idle'); return }
-          setAutoSyncStatus('synced')
-          if (!result.morePending) break
-        }
-        await refresh()
-      } catch {
-        if (active) setAutoSyncStatus('error')
-      } finally {
-        running = false
-      }
-    }
-
-    const schedule = () => {
-      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer)
-      debounceTimer = window.setTimeout(() => { void syncOnce() }, 1200)
-    }
-    const unsubscribe = subscribeChanges(schedule)
-    const onResume = () => { void syncOnce() }
-    window.addEventListener('online', onResume)
-    window.addEventListener('focus', onResume)
-    const poll = window.setInterval(() => { void syncOnce() }, 30_000)
-    void syncOnce()
-
-    return () => {
-      active = false
-      unsubscribe()
-      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer)
-      window.clearInterval(poll)
-      window.removeEventListener('online', onResume)
-      window.removeEventListener('focus', onResume)
-    }
-  }, [busy, enabled, runtime, session, refresh])
+    if (autoSyncStatus !== 'synced' || !enabled || busy) return
+    void refresh().catch(() => undefined)
+  }, [autoSyncStatus, busy, enabled, refresh])
 
   useEffect(() => {
     if (!runtime || !enabled) return
@@ -216,6 +170,7 @@ export default function CloudSyncPage() {
     try {
       await store.setCloudSyncState(ENABLED_KEY, String(next))
       setEnabled(next)
+      notifyCloudSyncStateChanged()
       if (!next) { setSession(null); setDevices(null); setSnapshots([]); setTrash([]) }
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
@@ -223,7 +178,7 @@ export default function CloudSyncPage() {
   }
 
   async function requestCode() {
-    if (!runtime || busy) return
+    if (!runtime || operationBusy) return
     setBusy(true)
     try {
       setChallenge(await runtime.auth.requestOtp(phone))
@@ -234,7 +189,7 @@ export default function CloudSyncPage() {
   }
 
   async function signIn() {
-    if (!runtime || !challenge || !deviceId || busy) return
+    if (!runtime || !challenge || !deviceId || operationBusy) return
     setBusy(true)
     try {
       const login = await runtime.auth.verifyOtp(phone, challenge.challengeId, code, {
@@ -247,6 +202,7 @@ export default function CloudSyncPage() {
         platform: devicePlatform(),
       })
       setSession(login)
+      notifyCloudSyncSessionChanged(login)
       setChallenge(null)
       setCode('')
       await refresh()
@@ -256,18 +212,19 @@ export default function CloudSyncPage() {
   }
 
   async function signOut() {
-    if (!runtime || busy) return
+    if (!runtime || operationBusy) return
     setBusy(true)
     try {
       await runtime.auth.logout()
       setSession(null); setDevices(null); setSnapshots([]); setTrash([])
+      notifyCloudSyncSessionChanged(null)
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
     } finally { setBusy(false) }
   }
 
   async function upload(slot: RecoverySlot) {
-    if (!runtime || !session || busy || !devices) return
+    if (!runtime || !session || operationBusy || !devices) return
     if (devices.primaryDeviceId !== session.deviceId) {
       showToast({ message: t('cloudSync.primaryOnly') })
       return
@@ -307,7 +264,6 @@ export default function CloudSyncPage() {
       })
       await checkpoints.clear()
       await refresh()
-      setAutoSyncStatus('idle')
       showToast({ message: t('cloudSync.uploadComplete') })
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
@@ -315,7 +271,7 @@ export default function CloudSyncPage() {
   }
 
   async function download(snapshotId: string) {
-    if (!runtime || busy) return
+    if (!runtime || operationBusy) return
     setBusy(true)
     try {
       const archive = await runtime.client.downloadSnapshot(snapshotId)
@@ -331,7 +287,7 @@ export default function CloudSyncPage() {
   }
 
   async function downloadFromTrash(snapshotId: string) {
-    if (!runtime || busy) return
+    if (!runtime || operationBusy) return
     setBusy(true)
     try {
       const archive = await runtime.client.downloadTrashedSnapshot(snapshotId)
@@ -392,7 +348,7 @@ export default function CloudSyncPage() {
     choices = replicaChoices,
     choiceVersions = replicaChoiceVersions,
   ) {
-    if (!runtime || !session || !devices || busy) return
+    if (!runtime || !session || !devices || operationBusy) return
     setBusy(true)
     setReplicaWorking(true)
     setReplicaMode(mode)
@@ -625,7 +581,7 @@ export default function CloudSyncPage() {
                   </div>
                 ))}
               </div>
-              <button type="button" disabled={busy} onClick={() => void signOut()} className="mt-3 rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.signOut')}</button>
+              <button type="button" disabled={operationBusy} onClick={() => void signOut()} className="mt-3 rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.signOut')}</button>
             </SettingCard>
           </SettingGroup>
 
@@ -656,7 +612,7 @@ export default function CloudSyncPage() {
                                 <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs text-fg">{conflictValue(change, t)}</pre>
                                 <button
                                   type="button"
-                                  disabled={busy}
+                                  disabled={operationBusy}
                                   aria-pressed={replicaChoices[conflict.key] === choice}
                                   onClick={() => {
                                     setReplicaChoices((previous) => ({ ...previous, [conflict.key]: choice }))
@@ -684,15 +640,15 @@ export default function CloudSyncPage() {
                     >{t('cloudSync.replicaContinue')}</button>
                   </>
                 ) : replicaMode ? (
-                  <button type="button" disabled={busy} onClick={() => void syncReplica()} className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                  <button type="button" disabled={operationBusy} onClick={() => void syncReplica()} className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
                     {t('cloudSync.replicaContinue')}
                   </button>
                 ) : (
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" disabled={busy} onClick={() => void syncReplica('replica')} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">
+                    <button type="button" disabled={operationBusy} onClick={() => void syncReplica('replica')} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">
                       {t('cloudSync.replicaSync')}
                     </button>
-                    <button type="button" disabled={busy} onClick={() => void syncReplica('promote')} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                    <button type="button" disabled={operationBusy} onClick={() => void syncReplica('promote')} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
                       {t('cloudSync.replicaPromote')}
                     </button>
                   </div>
@@ -708,7 +664,7 @@ export default function CloudSyncPage() {
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" disabled={busy || devices.primaryDeviceId !== session.deviceId} onClick={() => setPendingUpload('instant')} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{t('cloudSync.uploadInstant')}</button>
                 <button type="button" disabled={busy || devices.primaryDeviceId !== session.deviceId} onClick={() => setPendingUpload('manual')} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.uploadManual')}</button>
-                <button type="button" disabled={busy} onClick={() => { setBusy(true); void refresh().catch((error) => showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })).finally(() => setBusy(false)) }} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.refresh')}</button>
+                <button type="button" disabled={operationBusy} onClick={() => { setBusy(true); void refresh().catch((error) => showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })).finally(() => setBusy(false)) }} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.refresh')}</button>
               </div>
             </SettingCard>
           </SettingGroup>
@@ -719,8 +675,8 @@ export default function CloudSyncPage() {
               {snapshots.length === 0 ? <p className="text-sm text-muted">{t('cloudSync.emptySnapshots')}</p> : snapshots.map((snapshot) => (
                 <div key={snapshot.snapshotId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
                   <span className="min-w-0 flex-1 text-sm text-fg">{t(SLOT_LABELS[snapshot.slot])} · {formatTime(snapshot.completedAt, locale)}</span>
-                  <button type="button" disabled={busy} onClick={() => void download(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
-                  <button type="button" disabled={busy} onClick={() => setPendingRestore({ snapshotId: snapshot.snapshotId, fromTrash: false })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
+                  <button type="button" disabled={operationBusy} onClick={() => void download(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
+                  <button type="button" disabled={operationBusy} onClick={() => setPendingRestore({ snapshotId: snapshot.snapshotId, fromTrash: false })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
                 </div>
               ))}
             </SettingCard>
@@ -731,8 +687,8 @@ export default function CloudSyncPage() {
               {trash.length === 0 ? <p className="text-sm text-muted">{t('cloudSync.emptySnapshots')}</p> : trash.map((snapshot) => (
                 <div key={snapshot.snapshotId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
                   <span className="min-w-0 flex-1 text-sm text-fg">{t(SLOT_LABELS[snapshot.slot])} · {t('cloudSync.expires', { date: formatTime(snapshot.expiresAt, locale) })}</span>
-                  <button type="button" disabled={busy} onClick={() => void downloadFromTrash(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
-                  <button type="button" disabled={busy} onClick={() => setPendingRestore({ snapshotId: snapshot.snapshotId, fromTrash: true })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
+                  <button type="button" disabled={operationBusy} onClick={() => void downloadFromTrash(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
+                  <button type="button" disabled={operationBusy} onClick={() => setPendingRestore({ snapshotId: snapshot.snapshotId, fromTrash: true })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
                 </div>
               ))}
             </SettingCard>

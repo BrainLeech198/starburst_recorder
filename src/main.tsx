@@ -6,6 +6,7 @@ import { CareModeProvider } from './shared/care/CareModeProvider'
 import { BallProvider } from './app/providers/BallProvider'
 import { ToastProvider } from './app/providers/ToastProvider'
 import { UpdateProvider } from './features/update/UpdateProvider'
+import CloudSyncAutoSyncProvider from './features/cloudSync/CloudSyncAutoSyncProvider'
 import { I18nProvider } from './shared/i18n/I18nProvider'
 import { router } from './app/router'
 import { desktopBridge } from './platform/desktop'
@@ -40,7 +41,9 @@ createRoot(document.getElementById('root')!).render(
           <BallProvider>
             <ToastProvider>
               <UpdateProvider>
-                <RouterProvider router={router} />
+                <CloudSyncAutoSyncProvider>
+                  <RouterProvider router={router} />
+                </CloudSyncAutoSyncProvider>
               </UpdateProvider>
             </ToastProvider>
           </BallProvider>

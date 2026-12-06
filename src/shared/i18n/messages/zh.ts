@@ -2865,7 +2865,7 @@ export const zh = {
   'cloudSync.enabled': "云同步已开启",
   'cloudSync.disabled': "云同步已关闭",
   'cloudSync.endpointUnavailable': "云端服务地址尚未配置；当前版本不能连接云端。",
-  'cloudSync.noAutomaticSync': "主源会自动上传本机修改；副本设备需要先同步云端，再选择是否切换为主源。首次同步前请先从云端恢复一个完整恢复点。",
+  'cloudSync.noAutomaticSync': "主源会自动上传本机修改；副本设备可先合并云端快照并同步，再选择是否切换为主源。",
   'cloudSync.autoSyncRunning': "正在同步本机修改…",
   'cloudSync.autoSyncDone': "本机修改已同步到云端。",
   'cloudSync.autoSyncBaseline': "首次同步前，请先上传完整即时恢复点，建立本机与云端基线。",

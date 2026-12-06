@@ -2874,7 +2874,7 @@ export const ja: Record<MessageKey, string> = {
   'cloudSync.enabled': "クラウド同期はオン",
   'cloudSync.disabled': "クラウド同期はオフ",
   'cloudSync.endpointUnavailable': "クラウドサービスの接続先が未設定のため、このビルドでは接続できません。",
-  'cloudSync.noAutomaticSync': "メイン端末はローカルの変更を自動アップロードします。複製端末はメイン端末になるか選ぶ前に、クラウドから同期してください。初回の差分同期前に完全な復元ポイントを復元してください。",
+  'cloudSync.noAutomaticSync': "メイン端末はローカルの変更を自動アップロードします。複製端末は最新のクラウドスナップショットを統合して同期した後、メイン端末になるか選べます。",
   'cloudSync.autoSyncRunning': "ローカルの変更を同期しています…",
   'cloudSync.autoSyncDone': "ローカルの変更をクラウドに同期しました。",
   'cloudSync.autoSyncBaseline': "最初に完全な即時復元ポイントをアップロードして、ローカルとクラウドの基準を作成してください。",
