@@ -160,8 +160,10 @@
 | `POST /v1/auth/otp/verify` | D1 | 验证一次性验证码并签发会话令牌 |
 | `GET /v1/auth/session` | D1 | 查看当前会话账户/设备/过期时间 |
 | `POST /v1/auth/logout` | D1 | 撤销当前 OTP 会话 |
+| `GET /v1/devices` | D1 | 返回账户设备、主源、sourceEpoch 和远端 revision |
+| `POST /v1/devices/primary` | D1 | 当前设备按用户已查看的 sourceEpoch/revision 条件申请主源 |
 | `GET /v1/quota` | D1 | 项目级空间预留和读写计数 |
-| `POST /v1/uploads` | D1 + 对象存储 | 预留空间并启动 multipart 会话 |
+| `POST /v1/uploads` | D1 + 对象存储 | 仅当前主源可基于 sourceEpoch/baseRevision 预留并启动上传 |
 | `PUT /v1/uploads/{id}/parts/{n}` | D1 + 对象存储 | 校验并写入一个分块 |
 | `GET /v1/uploads/{id}` | D1 | 查询上传状态 |
 | `POST /v1/uploads/{id}/complete` | D1 + 对象存储 | 完成 ZIP 对象并确认长度与元数据 |
@@ -169,6 +171,8 @@
 | `GET /v1/snapshots` | D1 | 只列当前会话账户的已完成快照，最多 100 条 |
 | `GET /v1/snapshots/{id}` | D1 | 返回分块清单和 manifest，供客户端下载后校验 |
 | `GET /v1/snapshots/{id}/download` | D1 + 对象存储 | 校验账户、状态、长度、ETag 和对象元数据后流式返回 ZIP |
+
+上传创建时，D1 触发器原子校验设备仍为当前主源且版本与账户一致；完成时再次校验，只有基于当前 revision 完成的快照才会推进 revision。上传期间发生切主源或另一备份先完成时，迟到的上传会返回 409，留在临时状态并按过期清理，不会出现在恢复点列表。
 
 下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证和本机快照安全闸已实现，但尚未连接实际恢复 UI 与数据库导入。
 

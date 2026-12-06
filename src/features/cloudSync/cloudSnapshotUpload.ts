@@ -133,6 +133,7 @@ async function sendParts(
 export async function uploadCloudSnapshot(
   client: CloudSnapshotUploadTransport,
   owner: { accountId: string; deviceId: string },
+  sourceState: { sourceEpoch: number; revision: number },
   slot: RecoverySlot,
   createArchive: BackupZipFactory,
   saveCheckpoint: SaveUploadCheckpoint,
@@ -141,7 +142,12 @@ export async function uploadCloudSnapshot(
     throw new CloudSnapshotUploadError('checkpoint_owner_mismatch')
   }
   const description = await describeArchive(createArchive)
-  const request: UploadRequest = { slot, ...description }
+  const request: UploadRequest = {
+    slot,
+    sourceEpoch: sourceState.sourceEpoch,
+    baseRevision: sourceState.revision,
+    ...description,
+  }
   const session = await client.createUpload(request)
   const checkpoint: CloudSnapshotUploadCheckpoint = {
     owner,

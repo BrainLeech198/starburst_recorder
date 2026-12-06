@@ -9,6 +9,7 @@ import {
   uploadPart,
 } from './uploads.js'
 import { downloadSnapshot, getSnapshotManifest, listSnapshots } from './snapshots.js'
+import { becomePrimary, listDevices } from './devices.js'
 import {
   currentSessionResponse,
   findOtpSession,
@@ -129,6 +130,11 @@ async function handleRequest(request, env) {
     }
     if (request.method === 'POST' && url.pathname === '/v1/auth/logout') {
       return await revokeSession(env, session)
+    }
+
+    if (request.method === 'GET' && url.pathname === '/v1/devices') return await listDevices(env, session)
+    if (request.method === 'POST' && url.pathname === '/v1/devices/primary') {
+      return await becomePrimary(request, env, session)
     }
 
     if (request.method === 'GET' && url.pathname === '/v1/quota') return await getQuota(env)

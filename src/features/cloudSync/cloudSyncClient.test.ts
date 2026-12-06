@@ -38,6 +38,29 @@ function clientWith(fetchImpl: typeof fetch, getAccessToken: () => string | null
 }
 
 describe('cloud sync HTTP client', () => {
+  it('reads device source state and promotes the current device with compare-and-set fields', async () => {
+    const calls: Array<{ url: string; body: unknown }> = []
+    const state = {
+      primaryDeviceId: 'device-a', sourceEpoch: 4, revision: 9,
+      devices: [{
+        deviceId: 'device-a', deviceName: 'Phone', platform: 'android',
+        firstSeenAt: 1, lastSeenAt: 2, revokedAt: null, isPrimary: true,
+      }],
+    }
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : null })
+      return Response.json(state)
+    }) as unknown as typeof fetch
+    const client = clientWith(fetchImpl)
+
+    expect(await client.getDevices()).toEqual(state)
+    expect(await client.becomePrimary({ sourceEpoch: 4, revision: 9 })).toEqual(state)
+    expect(calls.map(({ url, body }) => [url, body])).toEqual([
+      ['https://cloud.example.test/v1/devices', null],
+      ['https://cloud.example.test/v1/devices/primary', { expectedSourceEpoch: 4, expectedRevision: 9 }],
+    ])
+  })
+
   it('requests and verifies a phone OTP without forwarding an old session token', async () => {
     const calls: Array<{ url: string; headers: Headers; body: unknown }> = []
     const challengeId = '00000000-0000-4000-8000-000000000001'
@@ -135,6 +158,8 @@ describe('cloud sync HTTP client', () => {
 
     const session = await clientWith(fetchImpl).createUpload({
       slot: 'instant',
+      sourceEpoch: 1,
+      baseRevision: 0,
       byteLength: bytes.byteLength,
       partSha256: [partSha256],
     })
@@ -145,6 +170,8 @@ describe('cloud sync HTTP client', () => {
     expect(requestInit?.cache).toBe('no-store')
     expect(JSON.parse(String(requestInit?.body))).toEqual({
       slot: 'instant',
+      sourceEpoch: 1,
+      baseRevision: 0,
       byteLength: bytes.byteLength,
       partSha256: [partSha256],
     })

@@ -315,6 +315,10 @@ export async function verifyOtp(request, env) {
          (id, account_id, device_id, token_hash, created_at, expires_at, revoked_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL)`,
     ).bind(sessionId, account.id, deviceId, tokenHash, now, expiresAt),
+    env.DB.prepare(
+      `UPDATE cloud_accounts SET primary_device_id = COALESCE(primary_device_id, ?)
+       WHERE id = ?`,
+    ).bind(deviceId, account.id),
   ])
 
   return jsonResponse({

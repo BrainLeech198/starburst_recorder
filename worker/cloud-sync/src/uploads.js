@@ -29,8 +29,8 @@ export function jsonResponse(body, status = 200) {
   })
 }
 
-function errorResponse(code, status, message) {
-  return jsonResponse({ error: { code, message } }, status)
+function errorResponse(code, status, message, extra = {}) {
+  return jsonResponse({ error: { code, message, ...extra } }, status)
 }
 
 async function readSmallJson(request, maximumBytes = 256 * 1024) {
@@ -103,10 +103,14 @@ export async function startUpload(request, env, session) {
   const byteLength = body.byteLength
   const partHashes = body.partSha256
   const slot = body.slot
+  const sourceEpoch = body.sourceEpoch
+  const baseRevision = body.baseRevision
   if (
     !Number.isSafeInteger(byteLength) ||
     byteLength <= 0 ||
     byteLength > MAX_STORAGE_BYTES ||
+    !Number.isSafeInteger(sourceEpoch) || sourceEpoch < 1 ||
+    !Number.isSafeInteger(baseRevision) || baseRevision < 0 ||
     !SLOT_KEYS.has(slot) ||
     !Array.isArray(partHashes)
   ) {
@@ -128,8 +132,9 @@ export async function startUpload(request, env, session) {
     await env.DB.prepare(
       `INSERT INTO snapshot_uploads (
          id, account_id, device_id, slot, object_key, expected_bytes, part_size,
-         part_count, part_hashes_json, manifest_sha256, status, created_at, cleanup_after
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?)`,
+         part_count, part_hashes_json, manifest_sha256, status, created_at, cleanup_after,
+         source_epoch, base_revision
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -144,9 +149,17 @@ export async function startUpload(request, env, session) {
         manifestSha256,
         now,
         cleanupAfter,
+        sourceEpoch,
+        baseRevision,
       )
       .run()
   } catch (error) {
+    if (error instanceof Error && error.message.includes('SOURCE_STATE_CHANGED')) {
+      const state = await env.DB.prepare(
+        'SELECT primary_device_id AS primaryDeviceId, source_epoch AS sourceEpoch, revision FROM cloud_accounts WHERE id = ?',
+      ).bind(session.accountId).first()
+      return errorResponse('source_state_changed', 409, '主源或远端版本已变化，请重新同步后再上传。', state ?? {})
+    }
     if (error instanceof Error && error.message.includes('QUOTA_STORAGE')) {
       return responseForQuotaError()
     }
@@ -383,13 +396,24 @@ async function commitCompletedUpload(env, upload, object) {
     return errorResponse('object_validation_failed', 503, '云端对象与清单不符；系统保留该上传及配额，不会替换已有恢复点。')
   }
 
-  const result = await env.DB.prepare(
+  let result
+  try {
+    result = await env.DB.prepare(
     `UPDATE snapshot_uploads
      SET status = 'completed', object_etag = ?, completed_at = ?, cleanup_after = 0
      WHERE id = ? AND account_id = ? AND status = 'finalizing'`,
-  )
+    )
     .bind(object.httpEtag, Date.now(), upload.id, upload.account_id)
     .run()
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('SOURCE_STATE_CHANGED')) {
+      const state = await env.DB.prepare(
+        'SELECT primary_device_id AS primaryDeviceId, source_epoch AS sourceEpoch, revision FROM cloud_accounts WHERE id = ?',
+      ).bind(upload.account_id).first()
+      return errorResponse('source_state_changed', 409, '上传期间主源或远端版本已变化；该对象不会成为可恢复备份。', state ?? {})
+    }
+    throw error
+  }
 
   if (result.meta.changes !== 1) {
     const current = await findUpload(env.DB, upload.id, upload.account_id)
@@ -403,6 +427,7 @@ async function commitCompletedUpload(env, upload, object) {
     slot: upload.slot,
     byteLength: upload.expected_bytes,
     manifestSha256: upload.manifest_sha256,
+    revision: (upload.committed_revision ?? upload.base_revision + 1),
     etag: object.httpEtag,
     completedAt: Date.now(),
   })
@@ -417,6 +442,7 @@ export async function completeUpload(env, session, uploadId) {
       slot: upload.slot,
       byteLength: upload.expected_bytes,
       manifestSha256: upload.manifest_sha256,
+      revision: upload.committed_revision ?? upload.base_revision + 1,
       etag: upload.object_etag,
       completedAt: upload.completed_at,
       alreadyCompleted: true,

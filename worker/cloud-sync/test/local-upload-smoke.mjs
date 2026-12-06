@@ -109,10 +109,17 @@ assert.equal(legacySession.accountId, 'local-pilot-account', 'the old local smok
 
 async function beginUpload(bytes) {
   const digest = sha256(bytes)
+  const deviceState = await readJson(await fetch(`${baseUrl}/v1/devices`, { headers: authHeaders }))
   const response = await fetch(`${baseUrl}/v1/uploads`, {
     method: 'POST',
     headers: jsonHeaders,
-    body: JSON.stringify({ slot: 'instant', byteLength: bytes.byteLength, partSha256: [digest] }),
+    body: JSON.stringify({
+      slot: 'instant',
+      sourceEpoch: deviceState.sourceEpoch,
+      baseRevision: deviceState.revision,
+      byteLength: bytes.byteLength,
+      partSha256: [digest],
+    }),
   })
   return { upload: await readJson(response), digest }
 }
@@ -157,6 +164,18 @@ const completed = await readJson(await fetch(`${baseUrl}/v1/uploads/${upload.upl
   headers: authHeaders,
 }))
 assert.equal(completed.snapshotId, upload.uploadId)
+assert.equal(completed.revision, 1, 'accepted snapshots advance the account revision')
+
+const staleUpload = await fetch(`${baseUrl}/v1/uploads`, {
+  method: 'POST',
+  headers: jsonHeaders,
+  body: JSON.stringify({
+    slot: 'instant', sourceEpoch: 1, baseRevision: 0,
+    byteLength: archive.byteLength, partSha256: [sha256(archive)],
+  }),
+})
+assert.equal(staleUpload.status, 409, 'a stale primary source cannot create a replacement snapshot')
+assert.equal((await staleUpload.json()).error.code, 'source_state_changed')
 
 const snapshots = await readJson(await fetch(`${baseUrl}/v1/snapshots`, { headers: authHeaders }))
 assert.ok(snapshots.snapshots.some((snapshot) => snapshot.snapshotId === upload.uploadId))

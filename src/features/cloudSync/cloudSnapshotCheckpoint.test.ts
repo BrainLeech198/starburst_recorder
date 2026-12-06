@@ -13,7 +13,7 @@ class MemoryState implements CloudSyncStateStore {
 const checkpoint: CloudSnapshotUploadCheckpoint = {
   owner: { accountId: 'account-1', deviceId: 'device-1' },
   archiveTime: 1_796_551_200_000,
-  request: { slot: 'instant', byteLength: 3, partSha256: ['a'.repeat(64)] },
+  request: { slot: 'instant', sourceEpoch: 1, baseRevision: 0, byteLength: 3, partSha256: ['a'.repeat(64)] },
   session: {
     uploadId: 'upload-1',
     slot: 'instant',

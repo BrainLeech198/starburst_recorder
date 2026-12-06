@@ -26,6 +26,23 @@ export interface SnapshotSummary {
   completedAt: number
 }
 
+export interface CloudDevice {
+  deviceId: string
+  deviceName: string
+  platform: 'web' | 'android' | 'desktop' | 'unknown'
+  firstSeenAt: number
+  lastSeenAt: number
+  revokedAt: number | null
+  isPrimary: boolean
+}
+
+export interface CloudDeviceState {
+  primaryDeviceId: string | null
+  sourceEpoch: number
+  revision: number
+  devices: CloudDevice[]
+}
+
 export interface SnapshotManifest extends SnapshotSummary {
   partSize: number
   partCount: number
@@ -35,6 +52,8 @@ export interface SnapshotManifest extends SnapshotSummary {
 
 export interface UploadRequest {
   slot: RecoverySlot
+  sourceEpoch: number
+  baseRevision: number
   byteLength: number
   partSha256: string[]
 }
@@ -526,6 +545,8 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
   async function createUpload(input: UploadRequest): Promise<UploadSession> {
     if (
       !isSlot(input.slot) ||
+      !isPositiveInteger(input.sourceEpoch) ||
+      !Number.isSafeInteger(input.baseRevision) || input.baseRevision < 0 ||
       !isPositiveInteger(input.byteLength) ||
       !Array.isArray(input.partSha256) ||
       input.partSha256.length !== Math.ceil(input.byteLength / CLOUD_SYNC_PART_SIZE_BYTES) ||
@@ -554,6 +575,41 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
       throw new CloudSyncClientError('invalid_upload_response')
     }
     return value as unknown as UploadSession
+  }
+
+  async function getDevices(): Promise<CloudDeviceState> {
+    const response = await request('/v1/devices')
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      !(typeof value.primaryDeviceId === 'string' || value.primaryDeviceId === null) ||
+      !isPositiveInteger(value.sourceEpoch) ||
+      typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 0 ||
+      !Array.isArray(value.devices)
+    ) throw new CloudSyncClientError('invalid_device_state')
+    return value as unknown as CloudDeviceState
+  }
+
+  async function becomePrimary(expected: { sourceEpoch: number; revision: number }): Promise<CloudDeviceState> {
+    if (!isPositiveInteger(expected.sourceEpoch) || !Number.isSafeInteger(expected.revision) || expected.revision < 0) {
+      throw new CloudSyncClientError('invalid_source_state')
+    }
+    const response = await request('/v1/devices/primary', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ expectedSourceEpoch: expected.sourceEpoch, expectedRevision: expected.revision }),
+    })
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      !(typeof value.primaryDeviceId === 'string' || value.primaryDeviceId === null) ||
+      !isPositiveInteger(value.sourceEpoch) ||
+      typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 0 ||
+      !Array.isArray(value.devices)
+    ) throw new CloudSyncClientError('invalid_device_state')
+    return value as unknown as CloudDeviceState
   }
 
   async function uploadPart(uploadId: string, partNumber: number, bytes: Uint8Array): Promise<UploadedPart> {
@@ -642,6 +698,8 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     getSnapshotManifest,
     downloadSnapshot,
     createUpload,
+    getDevices,
+    becomePrimary,
     uploadPart,
     getUpload,
     completeUpload,
