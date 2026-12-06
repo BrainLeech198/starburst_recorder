@@ -7,8 +7,8 @@ This isolated Worker transfers complete ZIP snapshots to private object storage.
 - `CLOUD_SYNC_MODE` defaults to `disabled`. Every data endpoint returns `503` unless local development is explicitly enabled.
 - The only implemented authentication is a local bearer token from `.dev.vars`. Phone OTP, real account sessions, and device registration are not implemented. Never run local mode against remote bindings or use real diary data.
 - The remote config has no public route and keeps data APIs disabled. No B2 bucket or B2 credentials have been created/configured, and no user data has been uploaded.
-- The remote D1 database has only migration `0001_upload_protocol.sql` applied and contains no user records. Migration `0002_generic_object_storage.sql` is forward-only and has only been prepared for local validation; do not apply it remotely until separately reviewed.
-- The prototype does not assign/rotate the seven recovery slots, download or restore a snapshot, or connect to the app UI.
+- The remote D1 database has only migration `0001_upload_protocol.sql` applied and contains no user records. Migration `0002_generic_object_storage.sql` has been applied only to the local synthetic smoke database; do not apply it remotely until separately reviewed.
+- The prototype does not assign/rotate the seven recovery slots, connect to the app UI, validate a downloaded archive inside the app, or restore data into the app database. It can list and stream completed snapshots from the Worker API.
 
 ## Upload flow
 
@@ -16,7 +16,9 @@ This isolated Worker transfers complete ZIP snapshots to private object storage.
 2. `POST /v1/uploads` reserves capacity in D1 before asking the configured object-storage adapter to start a multipart upload.
 3. `PUT /v1/uploads/{id}/parts/{number}` checks exact part size and SHA-256 before writing it. A previously confirmed identical part returns its existing ETag without another provider write.
 4. `POST /v1/uploads/{id}/complete` requires every part, reconciles an already-completed object after a lost response, checks final size and manifest metadata, then commits the capacity reservation in D1.
-5. A new snapshot always uses a new object key. Failed or abandoned multipart uploads cannot replace a completed recovery point. The hourly cleanup attempts explicit aborts; a B2 bucket must also have a lifecycle rule that aborts incomplete multipart uploads after seven days. If cleanup or object validation is uncertain, the Worker keeps the reservation instead of claiming the bytes were removed.
+5. A new snapshot always uses a new object key. Failed or abandoned multipart uploads cannot replace a completed recovery point. A `scheduled()` cleanup handler attempts explicit aborts, but no Cron trigger is currently configured. A B2 bucket must also have a lifecycle rule that aborts incomplete multipart uploads after seven days. If cleanup or object validation is uncertain, the Worker keeps the reservation instead of claiming the bytes were removed.
+6. `GET /v1/snapshots` and `GET /v1/snapshots/{id}` only expose completed snapshots belonging to the authenticated account. The manifest endpoint returns ordered part digests for client verification.
+7. `GET /v1/snapshots/{id}/download` reads the completed object and validates its size, ETag, and custom metadata against D1 before streaming the body. It never returns a public object URL or buffers the whole ZIP in Worker memory.
 
 The manifest digest commits to total byte length, fixed part size, and the ordered list of part digests. The Worker verifies each part. ZIP CRC32 remains the archive reader's responsibility during restore; a multipart ETag is not treated as a whole-file SHA-256.
 
@@ -48,12 +50,15 @@ $env:CLOUD_SYNC_TEST_TOKEN = '<the same local-only token from .dev.vars>'
 node worker/cloud-sync/test/local-upload-smoke.mjs
 ```
 
-The adapter unit test uses synthetic credentials and a mocked Fetch response. The HTTP smoke creates a synthetic ZIP in memory and tests checksum rejection, retry idempotence, completion, cancellation, and quota accounting. Neither test accesses a B2 account, remote Cloudflare resources, or app data. Stop Wrangler after the smoke check. Do not add `.dev.vars` or local runtime state to Git.
+The adapter unit test uses synthetic credentials and mocked Fetch responses. The HTTP smoke creates a synthetic ZIP in memory and tests checksum rejection, retry idempotence, completion, account-scoped listing, manifest retrieval, exact byte-for-byte download, cancellation, and quota accounting. Neither test accesses a B2 account, remote Cloudflare resources, or app data. Stop Wrangler after the smoke check. Do not add `.dev.vars` or local runtime state to Git.
 
 ## Current endpoints
 
 - `GET /health` — reports whether local mode is enabled; contains no account or user data.
 - `GET /v1/quota` — local pilot usage and application limits.
+- `GET /v1/snapshots` — newest completed snapshots for the current account (up to 100).
+- `GET /v1/snapshots/{id}` — manifest and ordered part hashes; incomplete and unknown IDs return `404`.
+- `GET /v1/snapshots/{id}/download` — streams a completed ZIP after checking its D1 size, ETag, and metadata. The app must still verify each part and ZIP CRC before restore.
 - `POST /v1/uploads` — JSON body: `{ "slot": "instant", "byteLength": 123, "partSha256": ["<64 lowercase hex chars>"] }`.
 - `PUT /v1/uploads/{id}/parts/{number}` — raw bytes and `X-Chunk-SHA256` header.
 - `GET /v1/uploads/{id}` — upload status.
@@ -61,3 +66,12 @@ The adapter unit test uses synthetic credentials and a mocked Fetch response. Th
 - `DELETE /v1/uploads/{id}` — aborts an unfinished upload; cannot delete a completed snapshot.
 
 All `/v1/*` calls require `Authorization: Bearer <LOCAL_DEV_TOKEN>` locally and remain disabled outside local mode.
+
+## Service inventory and migration
+
+- The Worker is the only public API boundary. D1 stores snapshot metadata, upload/part state, and conservative quota counters; object storage contains one full ZIP per completed snapshot.
+- Object keys currently use `uploads/{accountId}/{snapshotId}.zip`. Keep this mapping and snapshot IDs when copying data between providers.
+- Provider-specific request signing and object reads/writes belong in `src/objectStorage.js`. Local R2 is only a test binding; the remote config currently selects B2 but has no endpoint, bucket, or secrets.
+- Current D1 tables are `snapshot_uploads`, `snapshot_upload_parts`, `account_storage_usage`, and `monthly_storage_operations`. There are no production account/device/primary-source/revision tables yet.
+- For migration, pause writes, export D1 metadata, copy each full object by key, compare size and saved part hashes, run an isolated upload/list/manifest/download round trip, then switch the Worker. Keep the source objects and D1 until the owner verifies the destination. Never record secrets in this document.
+- The concrete resource status, configuration names, route table, and migration checklist live in [`docs/CLOUD-SYNC.md`](../../docs/CLOUD-SYNC.md#6-服务结构与迁移记录).

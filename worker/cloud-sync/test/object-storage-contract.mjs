@@ -27,6 +27,13 @@ test('B2 adapter signs and completes a multipart object then verifies metadata w
       'x-amz-meta-expectedbytes': '3',
       'x-amz-meta-uploadid': 'snapshot-123',
     }),
+    response('zip', 200, {
+      'content-length': '3',
+      etag: '"object-etag"',
+      'x-amz-meta-manifestsha256': 'a'.repeat(64),
+      'x-amz-meta-expectedbytes': '3',
+      'x-amz-meta-uploadid': 'snapshot-123',
+    }),
   ]
   const storage = new B2SnapshotStorage({
     ...credentials,
@@ -68,7 +75,11 @@ test('B2 adapter signs and completes a multipart object then verifies metadata w
   assert.equal(object.size, 3)
   assert.equal(object.httpEtag, '"object-etag"')
   assert.equal(object.customMetadata.uploadId, 'snapshot-123')
-  assert.equal(calls.length, 4)
+  const downloaded = await storage.get('uploads/account/file+name.zip')
+  assert.equal(calls[4].method, 'GET')
+  assert.equal(await new Response(downloaded.body).text(), 'zip')
+  assert.equal(downloaded.size, 3)
+  assert.equal(calls.length, 5)
 })
 
 test('B2 abort treats an already expired multipart upload as safely aborted', async () => {
@@ -77,6 +88,11 @@ test('B2 abort treats an already expired multipart upload as safely aborted', as
     fetchImpl: async () => response('<Error><Code>NoSuchUpload</Code></Error>', 404),
   })
   await assert.doesNotReject(storage.resumeMultipartUpload('uploads/a.zip', 'expired-upload').abort())
+})
+
+test('B2 download returns missing objects without exposing provider errors', async () => {
+  const storage = new B2SnapshotStorage({ ...credentials, fetchImpl: async () => response('', 404) })
+  assert.equal(await storage.get('uploads/missing.zip'), null)
 })
 
 test('B2 errors do not expose response bodies or credentials', async () => {

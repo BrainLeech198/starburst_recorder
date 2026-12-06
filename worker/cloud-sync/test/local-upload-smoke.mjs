@@ -45,6 +45,11 @@ const initialQuota = await readJson(await fetch(`${baseUrl}/v1/quota`, { headers
 const { upload, digest } = await beginUpload(archive)
 assert.equal(upload.partCount, 1, 'the synthetic ZIP should fit in one part')
 
+const incompleteManifest = await fetch(`${baseUrl}/v1/snapshots/${upload.uploadId}`, { headers: authHeaders })
+assert.equal(incompleteManifest.status, 404, 'an incomplete upload must not appear as a recoverable snapshot')
+const incompleteDownload = await fetch(`${baseUrl}/v1/snapshots/${upload.uploadId}/download`, { headers: authHeaders })
+assert.equal(incompleteDownload.status, 404, 'an incomplete upload must never return archive bytes')
+
 const corrupted = archive.slice()
 corrupted[0] ^= 0xff
 const badPartResponse = await fetch(`${baseUrl}/v1/uploads/${upload.uploadId}/parts/1`, {
@@ -72,6 +77,19 @@ const completed = await readJson(await fetch(`${baseUrl}/v1/uploads/${upload.upl
 }))
 assert.equal(completed.snapshotId, upload.uploadId)
 
+const snapshots = await readJson(await fetch(`${baseUrl}/v1/snapshots`, { headers: authHeaders }))
+assert.ok(snapshots.snapshots.some((snapshot) => snapshot.snapshotId === upload.uploadId))
+
+const manifest = await readJson(await fetch(`${baseUrl}/v1/snapshots/${upload.uploadId}`, { headers: authHeaders }))
+assert.equal(manifest.partSha256[0], digest)
+assert.equal(manifest.manifestSha256, upload.manifestSha256)
+
+const downloadResponse = await fetch(`${baseUrl}/v1/snapshots/${upload.uploadId}/download`, { headers: authHeaders })
+assert.equal(downloadResponse.status, 200)
+assert.equal(downloadResponse.headers.get('content-type'), 'application/zip')
+assert.equal(downloadResponse.headers.get('x-snapshot-id'), upload.uploadId)
+assert.deepEqual(Buffer.from(await downloadResponse.arrayBuffer()), Buffer.from(archive))
+
 const completedState = await readJson(await fetch(`${baseUrl}/v1/uploads/${upload.uploadId}`, { headers: authHeaders }))
 assert.equal(completedState.status, 'completed')
 
@@ -88,9 +106,16 @@ assert.equal(abortResponse.status, 204)
 
 const cancelledState = await readJson(await fetch(`${baseUrl}/v1/uploads/${cancelled.upload.uploadId}`, { headers: authHeaders }))
 assert.equal(cancelledState.status, 'aborted')
+const cancelledDownload = await fetch(`${baseUrl}/v1/snapshots/${cancelled.upload.uploadId}/download`, { headers: authHeaders })
+assert.equal(cancelledDownload.status, 404, 'a cancelled upload must never be downloadable')
+
+const missingSnapshot = await fetch(`${baseUrl}/v1/snapshots/00000000-0000-4000-8000-000000000000/download`, {
+  headers: authHeaders,
+})
+assert.equal(missingSnapshot.status, 404, 'unknown snapshot IDs must not reveal object keys or bytes')
 
 const finalQuota = await readJson(await fetch(`${baseUrl}/v1/quota`, { headers: authHeaders }))
 assert.equal(finalQuota.storageBytes, quotaAfterCompletion.storageBytes)
 assert.equal(finalQuota.reservedBytes, quotaAfterCompletion.reservedBytes)
 
-console.log(`Local upload smoke passed: ${archive.byteLength} synthetic ZIP bytes, checksum rejection, idempotent retry, completion, cancellation, and quota release.`)
+console.log(`Local snapshot smoke passed: ${archive.byteLength} synthetic ZIP bytes, checksum rejection, retry, completion, listing, manifest, exact download, cancellation, and quota release.`)

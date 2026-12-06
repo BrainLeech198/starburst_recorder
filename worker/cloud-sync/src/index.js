@@ -8,6 +8,7 @@ import {
   startUpload,
   uploadPart,
 } from './uploads.js'
+import { downloadSnapshot, getSnapshotManifest, listSnapshots } from './snapshots.js'
 
 const encoder = new TextEncoder()
 
@@ -48,7 +49,18 @@ export default {
 
     try {
       if (request.method === 'GET' && url.pathname === '/v1/quota') return await getQuota(env)
+      if (request.method === 'GET' && url.pathname === '/v1/snapshots') return await listSnapshots(env, session)
       if (request.method === 'POST' && url.pathname === '/v1/uploads') return await startUpload(request, env, session)
+
+      const snapshotDownloadRoute = /^\/v1\/snapshots\/([0-9a-f-]+)\/download$/.exec(url.pathname)
+      if (snapshotDownloadRoute && request.method === 'GET') {
+        return await downloadSnapshot(env, session, snapshotDownloadRoute[1])
+      }
+
+      const snapshotRoute = /^\/v1\/snapshots\/([0-9a-f-]+)$/.exec(url.pathname)
+      if (snapshotRoute && request.method === 'GET') {
+        return await getSnapshotManifest(env, session, snapshotRoute[1])
+      }
 
       const partRoute = /^\/v1\/uploads\/([0-9a-f-]+)\/parts\/(\d+)$/.exec(url.pathname)
       if (partRoute && request.method === 'PUT') {

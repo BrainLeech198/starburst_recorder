@@ -200,6 +200,28 @@ export class B2SnapshotStorage {
       },
     }
   }
+
+  async get(key) {
+    const response = await this.request('get_object', this.objectUrl(key), { method: 'GET' })
+    if (response.status === 404) return null
+    if (!response.ok) throw await responseError(response, 'get_object')
+    const contentLength = response.headers.get('content-length')
+    const size = contentLength === null ? Number.NaN : Number(contentLength)
+    if (!Number.isSafeInteger(size) || size < 0) {
+      await response.body?.cancel()
+      throw new ObjectStorageError('get_object', response.status, 'InvalidContentLength')
+    }
+    return {
+      body: response.body,
+      size,
+      httpEtag: response.headers.get('etag'),
+      customMetadata: {
+        manifestSha256: response.headers.get('x-amz-meta-manifestsha256'),
+        expectedBytes: response.headers.get('x-amz-meta-expectedbytes'),
+        uploadId: response.headers.get('x-amz-meta-uploadid'),
+      },
+    }
+  }
 }
 
 export function getSnapshotStorage(env) {

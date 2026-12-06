@@ -1,7 +1,7 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 ZIP 分块上传原型已完成并通过本地冒烟测试；正在把远端对象存储从 Cloudflare R2 切换为 Backblaze B2 S3 兼容接口；B2 适配器已有模拟测试，B2 账户、桶和凭据尚未配置。APAC 试点 D1 只应用了 `0001_upload_protocol.sql`，只有空表结构；`0002_generic_object_storage.sql` 尚未应用远端；Worker 已部署但无公开目标，数据接口关闭。手机号登录和 App 同步均未实现。
-> 更新：2026-12-05
+> 状态：本地 Worker 已支持 ZIP 分块上传、完成快照列表、校验清单读取和流式下载；R2 本地模拟器端到端往返测试通过，B2 S3 兼容适配器由 mock 覆盖。B2 账户、桶和凭据尚未配置。APAC 试点 D1 只应用了 `0001_upload_protocol.sql`，`0002_generic_object_storage.sql` 仅在本地应用；Worker 已部署但无公开目标，数据接口关闭。手机号登录、App 端恢复和增量同步均未实现。
+> 更新：2026-12-06
 
 ## 1. 当前架构与文件边界
 
@@ -29,7 +29,7 @@
 后续目标：App 本机数据库 → 持久化 outbox / ZIP → CloudSyncProvider → Cloudflare Worker → D1 元数据 + 私有 B2 完整 ZIP 对象
 ```
 
-当前原型只完成完整 ZIP 的分块传输，不是记录级实时同步。App 适配器、outbox、手机号会话、设备/主源管理、恢复槽列表、下载恢复流程都还未实现。
+当前 Worker 支持完整 ZIP 的上传、列出和下载，不是记录级实时同步。App 适配器、outbox、手机号会话、设备/主源管理、七槽轮换、恢复前本机保护和实际导入流程都还未实现。
 
 ## 2. 不可破坏的数据安全规则
 
@@ -38,7 +38,7 @@
 3. **账户由认证确定**：生产接口从已验证会话解析内部 `accountId` / `deviceId`；绝不信任客户端 body 中的账户归属字段。
 4. **恢复点不原位覆盖**：新上传先作为独立会话和临时对象；分块、清单、对象长度验证全部通过后才登记完成。失败只能留下待清理临时对象，不能损伤旧恢复点。
 5. **失败关闭**：D1 无法写操作计数、额度到达应用上限、会话状态不一致时，不继续调用对象存储写入。
-6. **传输完整性**：每块按 SHA-256 校验；完整清单绑定总长度、分块尺寸和有序摘要。ZIP CRC32 在将来下载恢复时再由归档读取器验证；对象存储 multipart ETag 不代表整文件 SHA-256。
+6. **传输完整性**：上传时每块按 SHA-256 校验；下载前 D1 清单摘要和对象长度、ETag、元数据必须吻合。详情接口返回有序分块 SHA-256，未来 App 下载后逐块校验并由 ZIP 读取器校验 CRC32，再允许进入恢复流程；multipart ETag 不代表整文件 SHA-256。
 7. **不记录日记内容**：Worker 日志只记录事件名、HTTP 路径、错误类型等排错字段；禁止写入手机号、验证码、Authorization、ZIP 内容、记录标题或 AI 密钥。
 8. **不发布公开桶**：B2 桶必须私有；不开放公开访问，不把对象 URL 当账户权限控制。
 
@@ -118,14 +118,83 @@
 
 远端配置中的 D1 ID 指向已建的 APAC 试点库；本地配置中的 ID 是本地占位符。远端 Worker 配置没有对象存储 binding，也关闭 `workers_dev`、日志和 Cron；当前不会接收用户请求或运行定时任务。不要为了让部署成功而开通付费计划或启用数据路由。B2 的 S3 兼容 multipart 接口已由 mock 测试覆盖，但还未连接真实 B2 账户；启用前必须创建私有桶、配置七天未完成分块清理规则并用非敏感合成文件进行端到端验证。
 
-## 6. 提交与阶段验收
+## 6. 服务结构与迁移记录
+
+### 运行时边界
+
+```text
+调用方
+  └─ Cloud Sync Worker（认证入口、配额检查、上传会话、快照 API）
+       ├─ D1：上传状态、账户索引、分块 SHA-256、用量预留
+       └─ ObjectStorage 接口
+            ├─ 本地测试：Wrangler R2 模拟器
+            └─ 计划远端：Backblaze B2 S3 API（单个对象 = 一份完整 ZIP）
+```
+
+服务商差异应限制在 `worker/cloud-sync/src/objectStorage.js`、Wrangler 绑定和部署密钥；快照协议及 D1 元数据不依赖 B2 SDK。迁移到其他 S3 兼容服务时，应能只替换对象适配器与 endpoint/region/credentials。Cloudflare Worker 和 D1 仍需单独迁移，不能只搬对象桶。
+
+### 当前 Worker API
+
+所有 `/v1/*` 路由当前只允许本地模式和本地测试令牌；正式会话认证尚未实现。
+
+| 路由 | 读写对象 | 作用 |
+| --- | --- | --- |
+| `GET /health` | Worker | 健康状态，不返回账户资料 |
+| `GET /v1/quota` | D1 | 项目级空间预留和读写计数 |
+| `POST /v1/uploads` | D1 + 对象存储 | 预留空间并启动 multipart 会话 |
+| `PUT /v1/uploads/{id}/parts/{n}` | D1 + 对象存储 | 校验并写入一个分块 |
+| `GET /v1/uploads/{id}` | D1 | 查询上传状态 |
+| `POST /v1/uploads/{id}/complete` | D1 + 对象存储 | 完成 ZIP 对象并确认长度与元数据 |
+| `DELETE /v1/uploads/{id}` | D1 + 对象存储 | 取消未完成上传；不删除完成快照 |
+| `GET /v1/snapshots` | D1 | 只列当前会话账户的已完成快照，最多 100 条 |
+| `GET /v1/snapshots/{id}` | D1 | 返回分块清单和 manifest，供客户端下载后校验 |
+| `GET /v1/snapshots/{id}/download` | D1 + 对象存储 | 校验账户、状态、长度、ETag 和对象元数据后流式返回 ZIP |
+
+下载路由不把对象 URL 暴露给客户端。下载完成后的分块 SHA-256、ZIP CRC32 验证，以及恢复前本机备份和用户确认，属于后续 App 端工作。
+
+### D1 数据与对象映射
+
+| 表 | 内容 | 迁移注意事项 |
+| --- | --- | --- |
+| `snapshot_uploads` | `account_id`、恢复槽标记、对象 key、上传状态、ZIP 字节数、分块摘要、manifest、ETag、时间戳 | `id` 同时作为快照 ID；只有 `status='completed'` 可列出/下载；跨服务迁移保持 ID 与 `object_key` 不变 |
+| `snapshot_upload_parts` | 每个分块编号、SHA-256、大小、ETag 和上传锁状态 | 仅上传中恢复需要；完成后用于审计上传过程，不保存 ZIP 字节 |
+| `account_storage_usage` | 已完成对象和预留空间累计值 | 当前是单实例试点额度表；正式多账户额度需要按账户建模 |
+| `monthly_storage_operations` | UTC 月份下读写尝试计数 | 是应用闸门，不是云服务账单记录 |
+
+当前对象 key 格式为 `uploads/{accountId}/{snapshotId}.zip`。备份数据只在对象存储里作为完整 ZIP；D1 记录其索引和校验清单。现阶段没有正式账户、设备、主源、revision、七槽轮换或云端回收站表。
+
+### 配置与凭据清单
+
+| 配置 | 存放位置 | 当前状态 |
+| --- | --- | --- |
+| `CLOUD_SYNC_MODE` | Wrangler var | 远端 `disabled`；本地测试 `local` |
+| `OBJECT_STORAGE_PROVIDER` | Wrangler var | 远端为 `b2`，本地为 `r2` |
+| `B2_ENDPOINT` / `B2_BUCKET` / `B2_REGION` | 未来 Wrangler vars | 未设置；尚无 B2 桶 |
+| `B2_KEY_ID` / `B2_APPLICATION_KEY` | 未来 Wrangler secrets | 未设置；不得写入 Git 或前端环境变量 |
+| `LOCAL_DEV_TOKEN` | 忽略的 `.dev.vars` | 只用于回环地址的合成数据测试 |
+| D1 数据库名与 ID | `worker/cloud-sync/wrangler.jsonc` | 远端试点已建；ID 不是凭据，但迁移时必须记录目标环境 |
+
+当前没有配置 Cron Trigger。Worker 里有 `scheduled()` 清理入口，但部署配置未设置触发时间，所以不能认为过期上传正在由云端定时清理；未来启用前必须按产品约定配置 Cron，并同时保留 B2 七天未完成 multipart 生命周期规则。
+
+### 更换服务商的迁移顺序
+
+1. 暂停写入并保持 Worker `disabled`，记录源/目标账号、区域、桶、D1 迁移版本与对象数量；禁止边写边复制。
+2. 导出 D1 元数据和迁移记录；按 `object_key` 将每个完整 ZIP 复制到目标桶，不从 D1 重组归档。
+3. 逐对象核对字节数、ETag/服务商校验值，以及 D1 中的分块 SHA-256 清单；客户端下载时再做 ZIP CRC32 校验。
+4. 在目标服务应用相同的 D1 schema，迁移账户索引、completed 状态和对象 key；更新 Worker 的对象适配器配置与 secrets。
+5. 先在隔离环境跑合成 ZIP 上传、列表、清单、下载逐字节往返；检查旧快照仍能访问后，才考虑切换流量。
+6. 用户确认迁移结果前保留源对象和源 D1；出现数量或校验不一致时恢复旧路由，不删除源数据。
+
+目前没有真实 B2 对象或用户快照，因此此流程是迁移操作约定，尚未执行。每次实际迁移都应在本地文档登记日期、源/目标资源名、schema 版本、对象数量和验证结果，绝不记录密钥。
+
+## 7. 提交与阶段验收
 
 - 修改前查看 `git status` 与 `git log -1`；只提交本阶段自己的文件，遵循仓库的 pathspec 提交规则。
 - 一个阶段完成并通过检查后单独提交；不得顺手带入其他协作者的改动。
 - Worker 协议改动至少运行本地冒烟脚本；全仓库代码改动遵循 `AGENTS.md` 的测试、类型检查和 lint 要求。
 - 部署、远端 D1 迁移、真实短信发送或任何真实用户数据上传都不是普通本地测试；必须先完成对应风险核对与用户授权。
 
-## 7. 关联资料
+## 8. 关联资料
 
 - 产品规则、同步冲突与账户槽位：[`CLOUD-SYNC-DESIGN.md`](CLOUD-SYNC-DESIGN.md)
 - 本地 Worker 接口和命令：[`worker/cloud-sync/README.md`](../worker/cloud-sync/README.md)
