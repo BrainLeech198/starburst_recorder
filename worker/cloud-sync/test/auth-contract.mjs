@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
-import { createOtpCode, normalizeEmail, normalizeOtpIdentity, normalizePhone, requestOtp, verifyOtp } from '../src/auth.js'
+import { beijingOtpQuotaWindow, createOtpCode, normalizeEmail, normalizeOtpIdentity, normalizePhone, requestOtp, verifyOtp } from '../src/auth.js'
 
-function otpRequest(channel = 'email', identifier = 'User@Example.com') {
+function otpRequest(channel = 'email', identifier = 'User@Example.com', ipAddress = null) {
+  const headers = { 'content-type': 'application/json' }
+  if (ipAddress) headers['cf-connecting-ip'] = ipAddress
   return new Request('https://worker.example.test/v1/auth/otp/request', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers,
     body: JSON.stringify({ channel, identifier }),
   })
 }
 
 function emptyAuthDatabase() {
-  const database = { queries: [], batches: [], challenge: null, accountId: randomUUID() }
+  const database = { queries: [], batches: [], challenge: null, accountId: randomUUID(), dailyQuota: 0 }
   database.prepare = (sql) => {
     const statement = {
       sql,
@@ -29,6 +31,12 @@ function emptyAuthDatabase() {
       },
       async run() {
         database.queries.push(statement)
+        if (sql.includes('INSERT INTO email_otp_daily_quota')) {
+          const maxPerDay = statement.params[1]
+          if (database.dailyQuota >= maxPerDay) return { meta: { changes: 0 } }
+          database.dailyQuota += 1
+          return { meta: { changes: 1 } }
+        }
         if (sql.includes('UPDATE otp_challenges SET consumed_at = ?') && database.challenge) {
           database.challenge.consumed_at = statement.params[0]
         }
@@ -90,6 +98,20 @@ test('OTP generation always returns six decimal digits, including leading zeroes
   for (let attempt = 0; attempt < 100; attempt += 1) {
     assert.match(createOtpCode(), /^\d{6}$/)
   }
+})
+
+test('email OTP quota resets at midnight Beijing time', () => {
+  const beforeMidnight = Date.UTC(2026, 0, 1, 15, 59, 59, 999)
+  const midnight = Date.UTC(2026, 0, 1, 16, 0, 0, 0)
+
+  assert.deepEqual(beijingOtpQuotaWindow(beforeMidnight), {
+    dayKey: '2026-01-01',
+    resetAt: midnight,
+  })
+  assert.deepEqual(beijingOtpQuotaWindow(midnight), {
+    dayKey: '2026-01-02',
+    resetAt: Date.UTC(2026, 0, 2, 16, 0, 0, 0),
+  })
 })
 
 test('OTP endpoints stay disabled outside local mode before touching storage', async () => {
@@ -164,6 +186,36 @@ test('remote email OTP verification consumes the challenge and creates a device 
   assert.ok(DB.batches.length >= 3)
 })
 
+test('remote email OTP refuses the 51st daily send before calling SMTP', async () => {
+  const DB = emptyAuthDatabase()
+  const env = remoteEmailEnv(DB)
+  const sent = []
+  const sendEmail = async (message) => { sent.push(message) }
+
+  for (let index = 0; index < 50; index += 1) {
+    const response = await requestOtp(
+      otpRequest('email', `user${index}@example.com`, `synthetic-ip-${index}`),
+      env,
+      { sendEmail },
+    )
+    assert.equal(response.status, 200)
+  }
+
+  const blocked = await requestOtp(
+    otpRequest('email', 'user50@example.com', 'synthetic-ip-50'),
+    env,
+    { sendEmail },
+  )
+  const payload = await blocked.json()
+
+  assert.equal(blocked.status, 429)
+  assert.equal(payload.error.code, 'otp_rate_limited')
+  assert.equal(payload.error.retryAfterSeconds > 0, true)
+  assert.equal(sent.length, 50)
+  assert.equal(DB.dailyQuota, 50)
+  assert.equal(DB.batches.length, 50)
+})
+
 test('remote OTP requests fail closed for phone and consume a challenge when email delivery fails', async () => {
   const unusedDatabase = { prepare() { throw new Error('storage must not be queried') } }
   const phoneResponse = await requestOtp(
@@ -181,4 +233,5 @@ test('remote OTP requests fail closed for phone and consume a challenge when ema
   assert.equal(emailResponse.status, 503)
   assert.equal((await emailResponse.json()).error.code, 'otp_delivery_failed')
   assert.ok(DB.queries.some(({ sql }) => sql.includes('UPDATE otp_challenges SET consumed_at = ?')))
+  assert.equal(DB.dailyQuota, 1)
 })

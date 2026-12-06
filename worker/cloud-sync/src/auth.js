@@ -4,6 +4,9 @@ const OTP_RESEND_MS = 60 * 1000
 const OTP_WINDOW_MS = 60 * 60 * 1000
 const OTP_MAX_PER_IDENTITY = 5
 const OTP_MAX_PER_IP = 20
+const EMAIL_OTP_MAX_PER_BEIJING_DAY = 50
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
 const OTP_MAX_ATTEMPTS = 5
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const CHALLENGE_RETENTION_MS = 24 * 60 * 60 * 1000
@@ -195,6 +198,26 @@ async function readIpRequestCounts(db, ipKey, since) {
     .first()
 }
 
+export function beijingOtpQuotaWindow(now) {
+  const dayStart = Math.floor((now + BEIJING_OFFSET_MS) / DAY_MS) * DAY_MS - BEIJING_OFFSET_MS
+  return {
+    dayKey: new Date(dayStart + BEIJING_OFFSET_MS).toISOString().slice(0, 10),
+    resetAt: dayStart + DAY_MS,
+  }
+}
+
+async function reserveEmailOtpDailySlot(db, now) {
+  const { dayKey, resetAt } = beijingOtpQuotaWindow(now)
+  await db.prepare('DELETE FROM email_otp_daily_quota WHERE day_key < ?').bind(dayKey).run()
+  const reservation = await db.prepare(
+    `INSERT INTO email_otp_daily_quota (day_key, reserved_count)
+     VALUES (?, 1)
+     ON CONFLICT(day_key) DO UPDATE SET reserved_count = reserved_count + 1
+     WHERE reserved_count < ?`,
+  ).bind(dayKey, EMAIL_OTP_MAX_PER_BEIJING_DAY).run()
+  return { reserved: reservation.meta?.changes === 1, resetAt }
+}
+
 export async function requestOtp(request, env, options = {}) {
   const localMode = env.CLOUD_SYNC_MODE === 'local'
   const remoteMode = env.CLOUD_SYNC_MODE === 'remote'
@@ -242,6 +265,16 @@ export async function requestOtp(request, env, options = {}) {
   }
   if (ipCounts.request_count >= OTP_MAX_PER_IP) {
     return rateLimitedResponse(now, ipCounts.oldest_at + OTP_WINDOW_MS)
+  }
+
+  if (remoteMode) {
+    let quota
+    try {
+      quota = await reserveEmailOtpDailySlot(env.DB, now)
+    } catch {
+      return errorResponse('otp_email_unavailable', 503, '邮箱验证码服务暂不可用，请稍后重试。')
+    }
+    if (!quota.reserved) return rateLimitedResponse(now, quota.resetAt)
   }
 
   const challengeId = crypto.randomUUID()
