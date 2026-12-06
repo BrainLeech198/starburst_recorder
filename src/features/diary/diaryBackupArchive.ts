@@ -13,6 +13,7 @@ const MEDIA_KEY = '$sbMedia'
 const MEDIA_MIME_KEY = '$sbMime'
 const ZIP_MIME = 'application/zip'
 const EMPTY_BYTES = new Uint8Array(0)
+const ZIP_TAIL_MAX_BYTES = 65_557
 const STREAM_CHUNK_CHARS = 64 * 1024
 const BASE64_CHUNK_CHARS = 128 * 1024
 
@@ -411,6 +412,39 @@ function hasZipEndRecord(bytes: Uint8Array) {
   return false
 }
 
+function createRollingTail() {
+  const bytes = new Uint8Array(ZIP_TAIL_MAX_BYTES)
+  let writeAt = 0
+  let length = 0
+
+  return {
+    append(chunk: Uint8Array) {
+      if (chunk.byteLength >= bytes.length) {
+        bytes.set(chunk.subarray(chunk.byteLength - bytes.length))
+        writeAt = 0
+        length = bytes.length
+        return
+      }
+      let sourceAt = 0
+      while (sourceAt < chunk.byteLength) {
+        const count = Math.min(bytes.length - writeAt, chunk.byteLength - sourceAt)
+        bytes.set(chunk.subarray(sourceAt, sourceAt + count), writeAt)
+        writeAt = (writeAt + count) % bytes.length
+        sourceAt += count
+        length = Math.min(bytes.length, length + count)
+      }
+    },
+    finish() {
+      const result = new Uint8Array(length)
+      const startAt = length === bytes.length ? writeAt : 0
+      const firstLength = Math.min(length, bytes.length - startAt)
+      result.set(bytes.subarray(startAt, startAt + firstLength))
+      if (firstLength < length) result.set(bytes.subarray(0, length - firstLength), firstLength)
+      return result
+    },
+  }
+}
+
 function badArchive(): BackupArchiveReadResult {
   return { ...readBackupValue(null), backupRaw: undefined }
 }
@@ -453,11 +487,19 @@ function finishBase64(chunks: string[], remainder: Uint8Array, mime: string) {
   return `data:${mime};base64,${chunks.join('')}`
 }
 
-/** Streaming ZIP import. Images are restored directly into parsed records one file at a time. */
-export async function readBackupZip(file: Blob): Promise<BackupArchiveReadResult> {
-  if (file.size < 22) return badArchive()
-  const tail = new Uint8Array(await file.slice(Math.max(0, file.size - 65_557)).arrayBuffer())
-  if (!hasZipEndRecord(tail)) return badArchive()
+/** Parse an archive directly from a stream; the rolling tail checks ZIP directory termination. */
+export async function readBackupZipStream(
+  stream: ReadableStream<Uint8Array>,
+  byteLength: number,
+): Promise<BackupArchiveReadResult> {
+  if (!Number.isSafeInteger(byteLength) || byteLength < 22) {
+    try {
+      await stream.cancel()
+    } catch {
+      // The caller may have already locked or closed this stream.
+    }
+    return badArchive()
+  }
 
   const unzip = new Unzip()
   unzip.register(UnzipInflate)
@@ -545,20 +587,37 @@ export async function readBackupZip(file: Blob): Promise<BackupArchiveReadResult
     }
   }
 
+  const reader = stream.getReader()
+  const rollingTail = createRollingTail()
+  let totalBytes = 0
   try {
-    const reader = file.stream().getReader()
     while (true) {
       const next = await reader.read()
       if (next.done) break
+      totalBytes += next.value.byteLength
+      if (totalBytes > byteLength) throw new Error('备份长度超出声明值')
+      rollingTail.append(next.value)
       unzip.push(next.value)
       if (streamError) throw streamError
     }
     unzip.push(EMPTY_BYTES, true)
     if (streamError) throw streamError
   } catch {
+    try {
+      await reader.cancel()
+    } catch {
+      // Preserve the invalid-archive result when a source stream has already failed.
+    }
     return badArchive()
+  } finally {
+    try {
+      reader.releaseLock()
+    } catch {
+      // The stream may have already released its reader after an error.
+    }
   }
 
+  if (totalBytes !== byteLength || !hasZipEndRecord(rollingTail.finish())) return badArchive()
   if (!backupSeen || !manifestSeen || filesBeforeBackup || !isRecord(root)) return badArchive()
   const manifest = parseManifest(manifestText)
   if (!manifest || !manifest.files.some((item) => item.path === 'backup.json')) return badArchive()
@@ -584,6 +643,11 @@ export async function readBackupZip(file: Blob): Promise<BackupArchiveReadResult
     ...result,
     ...(Object.keys(result.payload.encryptedSections ?? {}).length > 0 ? { backupRaw: root } : {}),
   }
+}
+
+/** Streaming ZIP import. Images are restored directly into parsed records one file at a time. */
+export function readBackupZip(file: Blob): Promise<BackupArchiveReadResult> {
+  return readBackupZipStream(file.stream(), file.size)
 }
 
 /** 小型纯文本备份仍按流式 ZIP 写出，不额外构造整份 ZIP 字节数组。 */

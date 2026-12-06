@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
 import { buildBackup, emptyPayload, onlySections, readBackup, sectionSize } from './diaryBackup'
-import { buildBackupZip, readBackupZip } from './diaryBackupArchive'
+import { buildBackupZip, readBackupZip, readBackupZipStream } from './diaryBackupArchive'
 import type { BackupPayload } from './diaryBackup'
 import { emptyProfile } from '@/features/health/healthMath'
 
@@ -36,6 +36,21 @@ function sample(): BackupPayload {
       },
     ],
   }
+}
+
+function readableChunks(bytes: Uint8Array, chunkSize: number) {
+  let offset = 0
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (offset >= bytes.byteLength) {
+        controller.close()
+        return
+      }
+      const end = Math.min(bytes.byteLength, offset + chunkSize)
+      controller.enqueue(bytes.slice(offset, end))
+      offset = end
+    },
+  })
 }
 
 describe('备份读写的兼容口径', () => {
@@ -159,6 +174,29 @@ describe('备份读写的兼容口径', () => {
     expect(restored.payload.entries[0].content).toBe(payload.entries[0].content)
     expect(restored.payload.entries[0].images[0].dataUrl).toBe(diaryImage)
     expect(restored.payload.schedules[0].checkIns?.[0].photos[0].dataUrl).toBe(checkInImage)
+  })
+
+  it('云端下载流可直接校验并读取 ZIP，不必先拼成完整 Blob', async () => {
+    const payload = sample()
+    payload.entries[0].images = [
+      { id: 'photo-1', dataUrl: 'data:image/jpeg;base64,AQIDBAUGBwg=', width: 10, height: 8 },
+    ]
+    const chunks = [...buildBackupZip(payload).chunks]
+    const byteLength = chunks.reduce((total, chunk) => total + chunk.byteLength, 0)
+    const bytes = new Uint8Array(byteLength)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+
+    // 小块切分会把 ZIP 目录结束标记拆开，覆盖流式尾部校验的跨块边界。
+    const restored = await readBackupZipStream(readableChunks(bytes, 17), byteLength)
+
+    expect(restored.ok).toBe(true)
+    expect(restored.payload.entries[0].content).toBe(payload.entries[0].content)
+    expect(restored.payload.entries[0].images[0].dataUrl).toBe(payload.entries[0].images[0].dataUrl)
+    expect((await readBackupZipStream(readableChunks(bytes, 4096), byteLength + 1)).ok).toBe(false)
   })
 
   it('ZIP 缺少结束目录或图片校验不符时拒绝导入', async () => {
