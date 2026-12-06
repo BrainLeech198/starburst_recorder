@@ -149,7 +149,8 @@ export default function CloudSyncPage() {
 
   useEffect(() => {
     if (autoSyncStatus !== 'synced' || !enabled || busy) return
-    void refresh().catch(() => undefined)
+    const timer = window.setTimeout(() => { void refresh().catch(() => undefined) }, 0)
+    return () => window.clearTimeout(timer)
   }, [autoSyncStatus, busy, enabled, refresh])
 
   useEffect(() => {
