@@ -81,7 +81,7 @@ export async function saveCloudSyncCursor(
   await state.setCloudSyncState(cursorKey(owner), JSON.stringify(owner))
 }
 
-async function loadCursor(state: CloudSyncPushStateStore, owner: { accountId: string; deviceId: string }) {
+export async function loadCloudSyncCursor(state: CloudSyncPushStateStore, owner: { accountId: string; deviceId: string }) {
   return readCloudSyncCursor(await state.getCloudSyncState(cursorKey(owner)))
 }
 
@@ -161,7 +161,7 @@ export async function pushCloudSyncPendingChanges(
   if (remote.primaryDeviceId !== owner.deviceId) return { status: 'not-primary' }
 
   const checkpoint = await checkpoints.load()
-  let cursor = await loadCursor(state, owner)
+  let cursor = await loadCloudSyncCursor(state, owner)
   if (checkpoint) {
     if (!checkpointMatchesOwner(checkpoint, owner)) {
       await client.cancelUpload(checkpoint.session.uploadId).catch(() => undefined)
@@ -211,7 +211,7 @@ export async function pushCloudSyncPendingChanges(
     }
   }
 
-  cursor = await loadCursor(state, owner)
+  cursor = await loadCloudSyncCursor(state, owner)
   if (!cursor) return { status: 'baseline-required' }
   if (cursor.sourceEpoch !== remote.sourceEpoch || cursor.revision !== remote.revision) {
     return { status: 'branch-required', cursor, remote }

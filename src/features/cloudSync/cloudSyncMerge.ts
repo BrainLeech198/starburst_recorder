@@ -55,6 +55,17 @@ function newestRemoteChanges(batches: CloudSyncChangeBatch[]) {
   return [...changes.values()]
 }
 
+export function findCloudSyncMergeConflicts(
+  batches: CloudSyncChangeBatch[],
+  localPending: CloudSyncPendingChange[],
+): CloudSyncMergeConflict[] {
+  const localByKey = new Map(localPending.map((change) => [change.key, change]))
+  return newestRemoteChanges(batches).flatMap((remote) => {
+    const local = localByKey.get(remote.key)
+    return local ? [{ key: remote.key, local, remote }] : []
+  })
+}
+
 function recordId(change: CloudSyncPendingChange, field: string) {
   if (!change.record || typeof change.record !== 'object' || Array.isArray(change.record)) return null
   const value = (change.record as Record<string, unknown>)[field]
@@ -142,11 +153,7 @@ export function planCloudSyncMerge(
 ): CloudSyncMergePlan {
   const payload = structuredClone(localPayload)
   const remoteChanges = newestRemoteChanges(batches)
-  const localByKey = new Map(localPending.map((change) => [change.key, change]))
-  const conflicts = remoteChanges.flatMap((remote) => {
-    const local = localByKey.get(remote.key)
-    return local ? [{ key: remote.key, local, remote }] : []
-  })
+  const conflicts = findCloudSyncMergeConflicts(batches, localPending)
   const unresolved = conflicts.filter(({ key }) => choices[key] !== 'local' && choices[key] !== 'remote')
   if (unresolved.length > 0) return { status: 'conflicts-required', conflicts: unresolved }
 

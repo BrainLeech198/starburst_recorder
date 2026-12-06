@@ -62,4 +62,20 @@ describe('safe application of cloud sync batches', () => {
     })).rejects.toMatchObject<Partial<CloudSyncApplyGuardError>>({ code: 'unresolved_conflicts' })
     expect(exportLocalData).not.toHaveBeenCalled()
   })
+
+  it('rechecks local state after save confirmation and before writes', async () => {
+    const applyDatabase = vi.fn(async () => undefined)
+    const applyLocalStorage = vi.fn(async () => undefined)
+    await expect(applyCloudSyncMergeSafely(plan, {
+      snapshotName: '同步前快照',
+      async exportLocalData() { return emptyPayload() },
+      async saveSnapshot() { return { kind: 'downloaded' } },
+      async confirmExternalSnapshot() { return true },
+      async validateBeforeApply() { return false },
+      applyDatabase,
+      applyLocalStorage,
+    })).rejects.toMatchObject<Partial<CloudSyncApplyGuardError>>({ code: 'local_state_changed' })
+    expect(applyDatabase).not.toHaveBeenCalled()
+    expect(applyLocalStorage).not.toHaveBeenCalled()
+  })
 })

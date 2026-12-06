@@ -8,7 +8,7 @@ import type { CloudSyncMergePlan } from './cloudSyncMerge'
 type ExternalSnapshotOutcome = Extract<SaveOutcome, { kind: 'downloaded' | 'shared' }>
 
 export class CloudSyncApplyGuardError extends Error {
-  constructor(readonly code: 'unresolved_conflicts' | 'snapshot_canceled' | 'snapshot_unconfirmed') {
+  constructor(readonly code: 'unresolved_conflicts' | 'snapshot_canceled' | 'snapshot_unconfirmed' | 'local_state_changed') {
     super(code)
     this.name = 'CloudSyncApplyGuardError'
   }
@@ -19,6 +19,8 @@ export interface CloudSyncApplyDependencies {
   exportLocalData: () => Promise<BackupPayload>
   saveSnapshot: (file: BackupZipFile) => Promise<SaveOutcome>
   confirmExternalSnapshot?: (outcome: ExternalSnapshotOutcome, filename: string) => Promise<boolean>
+  /** Recheck conflict-sensitive local state after any save confirmation and before the first write. */
+  validateBeforeApply?: () => Promise<boolean>
   applyDatabase: (plan: Extract<CloudSyncMergePlan, { status: 'ready' }>) => Promise<unknown>
   applyLocalStorage: (plan: Extract<CloudSyncMergePlan, { status: 'ready' }>) => Promise<unknown>
 }
@@ -37,6 +39,10 @@ export async function applyCloudSyncMergeSafely(
     outcome.kind !== 'saved' &&
     !(await dependencies.confirmExternalSnapshot?.(outcome, snapshot.filename))
   ) throw new CloudSyncApplyGuardError('snapshot_unconfirmed')
+
+  if (dependencies.validateBeforeApply && !(await dependencies.validateBeforeApply())) {
+    throw new CloudSyncApplyGuardError('local_state_changed')
+  }
 
   const database = await dependencies.applyDatabase(plan)
   const localStorage = await dependencies.applyLocalStorage(plan)
