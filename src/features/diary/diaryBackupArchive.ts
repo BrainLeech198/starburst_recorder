@@ -46,6 +46,8 @@ export interface BackupZipFile {
 export interface BackupArchiveReadResult extends BackupReadResult {
   /** ZIP 的已解析对象；解锁加密分区时复用它，避免再拼一份大 JSON。 */
   backupRaw?: unknown
+  /** ZIP 附带的同步批次元数据；普通备份没有此字段。 */
+  archiveMetadata?: unknown
 }
 
 function pad(value: number) {
@@ -338,9 +340,10 @@ export function buildBackupZip(
   kind = '数据备份',
   sections: BackupSection[] = ALL_SECTIONS,
   archiveTime = new Date(),
+  archiveMetadata?: Record<string, unknown>,
 ): BackupZipFile {
   const now = archiveTime
-  const document = createBackupDocument(payload, sections, now)
+  const document = createBackupDocument(payload, sections, now, archiveMetadata)
   const assetsByDataUrl = new Map<string, MediaAsset>()
   let nextAsset = 1
   const getMedia = (dataUrl: string) => {
@@ -643,9 +646,16 @@ export async function readBackupZipStream(
   }
 
   const result = readBackupValue(root)
-  if (!result.ok) return { ...result, backupRaw: undefined }
+  if (!result.ok) {
+    return {
+      ...result,
+      backupRaw: undefined,
+      ...(Object.prototype.hasOwnProperty.call(root, 'cloudSync') ? { archiveMetadata: root.cloudSync } : {}),
+    }
+  }
   return {
     ...result,
+    ...(Object.prototype.hasOwnProperty.call(root, 'cloudSync') ? { archiveMetadata: root.cloudSync } : {}),
     ...(Object.keys(result.payload.encryptedSections ?? {}).length > 0 ? { backupRaw: root } : {}),
   }
 }

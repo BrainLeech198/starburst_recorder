@@ -18,6 +18,7 @@
 | `src/features/cloudSync/cloudSnapshotCheckpoint.ts` | 校验并持久化账户/设备绑定的活动上传检查点；不含会话令牌或记录内容 |
 | `src/features/cloudSync/cloudBackupData.ts` | 从本机数据库、偏好白名单和助手会话采集完整 `BackupPayload`，不发起网络请求 |
 | `src/features/cloudSync/cloudSyncOutbox.ts` | 合并读取 SQLite/Dexie 与 localStorage 待同步项，并按变更 ID 确认 |
+| `src/features/cloudSync/cloudSyncChangeArchive.ts` | 将 outbox 批次编码为带版本信封的 ZIP；图片沿用 ZIP 媒体文件，不内联到请求 JSON |
 | `src/core/db/cloudOutbox.ts` | 本地待同步标记契约；每条记录最多一条标记，上传载荷读取当前本机记录 |
 | `worker/cloud-sync/src/index.js` | 精确 Origin 白名单、CORS 预检和 Worker 路由；CORS 不替代 Bearer 会话认证 |
 | `worker/cloud-sync/migrations/` | D1 正向迁移 |
@@ -36,7 +37,7 @@
 后续目标：App 本机数据库 → 持久化 outbox / ZIP → CloudSyncProvider → Cloudflare Worker → D1 元数据 + 私有 B2 完整 ZIP 对象
 ```
 
-当前 Worker 支持完整 ZIP 的上传、列出和下载，不是记录级实时同步。App 传输客户端负责 HTTP 协议和分块校验，ZIP 读取器从 `ReadableStream` 解析并校验 CRC/manifest；`cloudSyncRestore.ts` 会先生成包含全部分区的本机 ZIP，再运行写入回调。云同步设置页已连接此安全闸、全分区替换导入和回收站恢复：安卓 SAF 明确报告写入完成时可继续；浏览器仅启动下载、iOS 仅完成分享时，用户必须确认已保存本机快照；用户取消、ZIP 无法校验或包含无法读取记录时都不写入。数据库结构化分区使用同一事务替换，助手会话和偏好在随后独立写入，因跨 SQLite/IndexedDB 与 localStorage 无法组成一个事务；本机全量 ZIP 是恢复前的回滚副本。
+当前 Worker 支持完整 ZIP 恢复点的上传、列出和下载；增量批次 ZIP 格式和图片封装已在 App 侧定义，Worker 的批次存储端点与同步调度仍待接入。App 传输客户端负责 HTTP 协议和分块校验，ZIP 读取器从 `ReadableStream` 解析并校验 CRC/manifest；`cloudSyncRestore.ts` 会先生成包含全部分区的本机 ZIP，再运行写入回调。云同步设置页已连接此安全闸、全分区替换导入和回收站恢复：安卓 SAF 明确报告写入完成时可继续；浏览器仅启动下载、iOS 仅完成分享时，用户必须确认已保存本机快照；用户取消、ZIP 无法校验或包含无法读取记录时都不写入。数据库结构化分区使用同一事务替换，助手会话和偏好在随后独立写入，因跨 SQLite/IndexedDB 与 localStorage 无法组成一个事务；本机全量 ZIP 是恢复前的回滚副本。
 
 ## 2. 不可破坏的数据安全规则
 

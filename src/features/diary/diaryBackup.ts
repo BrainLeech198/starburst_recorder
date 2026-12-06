@@ -241,6 +241,7 @@ export function createBackupDocument(
   payload: BackupPayload,
   sections: BackupSection[] = ALL_SECTIONS,
   exportedAt = new Date(),
+  archiveMetadata?: Record<string, unknown>,
 ): Record<string, unknown> {
   const data = onlySections(payload, sections)
   const keep = new Set(sections)
@@ -249,6 +250,7 @@ export function createBackupDocument(
     version: BACKUP_VERSION,
     schemaVersion: SCHEMA_VERSION,
     exportedAt: exportedAt.toISOString(),
+    ...(archiveMetadata ? { cloudSync: archiveMetadata } : {}),
     sections: {
       ...(keep.has('diary')
         ? {

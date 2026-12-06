@@ -129,7 +129,7 @@ ZIP 中现有 CRC32 用于发现文件损坏；云传输层对每块校验 SHA-2
 
 - 为 Dexie 与 SQLite 定义同一持久化 outbox 契约，并保证本地变更和 outbox 记录不会出现“数据已改但待同步事件丢失”。
 - 为 localStorage 的偏好、助手会话和 AI 模型配置补可恢复的变化捕获。
-- 已有统一 outbox 读取/确认门面、可重建 ZIP 的 Worker multipart 上传器，以及 Dexie/SQLite 共用的账户/设备绑定上传检查点表；本地同一时刻按单会话上传，之后接通显式启用后的调度器。
+- 已有统一 outbox 读取/确认门面、带基准 revision 与 sourceEpoch 信封的增量 ZIP 编码器（图片写成 ZIP 媒体文件），可重建 ZIP 的 Worker multipart 上传器，以及 Dexie/SQLite 共用的账户/设备绑定上传检查点表；批次 Worker API、拉取/应用和本地同一时刻单会话调度仍待接入。
 - 定义服务商无关的 `RemoteSyncProvider` 接口；Cloudflare SDK/绑定不散落在页面中。
 
 ### 阶段 C：账户、设备与同步协议
