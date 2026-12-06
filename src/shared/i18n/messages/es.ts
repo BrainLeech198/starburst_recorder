@@ -2986,5 +2986,6 @@ export const es: Record<MessageKey, string> = {
   'cloudSync.replicaSnapshotSavedConfirm': "Guardado, continuar sincronización",
   'cloudSync.replicaPromoteStale': "La nube cambió antes del traspaso, así que este dispositivo no pasó a ser el principal. Sincroniza e inténtalo de nuevo.",
   'cloudSync.replicaPromoted': "Este dispositivo ya es el principal. Los cambios futuros se subirán automáticamente.",
+  'cloudSync.replicaPromotedCursorFailed': "Este dispositivo pasó a ser el principal, pero no se guardó el cursor local. Sube un punto instantáneo completo para reconstruir la base; los registros locales siguen aquí.",
   'cloudSync.replicaPartialApply': "Se aplicaron algunos cambios de la nube, pero el cursor local no avanzó. Conserva “{name}” y vuelve a sincronizar; la repetición es segura porque usa las claves de los registros.",
 }

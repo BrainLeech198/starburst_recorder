@@ -2952,6 +2952,7 @@ export const zh = {
   'cloudSync.replicaSnapshotSavedConfirm': "已保存，继续同步",
   'cloudSync.replicaPromoteStale': "云端在切换前又有变化，本机没有成为主源。请重新同步后再试。",
   'cloudSync.replicaPromoted': "本机已成为主源，之后的修改会自动上传。",
+  'cloudSync.replicaPromotedCursorFailed': "本机已成为主源，但本地同步游标未保存。请上传完整即时恢复点重建基线；本机记录仍在。",
   'cloudSync.replicaPartialApply': "云端内容已部分应用，但本机游标未推进。请保留已保存的“{name}”，再重试同步；重复应用会按记录键覆盖到最新状态。",
 } as const
 

@@ -2946,5 +2946,6 @@ export const zhTW: Record<MessageKey, string> = {
   'cloudSync.replicaSnapshotSavedConfirm': "已儲存，繼續同步",
   'cloudSync.replicaPromoteStale': "雲端在切換前又有變化，本機沒有成為主源。請重新同步後再試。",
   'cloudSync.replicaPromoted': "本機已成為主源，之後的修改會自動上傳。",
+  'cloudSync.replicaPromotedCursorFailed': "本機已成為主源，但本機同步游標未儲存。請上傳完整即時還原點重建基線；本機記錄仍在。",
   'cloudSync.replicaPartialApply': "雲端內容已部分套用，但本機游標未推進。請保留已儲存的「{name}」並重試同步；重複套用會依記錄鍵更新至最新狀態。",
 }

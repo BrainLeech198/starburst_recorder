@@ -2955,5 +2955,6 @@ export const ko: Record<MessageKey, string> = {
   'cloudSync.replicaSnapshotSavedConfirm': "저장 완료, 동기화 계속",
   'cloudSync.replicaPromoteStale': "전환 전에 클라우드가 변경되어 이 기기를 주 기기로 전환하지 않았습니다. 다시 동기화한 뒤 시도하세요.",
   'cloudSync.replicaPromoted': "이 기기가 이제 주 기기입니다. 이후 변경 사항은 자동 업로드됩니다.",
+  'cloudSync.replicaPromotedCursorFailed': "이 기기가 주 기기가 되었지만 로컬 동기화 위치를 저장하지 못했습니다. 기준점을 다시 만들려면 전체 즉시 복원 지점을 업로드하세요. 로컬 기록은 그대로 있습니다.",
   'cloudSync.replicaPartialApply': "클라우드 변경 사항 일부가 적용되었지만 로컬 동기화 위치는 이동하지 않았습니다. 저장한 “{name}”을 보관하고 다시 동기화하세요. 기록 키를 사용하므로 재적용해도 안전합니다.",
 }

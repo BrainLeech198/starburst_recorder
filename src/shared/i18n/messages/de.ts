@@ -2938,5 +2938,6 @@ export const de: Record<MessageKey, string> = {
   'cloudSync.replicaSnapshotSavedConfirm': "Gespeichert, Synchronisierung fortsetzen",
   'cloudSync.replicaPromoteStale': "Die Cloud hat sich vor der Übergabe geändert. Dieses Gerät wurde nicht zum Hauptgerät. Synchronisiere erneut und versuche es noch einmal.",
   'cloudSync.replicaPromoted': "Dieses Gerät ist jetzt das Hauptgerät. Neue Änderungen werden automatisch hochgeladen.",
+  'cloudSync.replicaPromotedCursorFailed': "Dieses Gerät ist jetzt Hauptgerät, aber der lokale Synchronisierungscursor wurde nicht gespeichert. Lade einen vollständigen Sofort-Wiederherstellungspunkt hoch, um die Basis neu aufzubauen; lokale Einträge sind weiterhin vorhanden.",
   'cloudSync.replicaPartialApply': "Ein Teil der Cloud-Änderungen wurde angewendet, aber der lokale Cursor wurde nicht weitergesetzt. Bewahre „{name}“ auf und wiederhole die Synchronisierung; erneutes Anwenden ist anhand der Eintragsschlüssel sicher.",
 }

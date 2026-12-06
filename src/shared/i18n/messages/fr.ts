@@ -2943,5 +2943,6 @@ export const fr: Record<MessageKey, string> = {
   'cloudSync.replicaSnapshotSavedConfirm': "Enregistrée, continuer la synchronisation",
   'cloudSync.replicaPromoteStale': "Le cloud a changé avant le transfert ; cet appareil n’est pas devenu principal. Synchronisez à nouveau puis réessayez.",
   'cloudSync.replicaPromoted': "Cet appareil est maintenant principal. Les prochaines modifications seront envoyées automatiquement.",
+  'cloudSync.replicaPromotedCursorFailed': "Cet appareil est devenu principal, mais le curseur local n’a pas été enregistré. Envoyez un point de restauration instantané complet pour recréer la base ; les données locales sont toujours présentes.",
   'cloudSync.replicaPartialApply': "Certaines modifications cloud ont été appliquées, mais le curseur local n’a pas avancé. Conservez « {name} » et relancez la synchronisation ; la répétition est sûre grâce aux clés des éléments.",
 }

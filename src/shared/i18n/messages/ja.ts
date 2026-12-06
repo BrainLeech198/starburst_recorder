@@ -2961,5 +2961,6 @@ export const ja: Record<MessageKey, string> = {
   'cloudSync.replicaSnapshotSavedConfirm': "保存済み。同期を続ける",
   'cloudSync.replicaPromoteStale': "切り替え前にクラウドが変更されたため、この端末はメインになりませんでした。再同期してもう一度お試しください。",
   'cloudSync.replicaPromoted': "この端末がメインになりました。今後の変更は自動でアップロードされます。",
+  'cloudSync.replicaPromotedCursorFailed': "この端末はメインになりましたが、ローカルの同期位置を保存できませんでした。基準を作り直すため完全な即時復元ポイントをアップロードしてください。ローカル記録は残っています。",
   'cloudSync.replicaPartialApply': "クラウドの変更は一部適用されましたが、ローカルの同期位置は進んでいません。保存済みの「{name}」を保管し、再同期してください。記録キーに基づくため再適用できます。",
 }

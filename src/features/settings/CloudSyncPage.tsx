@@ -18,7 +18,7 @@ import { exportCloudBackupPayload } from '@/features/cloudSync/cloudBackupData'
 import { acknowledgeCloudSyncChange, readCloudSyncPendingChanges } from '@/features/cloudSync/cloudSyncOutbox'
 import { loadCloudSyncCursor, pushCloudSyncPendingChanges, saveCloudSyncCursor } from '@/features/cloudSync/cloudSyncPush'
 import { syncCloudReplicaOnce } from '@/features/cloudSync/cloudSyncReplica'
-import { CloudSyncReplicaPartialError } from '@/features/cloudSync/cloudSyncReplica'
+import { CloudSyncReplicaPartialError, CloudSyncReplicaPrimaryCursorError } from '@/features/cloudSync/cloudSyncReplica'
 import type { CloudSyncConflictChoiceVersion } from '@/features/cloudSync/cloudSyncReplica'
 import type { CloudSyncConflictChoice, CloudSyncMergeConflict } from '@/features/cloudSync/cloudSyncMerge'
 import { applyCloudSyncDatabaseChanges, applyCloudSyncLocalStorageChanges } from '@/features/cloudSync/cloudSyncLocalApply'
@@ -367,13 +367,18 @@ export default function CloudSyncPage() {
       sourceEpoch: latest.sourceEpoch,
       revision: latest.revision,
     })
-    await saveCloudSyncCursor(store, {
-      ...owner,
-      sourceEpoch: promoted.sourceEpoch,
-      revision: promoted.revision,
-      lastSyncedAt: Date.now(),
-    })
-    await refresh()
+    try {
+      await saveCloudSyncCursor(store, {
+        ...owner,
+        sourceEpoch: promoted.sourceEpoch,
+        revision: promoted.revision,
+        lastSyncedAt: Date.now(),
+      })
+    } catch {
+      setDevices(promoted)
+      throw new CloudSyncReplicaPrimaryCursorError(promoted)
+    }
+    await refresh().catch(() => setDevices(promoted))
     setReplicaMode(null)
     setReplicaConflicts([])
     setReplicaChoices({})
@@ -454,6 +459,9 @@ export default function CloudSyncPage() {
       setReplicaMode(null)
       if (error instanceof CloudSyncReplicaPartialError) {
         showToast({ message: t('cloudSync.replicaPartialApply', { name: error.snapshotFilename }) })
+      } else if (error instanceof CloudSyncReplicaPrimaryCursorError) {
+        setDevices(error.primaryState)
+        showToast({ message: t('cloudSync.replicaPromotedCursorFailed') })
       } else {
         const detail = error instanceof CloudSyncApplyGuardError && error.code === 'local_state_changed'
           ? t('cloudSync.replicaStaleEdit')
@@ -520,16 +528,24 @@ export default function CloudSyncPage() {
           },
         },
       )
-      await saveCloudSyncCursor(store, {
-        accountId: session.accountId,
-        deviceId: session.deviceId,
-        sourceEpoch: restored.sourceEpoch,
-        revision: restored.revision,
-        lastSyncedAt: Date.now(),
-      })
-      await refresh()
+      try {
+        await saveCloudSyncCursor(store, {
+          accountId: session.accountId,
+          deviceId: session.deviceId,
+          sourceEpoch: restored.sourceEpoch,
+          revision: restored.revision,
+          lastSyncedAt: Date.now(),
+        })
+      } catch {
+        throw new CloudSyncReplicaPartialError(restored.snapshotFilename, 'cursor')
+      }
+      await refresh().catch(() => undefined)
       showToast({ message: t('cloudSync.restoreComplete') })
     } catch (error) {
+      if (error instanceof CloudSyncReplicaPartialError) {
+        showToast({ message: t('cloudSync.replicaPartialApply', { name: error.snapshotFilename }) })
+        return
+      }
       const code = error instanceof CloudRestoreGuardError
         ? error.code === 'local_snapshot_canceled'
           ? t('cloudSync.snapshotSaveCanceled')

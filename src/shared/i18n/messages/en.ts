@@ -3034,5 +3034,6 @@ export const en: Record<MessageKey, string> = {
   'cloudSync.replicaSnapshotSavedConfirm': "Saved; continue sync",
   'cloudSync.replicaPromoteStale': "The cloud changed before handoff, so this device was not made primary. Sync again and retry.",
   'cloudSync.replicaPromoted': "This device is now primary. Future changes will upload automatically.",
+  'cloudSync.replicaPromotedCursorFailed': "This device became primary, but its local sync cursor was not saved. Upload a full instant recovery point to rebuild the baseline; local records are still here.",
   'cloudSync.replicaPartialApply': "Some cloud changes were applied, but the local cursor did not advance. Keep the saved “{name}” and retry sync; replay uses record keys and is safe.",
 }

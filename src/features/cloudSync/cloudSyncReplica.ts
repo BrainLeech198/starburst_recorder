@@ -51,6 +51,13 @@ export class CloudSyncReplicaPartialError extends Error {
   }
 }
 
+export class CloudSyncReplicaPrimaryCursorError extends Error {
+  constructor(readonly primaryState: CloudDeviceState) {
+    super('primary_cursor_save_failed')
+    this.name = 'CloudSyncReplicaPrimaryCursorError'
+  }
+}
+
 /** Download, plan, protect, apply, and checkpoint one bounded replica sync step. */
 export async function syncCloudReplicaOnce(
   dependencies: CloudSyncReplicaDependencies,
