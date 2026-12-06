@@ -94,7 +94,7 @@ function responseForQuotaError() {
   return errorResponse('cloud_quota_reached', 429, '云端额度已到保守上限；本机数据不受影响。')
 }
 
-export async function startUpload(request, env, session) {
+export async function startUpload(request, env, session, archiveKind = 'snapshot') {
   const body = await readSmallJson(request)
   if (!body || typeof body !== 'object') {
     return errorResponse('invalid_request', 400, '上传信息格式不正确。')
@@ -111,6 +111,8 @@ export async function startUpload(request, env, session) {
     byteLength > MAX_STORAGE_BYTES ||
     !Number.isSafeInteger(sourceEpoch) || sourceEpoch < 1 ||
     !Number.isSafeInteger(baseRevision) || baseRevision < 0 ||
+    !['snapshot', 'changes'].includes(archiveKind) ||
+    (archiveKind === 'changes' && slot !== 'instant') ||
     !SLOT_KEYS.has(slot) ||
     !Array.isArray(partHashes)
   ) {
@@ -133,8 +135,8 @@ export async function startUpload(request, env, session) {
       `INSERT INTO snapshot_uploads (
          id, account_id, device_id, slot, object_key, expected_bytes, part_size,
          part_count, part_hashes_json, manifest_sha256, status, created_at, cleanup_after,
-         source_epoch, base_revision
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?)`,
+         source_epoch, base_revision, archive_kind
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -151,6 +153,7 @@ export async function startUpload(request, env, session) {
         cleanupAfter,
         sourceEpoch,
         baseRevision,
+        archiveKind,
       )
       .run()
   } catch (error) {
@@ -208,6 +211,7 @@ export async function startUpload(request, env, session) {
   return jsonResponse({
     uploadId: id,
     slot,
+    archiveKind,
     byteLength,
     partSize: PART_SIZE_BYTES,
     partCount,
@@ -425,6 +429,7 @@ async function commitCompletedUpload(env, upload, object) {
   return jsonResponse({
     snapshotId: upload.id,
     slot: upload.slot,
+    archiveKind: upload.archive_kind ?? 'snapshot',
     byteLength: upload.expected_bytes,
     manifestSha256: upload.manifest_sha256,
     revision: (upload.committed_revision ?? upload.base_revision + 1),
@@ -440,6 +445,7 @@ export async function completeUpload(env, session, uploadId) {
     return jsonResponse({
       snapshotId: upload.id,
       slot: upload.slot,
+      archiveKind: upload.archive_kind ?? 'snapshot',
       byteLength: upload.expected_bytes,
       manifestSha256: upload.manifest_sha256,
       revision: upload.committed_revision ?? upload.base_revision + 1,
@@ -542,6 +548,7 @@ export async function getUpload(env, session, uploadId) {
   return jsonResponse({
     uploadId: upload.id,
     slot: upload.slot,
+    archiveKind: upload.archive_kind ?? 'snapshot',
     status: upload.status,
     byteLength: upload.expected_bytes,
     partSize: upload.part_size,

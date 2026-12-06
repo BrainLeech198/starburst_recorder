@@ -16,7 +16,10 @@ import {
   getTrashedSnapshotManifest,
   listSnapshots,
   listTrashSnapshots,
+  downloadChangeBatch,
+  getChangeBatchManifest,
 } from './snapshots.js'
+import { listChangeBatches } from './syncBatches.js'
 import { becomePrimary, listDevices } from './devices.js'
 import {
   currentSessionResponse,
@@ -149,6 +152,23 @@ async function handleRequest(request, env) {
     if (request.method === 'GET' && url.pathname === '/v1/snapshots') return await listSnapshots(env, session)
     if (request.method === 'GET' && url.pathname === '/v1/snapshots/trash') return await listTrashSnapshots(env, session)
     if (request.method === 'POST' && url.pathname === '/v1/uploads') return await startUpload(request, env, session)
+    if (request.method === 'POST' && url.pathname === '/v1/sync/batches/uploads') {
+      return await startUpload(request, env, session, 'changes')
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/sync/batches') {
+      const rawRevision = url.searchParams.get('afterRevision')
+      const afterRevision = rawRevision === null || !/^\d+$/.test(rawRevision) ? Number.NaN : Number(rawRevision)
+      return await listChangeBatches(env, session, afterRevision)
+    }
+
+    const batchDownloadRoute = /^\/v1\/sync\/batches\/([0-9a-f-]+)\/download$/.exec(url.pathname)
+    if (batchDownloadRoute && request.method === 'GET') {
+      return await downloadChangeBatch(env, session, batchDownloadRoute[1])
+    }
+    const batchRoute = /^\/v1\/sync\/batches\/([0-9a-f-]+)$/.exec(url.pathname)
+    if (batchRoute && request.method === 'GET') {
+      return await getChangeBatchManifest(env, session, batchRoute[1])
+    }
 
     const trashDownloadRoute = /^\/v1\/snapshots\/trash\/([0-9a-f-]+)\/download$/.exec(url.pathname)
     if (trashDownloadRoute && request.method === 'GET') {

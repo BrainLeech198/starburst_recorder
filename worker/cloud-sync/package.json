@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/auth-contract.mjs test/cors-contract.mjs test/object-storage-contract.mjs test/snapshot-access-contract.mjs test/device-contract.mjs"
+    "test": "node --test test/auth-contract.mjs test/cors-contract.mjs test/object-storage-contract.mjs test/snapshot-access-contract.mjs test/device-contract.mjs test/sync-batch-contract.mjs"
   },
   "dependencies": {
     "aws4fetch": "1.0.20"

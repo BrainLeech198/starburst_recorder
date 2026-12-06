@@ -56,6 +56,7 @@ export interface SnapshotManifest extends SnapshotSummary {
 }
 
 export interface UploadRequest {
+  archiveKind?: 'snapshot' | 'changes'
   slot: RecoverySlot
   sourceEpoch: number
   baseRevision: number
@@ -65,6 +66,7 @@ export interface UploadRequest {
 
 export interface UploadSession {
   uploadId: string
+  archiveKind?: 'snapshot' | 'changes'
   slot: RecoverySlot
   byteLength: number
   partSize: number
@@ -75,6 +77,7 @@ export interface UploadSession {
 
 export interface CompletedUpload {
   snapshotId: string
+  archiveKind?: 'snapshot' | 'changes'
   slot: RecoverySlot
   byteLength: number
   manifestSha256: string
@@ -85,6 +88,7 @@ export interface CompletedUpload {
 
 export interface UploadState {
   uploadId: string
+  archiveKind?: 'snapshot' | 'changes'
   slot: RecoverySlot
   status: 'starting' | 'uploading' | 'finalizing' | 'completed' | 'aborting' | 'aborted' | 'failed'
   byteLength: number
@@ -107,6 +111,23 @@ export interface VerifiedSnapshotDownload {
   etag: string
   /** Each emitted chunk is a verified archive part; await stream completion before restoring it. */
   body: ReadableStream<Uint8Array>
+}
+
+export interface CloudChangeBatchIndex {
+  revision: number
+  uploadId: string
+  sourceEpoch: number
+  baseRevision: number
+  createdAt: number
+}
+
+export interface CloudChangeBatchPage {
+  sourceEpoch: number
+  revision: number
+  afterRevision: number
+  nextRevision: number
+  hasMore: boolean
+  batches: CloudChangeBatchIndex[]
 }
 
 export interface CloudSyncClientOptions {
@@ -560,6 +581,47 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     return downloadSnapshotAt(snapshotId, getSnapshotManifest, `/v1/snapshots/${id}/download`)
   }
 
+  async function listChangeBatches(afterRevision: number): Promise<CloudChangeBatchPage> {
+    if (!isNonNegativeInteger(afterRevision)) throw new CloudSyncClientError('invalid_revision')
+    const response = await request(`/v1/sync/batches?afterRevision=${afterRevision}`)
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) || !isPositiveInteger(value.sourceEpoch) ||
+      !isNonNegativeInteger(value.revision) || value.afterRevision !== afterRevision ||
+      !isNonNegativeInteger(value.nextRevision) || typeof value.hasMore !== 'boolean' ||
+      !Array.isArray(value.batches)
+    ) throw new CloudSyncClientError('invalid_change_batch_page')
+
+    let expectedRevision = afterRevision
+    for (const item of value.batches) {
+      if (
+        !isRecord(item) || !isPositiveInteger(item.revision) || item.revision !== expectedRevision + 1 ||
+        typeof item.uploadId !== 'string' ||
+        !isPositiveInteger(item.sourceEpoch) ||
+        item.baseRevision !== expectedRevision || !isNonNegativeInteger(item.createdAt)
+      ) throw new CloudSyncClientError('invalid_change_batch_chain')
+      expectedRevision = item.revision
+    }
+    if (expectedRevision !== value.nextRevision || (!value.hasMore && expectedRevision !== value.revision)) {
+      throw new CloudSyncClientError('invalid_change_batch_cursor')
+    }
+    return value as unknown as CloudChangeBatchPage
+  }
+
+  async function getChangeBatchManifest(uploadId: string): Promise<SnapshotManifest> {
+    return getSnapshotManifestAt(`/v1/sync/batches/${idPath(uploadId)}`, uploadId)
+  }
+
+  async function downloadChangeBatch(uploadId: string): Promise<VerifiedSnapshotDownload> {
+    const id = idPath(uploadId)
+    return downloadSnapshotAt(
+      uploadId,
+      getChangeBatchManifest,
+      `/v1/sync/batches/${id}/download`,
+    )
+  }
+
   async function listTrashSnapshots(): Promise<TrashedSnapshotSummary[]> {
     const response = await request('/v1/snapshots/trash')
     await requireOk(response)
@@ -601,7 +663,8 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     ) {
       throw new CloudSyncClientError('invalid_upload_request')
     }
-    const response = await request('/v1/uploads', {
+    const archiveKind = input.archiveKind ?? 'snapshot'
+    const response = await request(archiveKind === 'changes' ? '/v1/sync/batches/uploads' : '/v1/uploads', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(input),
@@ -611,6 +674,7 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     if (
       !isRecord(value) ||
       typeof value.uploadId !== 'string' ||
+      value.archiveKind !== archiveKind ||
       value.slot !== input.slot ||
       value.byteLength !== input.byteLength ||
       value.partSize !== CLOUD_SYNC_PART_SIZE_BYTES ||
@@ -747,6 +811,9 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     getTrashedSnapshotManifest,
     downloadSnapshot,
     downloadTrashedSnapshot,
+    listChangeBatches,
+    getChangeBatchManifest,
+    downloadChangeBatch,
     createUpload,
     getDevices,
     becomePrimary,

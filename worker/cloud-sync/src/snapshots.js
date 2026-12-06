@@ -42,16 +42,19 @@ async function countStorageRead(env) {
   }
 }
 
-async function findCompletedSnapshot(db, snapshotId, accountId) {
+async function findCompletedSnapshot(db, snapshotId, accountId, archiveKind = 'snapshot') {
   return db
     .prepare(
       `SELECT id, account_id, slot, object_key, expected_bytes, part_size, part_count,
               part_hashes_json, manifest_sha256, object_etag, created_at, completed_at
        FROM snapshot_uploads
        WHERE id = ? AND account_id = ? AND status = 'completed'
-         AND replaced_at IS NULL AND purged_at IS NULL`,
+         AND replaced_at IS NULL AND purged_at IS NULL AND archive_kind = ?
+         AND (archive_kind = 'snapshot' OR id IN (
+           SELECT upload_id FROM cloud_change_batches WHERE retired_at IS NULL
+         ))`,
     )
-    .bind(snapshotId, accountId)
+    .bind(snapshotId, accountId, archiveKind)
     .first()
 }
 
@@ -94,7 +97,7 @@ export async function listSnapshots(env, session) {
     `SELECT id, slot, expected_bytes, manifest_sha256, created_at, completed_at
      FROM snapshot_uploads
      WHERE account_id = ? AND status = 'completed'
-       AND replaced_at IS NULL AND purged_at IS NULL
+       AND replaced_at IS NULL AND purged_at IS NULL AND archive_kind = 'snapshot'
      ORDER BY completed_at DESC, id DESC
      LIMIT ?`,
   )
@@ -117,7 +120,7 @@ export async function listTrashSnapshots(env, session) {
   const result = await env.DB.prepare(
     `SELECT id, slot, expected_bytes, manifest_sha256, created_at, completed_at, replaced_at, trash_until
      FROM snapshot_uploads
-     WHERE account_id = ? AND status = 'completed' AND replaced_at IS NOT NULL
+     WHERE account_id = ? AND status = 'completed' AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL
        AND purged_at IS NULL AND trash_until > ?
      ORDER BY replaced_at DESC, id DESC LIMIT ?`,
   ).bind(session.accountId, Date.now(), MAX_SNAPSHOT_LIST).all()
@@ -140,7 +143,7 @@ async function findTrashedSnapshot(db, snapshotId, accountId) {
             part_hashes_json, manifest_sha256, object_etag, created_at, completed_at
      FROM snapshot_uploads
      WHERE id = ? AND account_id = ? AND status = 'completed'
-       AND replaced_at IS NOT NULL AND purged_at IS NULL AND trash_until > ?`,
+       AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL AND purged_at IS NULL AND trash_until > ?`,
   ).bind(snapshotId, accountId, Date.now()).first()
 }
 
@@ -163,8 +166,8 @@ export async function getTrashedSnapshotManifest(env, session, snapshotId) {
   })
 }
 
-export async function getSnapshotManifest(env, session, snapshotId) {
-  const snapshot = await findCompletedSnapshot(env.DB, snapshotId, session.accountId)
+export async function getSnapshotManifest(env, session, snapshotId, archiveKind = 'snapshot') {
+  const snapshot = await findCompletedSnapshot(env.DB, snapshotId, session.accountId, archiveKind)
   if (!snapshot) return errorResponse('snapshot_not_found', 404, '备份不存在或尚未完成。')
   const partSha256 = await validatedManifest(snapshot)
   if (!partSha256) return errorResponse('snapshot_manifest_invalid', 503, '备份校验清单不可用；本机和其他备份未改变。')
@@ -206,10 +209,10 @@ async function cancelStream(body) {
   }
 }
 
-async function downloadSnapshotRecord(env, session, snapshotId, trashed) {
+async function downloadSnapshotRecord(env, session, snapshotId, trashed, archiveKind = 'snapshot') {
   const snapshot = trashed
     ? await findTrashedSnapshot(env.DB, snapshotId, session.accountId)
-    : await findCompletedSnapshot(env.DB, snapshotId, session.accountId)
+    : await findCompletedSnapshot(env.DB, snapshotId, session.accountId, archiveKind)
   if (!snapshot) return errorResponse('snapshot_not_found', 404, '备份不存在或尚未完成。')
   if (!(await validatedManifest(snapshot))) {
     return errorResponse('snapshot_manifest_invalid', 503, '备份校验清单不可用；本机和其他备份未改变。')
@@ -247,10 +250,55 @@ export function downloadTrashedSnapshot(env, session, snapshotId) {
   return downloadSnapshotRecord(env, session, snapshotId, true)
 }
 
+export function getChangeBatchManifest(env, session, uploadId) {
+  return getSnapshotManifest(env, session, uploadId, 'changes')
+}
+
+export function downloadChangeBatch(env, session, uploadId) {
+  return downloadSnapshotRecord(env, session, uploadId, false, 'changes')
+}
+
 export async function cleanupExpiredSnapshots(env, now = Date.now()) {
+  const retired = await env.DB.prepare(
+    `SELECT b.upload_id, s.id, s.object_key, s.expected_bytes, s.purged_at
+     FROM cloud_change_batches b
+     JOIN snapshot_uploads s ON s.id = b.upload_id
+     WHERE b.retired_at IS NOT NULL AND b.purged_at IS NULL
+     ORDER BY b.retired_at LIMIT 10`,
+  ).all()
+
+  for (const batch of retired.results ?? []) {
+    try {
+      if (batch.purged_at === null) {
+        const storage = getSnapshotStorage(env)
+        if (!(await countStorageRead(env))) continue
+        const before = await storage.head(batch.object_key)
+        if (before) {
+          if (!(await consumeStorageOperation(env.DB, 'write'))) continue
+          await storage.delete(batch.object_key)
+          if (!(await countStorageRead(env))) continue
+          if (await storage.head(batch.object_key)) continue
+        }
+        await env.DB.prepare(
+          `UPDATE snapshot_uploads SET purged_at = ?
+           WHERE id = ? AND archive_kind = 'changes' AND purged_at IS NULL`,
+        ).bind(now, batch.id).run()
+      }
+      await env.DB.prepare(
+        `UPDATE cloud_change_batches SET purged_at = ?
+         WHERE upload_id = ? AND retired_at IS NOT NULL AND purged_at IS NULL`,
+      ).bind(now, batch.upload_id).run()
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'retired_change_batch_cleanup_failed',
+        error: error instanceof Error ? error.name : 'unknown',
+      }))
+    }
+  }
+
   const { results } = await env.DB.prepare(
     `SELECT id, object_key, expected_bytes FROM snapshot_uploads
-     WHERE status = 'completed' AND replaced_at IS NOT NULL
+     WHERE status = 'completed' AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL
        AND purged_at IS NULL AND trash_until <= ?
      ORDER BY trash_until LIMIT 10`,
   ).bind(now).all()

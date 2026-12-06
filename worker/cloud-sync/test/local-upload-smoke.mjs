@@ -107,14 +107,16 @@ const legacySession = await readJson(await fetch(`${baseUrl}/v1/auth/session`, {
 }))
 assert.equal(legacySession.accountId, 'local-pilot-account', 'the old local smoke token remains compatible')
 
-async function beginUpload(bytes) {
+async function beginUpload(bytes, slot = 'instant', archiveKind = 'snapshot') {
   const digest = sha256(bytes)
   const deviceState = await readJson(await fetch(`${baseUrl}/v1/devices`, { headers: authHeaders }))
-  const response = await fetch(`${baseUrl}/v1/uploads`, {
+  const route = archiveKind === 'changes' ? '/v1/sync/batches/uploads' : '/v1/uploads'
+  const response = await fetch(`${baseUrl}${route}`, {
     method: 'POST',
     headers: jsonHeaders,
     body: JSON.stringify({
-      slot: 'instant',
+      slot,
+      ...(archiveKind === 'changes' ? { archiveKind } : {}),
       sourceEpoch: deviceState.sourceEpoch,
       baseRevision: deviceState.revision,
       byteLength: bytes.byteLength,
@@ -216,6 +218,51 @@ const quotaAfterCompletion = await readJson(await fetch(`${baseUrl}/v1/quota`, {
 assert.equal(quotaAfterCompletion.storageBytes, initialQuota.storageBytes + archive.byteLength * 2)
 assert.equal(quotaAfterCompletion.reservedBytes, initialQuota.reservedBytes)
 
+const changeArchive = zipSync({
+  'manifest.json': strToU8(JSON.stringify({ format: 'cloud-sync-smoke-change', version: 1 })),
+  'changes/one.json': strToU8(JSON.stringify({ text: 'Synthetic delta only.' })),
+})
+const change = await beginUpload(changeArchive, 'instant', 'changes')
+assert.equal(change.upload.archiveKind, 'changes')
+const changePart = await fetch(`${baseUrl}/v1/uploads/${change.upload.uploadId}/parts/1`, {
+  method: 'PUT', headers: { ...authHeaders, 'x-chunk-sha256': change.digest }, body: changeArchive,
+})
+assert.equal(changePart.status, 200)
+const changeComplete = await readJson(await fetch(`${baseUrl}/v1/uploads/${change.upload.uploadId}/complete`, {
+  method: 'POST', headers: authHeaders,
+}))
+assert.equal(changeComplete.archiveKind, 'changes')
+assert.equal(changeComplete.revision, 3)
+const changePage = await readJson(await fetch(`${baseUrl}/v1/sync/batches?afterRevision=2`, { headers: authHeaders }))
+assert.equal(changePage.batches.length, 1)
+assert.equal(changePage.batches[0].uploadId, change.upload.uploadId)
+const changeManifest = await readJson(await fetch(`${baseUrl}/v1/sync/batches/${change.upload.uploadId}`, { headers: authHeaders }))
+assert.equal(changeManifest.partSha256[0], change.digest)
+const changeDownload = await fetch(`${baseUrl}/v1/sync/batches/${change.upload.uploadId}/download`, { headers: authHeaders })
+assert.equal(changeDownload.status, 200)
+assert.deepEqual(Buffer.from(await changeDownload.arrayBuffer()), Buffer.from(changeArchive))
+
+const newBaseline = await beginUpload(archive, 'manual')
+await readJson(await fetch(`${baseUrl}/v1/uploads/${newBaseline.upload.uploadId}/parts/1`, {
+  method: 'PUT', headers: { ...authHeaders, 'x-chunk-sha256': newBaseline.digest }, body: archive,
+}))
+const baselineComplete = await readJson(await fetch(`${baseUrl}/v1/uploads/${newBaseline.upload.uploadId}/complete`, {
+  method: 'POST', headers: authHeaders,
+}))
+assert.equal(baselineComplete.revision, 4)
+const retiredChain = await fetch(`${baseUrl}/v1/sync/batches?afterRevision=2`, { headers: authHeaders })
+assert.equal(retiredChain.status, 409, 'a new complete snapshot makes older deltas unnecessary and requires a full reload')
+assert.equal((await retiredChain.json()).error.code, 'full_snapshot_required')
+const activeSnapshots = await readJson(await fetch(`${baseUrl}/v1/snapshots`, { headers: authHeaders }))
+assert.equal(activeSnapshots.snapshots.some((snapshot) => snapshot.snapshotId === change.upload.uploadId), false)
+const quotaAfterBaseline = await readJson(await fetch(`${baseUrl}/v1/quota`, { headers: authHeaders }))
+assert.equal(quotaAfterBaseline.storageBytes, quotaAfterCompletion.storageBytes + changeArchive.byteLength + archive.byteLength)
+const cleanup = await fetch(`${baseUrl}/cdn-cgi/local/scheduled`)
+assert.equal(cleanup.status, 200, 'the local scheduled handler should run retired batch cleanup')
+const quotaAfterCleanup = await readJson(await fetch(`${baseUrl}/v1/quota`, { headers: authHeaders }))
+assert.equal(quotaAfterCleanup.storageBytes, quotaAfterBaseline.storageBytes - changeArchive.byteLength)
+assert.equal((await fetch(`${baseUrl}/v1/sync/batches/${change.upload.uploadId}`, { headers: authHeaders })).status, 404)
+
 const cancelled = await beginUpload(archive)
 const abortResponse = await fetch(`${baseUrl}/v1/uploads/${cancelled.upload.uploadId}`, {
   method: 'DELETE',
@@ -234,12 +281,12 @@ const missingSnapshot = await fetch(`${baseUrl}/v1/snapshots/00000000-0000-4000-
 assert.equal(missingSnapshot.status, 404, 'unknown snapshot IDs must not reveal object keys or bytes')
 
 const finalQuota = await readJson(await fetch(`${baseUrl}/v1/quota`, { headers: authHeaders }))
-assert.equal(finalQuota.storageBytes, quotaAfterCompletion.storageBytes)
-assert.equal(finalQuota.reservedBytes, quotaAfterCompletion.reservedBytes)
+assert.equal(finalQuota.storageBytes, quotaAfterCleanup.storageBytes)
+assert.equal(finalQuota.reservedBytes, quotaAfterBaseline.reservedBytes)
 
 const logout = await fetch(`${baseUrl}/v1/auth/logout`, { method: 'POST', headers: authHeaders })
 assert.equal(logout.status, 204)
 const expiredSession = await fetch(`${baseUrl}/v1/auth/session`, { headers: authHeaders })
 assert.equal(expiredSession.status, 401, 'a logged-out bearer token must stop working immediately')
 
-console.log(`Local auth + snapshot smoke passed: OTP issue/login/single-use/logout, source revision guard, ${archive.byteLength} synthetic ZIP bytes, checksum rejection, retry, slot rotation to 30-day trash, active/trash download, cancellation, and quota accounting.`)
+console.log(`Local auth + archive smoke passed: OTP issue/login/single-use/logout, source revision guard, ${archive.byteLength} synthetic ZIP bytes, checksum rejection, retry, snapshot rotation/trash, delta upload/index/download and baseline compaction, cancellation, and quota accounting.`)

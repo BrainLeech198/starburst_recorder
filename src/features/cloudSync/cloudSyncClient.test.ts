@@ -38,6 +38,60 @@ function clientWith(fetchImpl: typeof fetch, getAccessToken: () => string | null
 }
 
 describe('cloud sync HTTP client', () => {
+  it('lists a contiguous incremental batch page and rejects a forged gap', async () => {
+    const uploadId = '00000000-0000-4000-8000-000000000001'
+    const page = {
+      sourceEpoch: 2,
+      revision: 1,
+      afterRevision: 0,
+      nextRevision: 1,
+      hasMore: false,
+      batches: [{ revision: 1, uploadId, sourceEpoch: 2, baseRevision: 0, createdAt: 100 }],
+    }
+    const calls: string[] = []
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      calls.push(String(input))
+      return Response.json(page)
+    }) as unknown as typeof fetch
+    const client = clientWith(fetchImpl)
+
+    expect(await client.listChangeBatches(0)).toEqual(page)
+    expect(calls).toEqual(['https://cloud.example.test/v1/sync/batches?afterRevision=0'])
+
+    const gapClient = clientWith((async () => Response.json({
+      ...page,
+      batches: [{ ...page.batches[0], revision: 2 }],
+      nextRevision: 2,
+      revision: 2,
+    })) as unknown as typeof fetch)
+    await expect(gapClient.listChangeBatches(0)).rejects.toMatchObject({ code: 'invalid_change_batch_chain' })
+  })
+
+  it('creates incremental uploads through the isolated change-batch route', async () => {
+    const calls: string[] = []
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      calls.push(String(input))
+      return Response.json({
+        uploadId: '00000000-0000-4000-8000-000000000001',
+        archiveKind: 'changes',
+        slot: 'instant',
+        byteLength: bytes.byteLength,
+        partSize: CLOUD_SYNC_PART_SIZE_BYTES,
+        partCount: 1,
+        manifestSha256,
+        expiresAt: 200,
+      }, { status: 201 })
+    }) as unknown as typeof fetch
+    const client = clientWith(fetchImpl)
+    const session = await client.createUpload({
+      archiveKind: 'changes', slot: 'instant', sourceEpoch: 2, baseRevision: 0,
+      byteLength: bytes.byteLength, partSha256: [partSha256],
+    })
+
+    expect(session.archiveKind).toBe('changes')
+    expect(calls).toEqual(['https://cloud.example.test/v1/sync/batches/uploads'])
+  })
+
   it('reads device source state and promotes the current device with compare-and-set fields', async () => {
     const calls: Array<{ url: string; body: unknown }> = []
     const state = {
@@ -186,6 +240,7 @@ describe('cloud sync HTTP client', () => {
       requestInit = init
       return Response.json({
         uploadId: snapshotId,
+        archiveKind: 'snapshot',
         slot: 'instant',
         byteLength: bytes.byteLength,
         partSize: CLOUD_SYNC_PART_SIZE_BYTES,

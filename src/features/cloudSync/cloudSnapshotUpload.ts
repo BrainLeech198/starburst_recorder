@@ -137,12 +137,14 @@ export async function uploadCloudSnapshot(
   slot: RecoverySlot,
   createArchive: BackupZipFactory,
   saveCheckpoint: SaveUploadCheckpoint,
+  archiveKind: 'snapshot' | 'changes' = 'snapshot',
 ): Promise<CompletedUpload> {
   if (!owner.accountId.trim() || !owner.deviceId.trim()) {
     throw new CloudSnapshotUploadError('checkpoint_owner_mismatch')
   }
   const description = await describeArchive(createArchive)
   const request: UploadRequest = {
+    ...(archiveKind === 'changes' ? { archiveKind } : {}),
     slot,
     sourceEpoch: sourceState.sourceEpoch,
     baseRevision: sourceState.revision,

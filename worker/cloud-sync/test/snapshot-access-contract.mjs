@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { downloadSnapshot, getSnapshotManifest, listSnapshots } from '../src/snapshots.js'
+import { downloadSnapshot, getChangeBatchManifest, getSnapshotManifest, listSnapshots } from '../src/snapshots.js'
 
 const partSha256 = ['a'.repeat(64)]
 const byteLength = 3
@@ -25,6 +25,7 @@ const rows = [
     created_at: 1,
     completed_at: 2,
     status: 'completed',
+    archive_kind: 'snapshot',
   },
   {
     id: 'snapshot-account-b',
@@ -40,6 +41,23 @@ const rows = [
     created_at: 1,
     completed_at: 2,
     status: 'completed',
+    archive_kind: 'snapshot',
+  },
+  {
+    id: 'change-account-a',
+    account_id: 'account-a',
+    slot: 'instant',
+    object_key: 'uploads/account-a/change-account-a.zip',
+    expected_bytes: byteLength,
+    part_size: partSize,
+    part_count: 1,
+    part_hashes_json: JSON.stringify(partSha256),
+    manifest_sha256: manifestSha256,
+    object_etag: '"etag-change"',
+    created_at: 2,
+    completed_at: 3,
+    status: 'completed',
+    archive_kind: 'changes',
   },
 ]
 
@@ -52,10 +70,11 @@ function createAccountScopedD1Mock() {
             async all() {
               assert.match(sql, /account_id\s*=\s*\?/)
               assert.match(sql, /status\s*=\s*'completed'/)
+              assert.match(sql, /archive_kind\s*=\s*'snapshot'/)
               const [accountId, limit] = values
               return {
                 results: rows
-                  .filter((row) => row.account_id === accountId && row.status === 'completed')
+                  .filter((row) => row.account_id === accountId && row.status === 'completed' && row.archive_kind === 'snapshot')
                   .slice(0, limit),
               }
             },
@@ -63,9 +82,10 @@ function createAccountScopedD1Mock() {
               assert.match(sql, /id\s*=\s*\?/)
               assert.match(sql, /account_id\s*=\s*\?/)
               assert.match(sql, /status\s*=\s*'completed'/)
-              const [snapshotId, accountId] = values
+              assert.match(sql, /archive_kind\s*=\s*\?/)
+              const [snapshotId, accountId, archiveKind] = values
               return rows.find(
-                (row) => row.id === snapshotId && row.account_id === accountId && row.status === 'completed',
+                (row) => row.id === snapshotId && row.account_id === accountId && row.status === 'completed' && row.archive_kind === archiveKind,
               ) ?? null
             },
             async run() {
@@ -93,6 +113,9 @@ test('snapshot listing and manifest lookup stay inside the authenticated account
   const ownManifest = await getSnapshotManifest(env, { accountId: 'account-a' }, 'snapshot-account-a')
   assert.equal(ownManifest.status, 200)
   assert.deepEqual((await ownManifest.json()).partSha256, partSha256)
+  const changeManifest = await getChangeBatchManifest(env, { accountId: 'account-a' }, 'change-account-a')
+  assert.equal(changeManifest.status, 200)
+  assert.equal((await changeManifest.json()).snapshotId, 'change-account-a')
 })
 
 test('download refuses an object whose ETag differs from D1 and cancels its stream', async () => {
