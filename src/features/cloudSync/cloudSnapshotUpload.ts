@@ -20,13 +20,15 @@ export interface CloudSnapshotUploadTransport {
 }
 
 export interface CloudSnapshotUploadCheckpoint {
+  owner: { accountId: string; deviceId: string }
   request: UploadRequest
   session: UploadSession
+  archiveTime?: number
 }
 
 export class CloudSnapshotUploadError extends Error {
   constructor(
-    readonly code: 'checkpoint_not_saved' | 'archive_changed' | 'upload_terminal' | 'upload_interrupted',
+    readonly code: 'checkpoint_not_saved' | 'archive_changed' | 'checkpoint_owner_mismatch' | 'upload_terminal' | 'upload_interrupted',
     readonly checkpoint?: CloudSnapshotUploadCheckpoint,
     readonly nextPart?: number,
     options?: ErrorOptions,
@@ -36,7 +38,7 @@ export class CloudSnapshotUploadError extends Error {
   }
 }
 
-export type BackupZipFactory = () => BackupZipFile
+export type BackupZipFactory = (() => BackupZipFile) & { archiveTime?: number }
 export type SaveUploadCheckpoint = (checkpoint: CloudSnapshotUploadCheckpoint) => Promise<void>
 
 /** Freeze backup metadata and ZIP entry timestamps so the two streaming passes are byte-identical. */
@@ -46,7 +48,11 @@ export function createCloudBackupArchiveFactory(
   sections: BackupSection[] = ALL_SECTIONS,
   archiveTime = new Date(),
 ): BackupZipFactory {
-  return () => buildBackupZip(payload, kind, sections, archiveTime)
+  const fixedArchiveTime = new Date(archiveTime.getTime())
+  return Object.assign(
+    () => buildBackupZip(payload, kind, sections, new Date(fixedArchiveTime.getTime())),
+    { archiveTime: fixedArchiveTime.getTime() },
+  )
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -126,14 +132,23 @@ async function sendParts(
  */
 export async function uploadCloudSnapshot(
   client: CloudSnapshotUploadTransport,
+  owner: { accountId: string; deviceId: string },
   slot: RecoverySlot,
   createArchive: BackupZipFactory,
   saveCheckpoint: SaveUploadCheckpoint,
 ): Promise<CompletedUpload> {
+  if (!owner.accountId.trim() || !owner.deviceId.trim()) {
+    throw new CloudSnapshotUploadError('checkpoint_owner_mismatch')
+  }
   const description = await describeArchive(createArchive)
   const request: UploadRequest = { slot, ...description }
   const session = await client.createUpload(request)
-  const checkpoint = { request, session }
+  const checkpoint: CloudSnapshotUploadCheckpoint = {
+    owner,
+    request,
+    session,
+    ...(createArchive.archiveTime === undefined ? {} : { archiveTime: createArchive.archiveTime }),
+  }
   try {
     await saveCheckpoint(checkpoint)
   } catch (error) {
@@ -150,9 +165,16 @@ export async function uploadCloudSnapshot(
 /** Resend all parts to the same session; the Worker makes identical part retries idempotent. */
 export async function resumeCloudSnapshotUpload(
   client: CloudSnapshotUploadTransport,
+  owner: { accountId: string; deviceId: string },
   checkpoint: CloudSnapshotUploadCheckpoint,
   createArchive: BackupZipFactory,
 ): Promise<CompletedUpload> {
+  if (!owner.accountId.trim() || !owner.deviceId.trim()) {
+    throw new CloudSnapshotUploadError('checkpoint_owner_mismatch', checkpoint)
+  }
+  if (checkpoint.owner.accountId !== owner.accountId || checkpoint.owner.deviceId !== owner.deviceId) {
+    throw new CloudSnapshotUploadError('checkpoint_owner_mismatch', checkpoint)
+  }
   const description = await describeArchive(createArchive)
   if (!sameArchive(checkpoint.request, { ...checkpoint.request, ...description })) {
     throw new CloudSnapshotUploadError('archive_changed', checkpoint)

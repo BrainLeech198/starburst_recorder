@@ -32,6 +32,12 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_cloud_outbox_type_time ON cloudOutbox(entityType, changedAt);
 
+  CREATE TABLE IF NOT EXISTS cloudSyncState (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS diaryDays (
     dateKey TEXT PRIMARY KEY,
     weather TEXT,
@@ -1116,7 +1122,7 @@ function createDatabase(file) {
       `)
     }
   }
-  db.exec('PRAGMA user_version = 9')
+  db.exec('PRAGMA user_version = 10')
 
   const cloudRecordReaders = {
     diaryEntry: [db.prepare('SELECT * FROM diaryEntries WHERE id = ?'), entryRow],
@@ -1159,6 +1165,12 @@ function createDatabase(file) {
     acknowledgeCloudChange: db.prepare(
       'DELETE FROM cloudOutbox WHERE key = ? AND changeId = ?',
     ),
+    getCloudSyncState: db.prepare('SELECT value FROM cloudSyncState WHERE key = ?'),
+    setCloudSyncState: db.prepare(
+      `INSERT INTO cloudSyncState (key, value, updatedAt) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt`,
+    ),
+    deleteCloudSyncState: db.prepare('DELETE FROM cloudSyncState WHERE key = ?'),
     removeEntry: db.prepare('UPDATE diaryEntries SET deletedAt = ? WHERE id = ?'),
     setEntryTags: db.prepare('UPDATE diaryEntries SET tags = ?, updatedAt = ? WHERE id = ?'),
     restoreEntry: db.prepare('UPDATE diaryEntries SET deletedAt = NULL WHERE id = ?'),
@@ -2454,6 +2466,13 @@ function createDatabase(file) {
     },
     acknowledgeCloudChange: (key, changeId) =>
       Number(q.acknowledgeCloudChange.run(String(key), String(changeId)).changes) > 0,
+    getCloudSyncState: (key) => q.getCloudSyncState.get(String(key))?.value ?? null,
+    setCloudSyncState: (key, value) => {
+      q.setCloudSyncState.run(String(key), String(value), Date.now())
+    },
+    deleteCloudSyncState: (key) => {
+      q.deleteCloudSyncState.run(String(key))
+    },
     removeEntry: (id) => {
       q.removeEntry.run(Date.now(), id)
     },

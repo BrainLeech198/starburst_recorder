@@ -27,7 +27,7 @@ class MockTransport implements CloudSnapshotUploadTransport {
       partSize: 8 * 1024 * 1024, partCount: request.partSha256.length,
       manifestSha256: 'a'.repeat(64), expiresAt: 2,
     }
-    this.checkpoint = { request, session }
+    this.checkpoint = { owner: { accountId: 'account-1', deviceId: 'device-1' }, request, session }
     return session
   }
 
@@ -70,6 +70,8 @@ class MockTransport implements CloudSnapshotUploadTransport {
 }
 
 describe('cloud snapshot upload', () => {
+  const owner = { accountId: 'account-1', deviceId: 'device-1' }
+
   it('persists the session before uploading and resumes the same idempotent upload', async () => {
     const transport = new MockTransport()
     transport.failPartOnce = true
@@ -78,7 +80,7 @@ describe('cloud snapshot upload', () => {
 
     let interrupted: unknown
     try {
-      await uploadCloudSnapshot(transport, 'instant', createArchive, async (checkpoint) => {
+      await uploadCloudSnapshot(transport, owner, 'instant', createArchive, async (checkpoint) => {
         saved = checkpoint
         expect(transport.calls).toEqual(['create'])
       })
@@ -89,7 +91,7 @@ describe('cloud snapshot upload', () => {
     expect(interrupted).toBeInstanceOf(CloudSnapshotUploadError)
     expect((interrupted as CloudSnapshotUploadError).code).toBe('upload_interrupted')
     expect(saved?.session.uploadId).toBe('upload-1')
-    const completed = await resumeCloudSnapshotUpload(transport, saved!, createArchive)
+    const completed = await resumeCloudSnapshotUpload(transport, owner, saved!, createArchive)
     expect(completed.snapshotId).toBe('upload-1')
     expect(transport.calls).toEqual(['create', 'part-1', 'state', 'part-1', 'complete'])
     expect(transport.uploadedParts).toHaveLength(1)
@@ -99,9 +101,9 @@ describe('cloud snapshot upload', () => {
     const transport = new MockTransport()
     const archive = zip(new Uint8Array([1, 2, 3]))
     let checkpoint: CloudSnapshotUploadCheckpoint | undefined
-    await uploadCloudSnapshot(transport, 'manual', () => archive, async (value) => { checkpoint = value })
+    await uploadCloudSnapshot(transport, owner, 'manual', () => archive, async (value) => { checkpoint = value })
 
-    await expect(resumeCloudSnapshotUpload(transport, checkpoint!, () => zip(new Uint8Array([9, 8, 7]))))
+    await expect(resumeCloudSnapshotUpload(transport, owner, checkpoint!, () => zip(new Uint8Array([9, 8, 7]))))
       .rejects.toMatchObject({ code: 'archive_changed' })
     expect(transport.calls).toEqual(['create', 'part-1', 'complete'])
   })
@@ -117,7 +119,7 @@ describe('cloud snapshot upload', () => {
     })
     const transport = new MockTransport()
 
-    await uploadCloudSnapshot(transport, 'instant', archive, async () => {})
+    await uploadCloudSnapshot(transport, owner, 'instant', archive, async () => {})
 
     expect(transport.uploadedParts.map(({ number, length }) => [number, length])).toEqual([
       [1, 8 * 1024 * 1024],
@@ -125,5 +127,20 @@ describe('cloud snapshot upload', () => {
     ])
     expect(transport.uploadedParts[0].firstByte).toBe(11)
     expect(transport.uploadedParts[1].lastByte).toBe(22)
+  })
+
+  it('refuses to resume a saved checkpoint under another account or device', async () => {
+    const transport = new MockTransport()
+    let checkpoint: CloudSnapshotUploadCheckpoint | undefined
+    const archive = () => zip(new Uint8Array([1, 2, 3]))
+    await uploadCloudSnapshot(transport, owner, 'instant', archive, async (value) => { checkpoint = value })
+
+    await expect(resumeCloudSnapshotUpload(
+      transport,
+      { accountId: 'account-2', deviceId: 'device-1' },
+      checkpoint!,
+      archive,
+    )).rejects.toMatchObject({ code: 'checkpoint_owner_mismatch' })
+    expect(transport.calls).toEqual(['create', 'part-1', 'complete'])
   })
 })

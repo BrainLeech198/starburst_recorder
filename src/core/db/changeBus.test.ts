@@ -18,7 +18,10 @@ function contractMethods(): string[] {
 const WRITE_VERB = /^(create|update|set|remove|restore|move|save|add|purge|import|replace|clear|trash|merge)([A-Z_]|$)/
 
 function contractWriteMethods(): string[] {
-  return contractMethods().filter((name) => WRITE_VERB.test(name) && !name.startsWith('trashed'))
+  const localBookkeeping = new Set(['setCloudSyncState'])
+  return contractMethods().filter((name) =>
+    WRITE_VERB.test(name) && !name.startsWith('trashed') && !localBookkeeping.has(name),
+  )
 }
 
 describe('变更总线与 DiaryStore 契约对齐', () => {

@@ -26,6 +26,13 @@ afterEach(async () => {
 })
 
 describe('Dexie cloud outbox', () => {
+  it('persists local cloud transport state outside backup data', async () => {
+    await dexieStore.setCloudSyncState('upload-checkpoint', '{"resume":true}')
+    expect(await dexieStore.getCloudSyncState('upload-checkpoint')).toBe('{"resume":true}')
+    await dexieStore.deleteCloudSyncState('upload-checkpoint')
+    expect(await dexieStore.getCloudSyncState('upload-checkpoint')).toBeNull()
+  })
+
   it('coalesces diary edits and does not let a stale acknowledgement clear a newer edit', async () => {
     await db.diaryEntries.add(entry)
     await db.cloudOutbox.clear()

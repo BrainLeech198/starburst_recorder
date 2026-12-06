@@ -35,6 +35,7 @@ export const db = new Dexie('starburst') as Dexie & {
   financeEntries: EntityTable<FinanceEntry, 'id'>
   schedules: EntityTable<ScheduleItem, 'id'>
   cloudOutbox: EntityTable<CloudOutboxMarker, 'key'>
+  cloudSyncState: EntityTable<{ key: string; value: string; updatedAt: number }, 'key'>
 }
 
 db.version(1).stores({
@@ -280,6 +281,10 @@ db.version(21)
 // Cloud sync bookkeeping is local-only and never included in user backup payloads.
 db.version(22).stores({
   cloudOutbox: 'key, changedAt, entityType, entityId',
+})
+
+db.version(23).stores({
+  cloudSyncState: 'key, updatedAt',
 })
 
 const CLOUD_TRACKED_TABLES: Array<{

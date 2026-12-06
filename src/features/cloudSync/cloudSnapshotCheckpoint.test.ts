@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest'
+import { createCloudSnapshotCheckpointStore } from './cloudSnapshotCheckpoint'
+import type { CloudSyncStateStore } from './cloudSnapshotCheckpoint'
+import type { CloudSnapshotUploadCheckpoint } from './cloudSnapshotUpload'
+
+class MemoryState implements CloudSyncStateStore {
+  value: string | null = null
+  async getCloudSyncState() { return this.value }
+  async setCloudSyncState(_key: string, value: string) { this.value = value }
+  async deleteCloudSyncState() { this.value = null }
+}
+
+const checkpoint: CloudSnapshotUploadCheckpoint = {
+  owner: { accountId: 'account-1', deviceId: 'device-1' },
+  archiveTime: 1_796_551_200_000,
+  request: { slot: 'instant', byteLength: 3, partSha256: ['a'.repeat(64)] },
+  session: {
+    uploadId: 'upload-1',
+    slot: 'instant',
+    byteLength: 3,
+    partSize: 8 * 1024 * 1024,
+    partCount: 1,
+    manifestSha256: 'b'.repeat(64),
+    expiresAt: 1_796_551_500_000,
+  },
+}
+
+describe('cloud snapshot checkpoint store', () => {
+  it('round-trips only upload metadata through the local database state adapter', async () => {
+    const state = new MemoryState()
+    const store = createCloudSnapshotCheckpointStore(state)
+    await store.save(checkpoint)
+
+    expect(await store.load()).toEqual(checkpoint)
+    expect(state.value).not.toContain('accessToken')
+    await store.clear()
+    expect(await store.load()).toBeNull()
+  })
+
+  it('ignores malformed and unsupported checkpoint records', async () => {
+    const state = new MemoryState()
+    const store = createCloudSnapshotCheckpointStore(state)
+    state.value = '{broken'
+    expect(await store.load()).toBeNull()
+    state.value = JSON.stringify({ version: 2, checkpoint })
+    expect(await store.load()).toBeNull()
+  })
+})

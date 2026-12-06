@@ -60,6 +60,9 @@ export const sqliteStore: DiaryStore = {
   pendingCloudChanges: (limit) => call('pendingCloudChanges', limit),
   pendingCloudEntryChanges: (limit) => call('pendingCloudEntryChanges', limit),
   acknowledgeCloudChange: (key, changeId) => call('acknowledgeCloudChange', key, changeId),
+  getCloudSyncState: (key) => call('getCloudSyncState', key),
+  setCloudSyncState: async (key, value) => { await call('setCloudSyncState', key, value) },
+  deleteCloudSyncState: async (key) => { await call('deleteCloudSyncState', key) },
   setEntryTags: async (id, tags) => {
     await call('setEntryTags', id, tags)
   },

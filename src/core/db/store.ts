@@ -246,6 +246,10 @@ export interface DiaryStore {
   pendingCloudEntryChanges(limit?: number): Promise<PendingCloudEntryChange[]>
   /** Removes a marker only if it still represents the acknowledged change. */
   acknowledgeCloudChange(key: string, changeId: string): Promise<boolean>
+  /** Local-only cloud transport state; excluded from user backup payloads. */
+  getCloudSyncState(key: string): Promise<string | null>
+  setCloudSyncState(key: string, value: string): Promise<void>
+  deleteCloudSyncState(key: string): Promise<void>
   /** 整组替换标签：编辑页保存时一并写入 */
   setEntryTags(id: string, tags: string[]): Promise<void>
   /** 软删除：只打标记，可撤销 */

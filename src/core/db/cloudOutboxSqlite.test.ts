@@ -48,6 +48,13 @@ afterEach(() => {
 })
 
 describe('SQLite cloud outbox', () => {
+  it('persists local cloud transport state outside backup data', () => {
+    call('setCloudSyncState', 'upload-checkpoint', '{"resume":true}')
+    expect(call('getCloudSyncState', 'upload-checkpoint')).toBe('{"resume":true}')
+    call('deleteCloudSyncState', 'upload-checkpoint')
+    expect(call('getCloudSyncState', 'upload-checkpoint')).toBeNull()
+  })
+
   it('coalesces edits and only acknowledges the current change id', () => {
     call('updateContent', entry.id, 'first edit', [])
     const first = call<Array<{ marker: { key: string; changeId: string }; record: DiaryEntry }>>(

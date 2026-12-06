@@ -191,6 +191,18 @@ export const dexieStore: DiaryStore = {
     })
   },
 
+  async getCloudSyncState(key) {
+    return (await db.cloudSyncState.get(key))?.value ?? null
+  },
+
+  async setCloudSyncState(key, value) {
+    await db.cloudSyncState.put({ key, value, updatedAt: Date.now() })
+  },
+
+  async deleteCloudSyncState(key) {
+    await db.cloudSyncState.delete(key)
+  },
+
   async setEntryTags(id, tags) {
     await db.diaryEntries.update(id, { tags: cleanTags(tags), updatedAt: Date.now() })
   },
