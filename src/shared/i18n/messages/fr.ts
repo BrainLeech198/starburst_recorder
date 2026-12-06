@@ -408,7 +408,6 @@ export const fr: Record<MessageKey, string> = {
   'foods.aiAttachTitle': 'Image de référence',
   'foods.aiAttachHint':
     "Jusqu'à 3 images. La première photo scannée est ajoutée automatiquement, et vous pouvez en ajouter d'autres ; elles ne servent qu'à cette conversation et ne sont pas enregistrées dans la bibliothèque.",
-  'foods.aiAttachFoodPhoto': 'La vignette de l’aliment sert automatiquement de référence. 3 images au total maximum.',
   'foods.aiAttachAdd': 'Ajouter une image',
   'foods.aiAttachRemove': 'Retirer cette image',
   'foods.aiAttachFull': "Jusqu'à 3 images",
@@ -659,7 +658,7 @@ export const fr: Record<MessageKey, string> = {
   'finance.income': 'Revenus',
   'finance.expense': 'Dépenses',
   'finance.entryCount': '{n} opérations',
-  'finance.add': 'Ajouter manuellement',
+  'finance.add': 'Ajouter',
   'finance.addTitle': 'Ajouter une opération',
   'finance.editTitle': 'Modifier l’opération',
   'finance.editEntry': 'Modifier',
@@ -2688,7 +2687,7 @@ export const fr: Record<MessageKey, string> = {
   'finance.photoUploading': 'Traitement…',
   'finance.photoFailed': 'Impossible de traiter l’image. Essaie-en une autre.',
   'finance.photoLimit': '9 photos de ticket au maximum.',
-  'finance.aiAsk': 'Enregistrer avec l’IA',
+  'finance.aiAsk': 'Demander à l’IA',
   'finance.aiTitle': 'Demander à l’IA d’enregistrer',
   'finance.aiDesc':
     'Décris en une phrase combien tu as dépensé et pour quoi ; l’IA en fait une entrée.',

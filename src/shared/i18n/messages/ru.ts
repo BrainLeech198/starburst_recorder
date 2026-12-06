@@ -408,7 +408,6 @@ export const ru: Record<MessageKey, string> = {
   'foods.aiAttachTitle': 'Изображение-образец',
   'foods.aiAttachHint':
     'До 3 изображений. Первое отсканированное фото добавляется автоматически, можно добавить свои. Изображения отправляются только в этот чат и не сохраняются в библиотеке продуктов.',
-  'foods.aiAttachFoodPhoto': 'Миниатюра продукта автоматически используется как образец. Всего до 3 изображений.',
   'foods.aiAttachAdd': 'Добавить изображение',
   'foods.aiAttachRemove': 'Удалить это изображение',
   'foods.aiAttachFull': 'До 3 изображений',
@@ -658,7 +657,7 @@ export const ru: Record<MessageKey, string> = {
   'finance.income': 'Доходы',
   'finance.expense': 'Расходы',
   'finance.entryCount': 'Записей: {n}',
-  'finance.add': 'Ввести вручную',
+  'finance.add': 'Добавить',
   'finance.addTitle': 'Новая запись',
   'finance.editTitle': 'Изменить запись',
   'finance.editEntry': 'Изменить',
@@ -2684,7 +2683,7 @@ export const ru: Record<MessageKey, string> = {
   'finance.photoUploading': 'Обработка…',
   'finance.photoFailed': 'Не удалось обработать изображение. Попробуй другое.',
   'finance.photoLimit': 'Не более 9 фото чеков.',
-  'finance.aiAsk': 'Записать с ИИ',
+  'finance.aiAsk': 'Спросить ИИ',
   'finance.aiTitle': 'Спросить ИИ и записать',
   'finance.aiDesc':
     'Опиши одной фразой, сколько и на что потратил — ИИ превратит это в запись.',

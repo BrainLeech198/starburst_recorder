@@ -410,7 +410,6 @@ export const es: Record<MessageKey, string> = {
   'foods.aiAttachTitle': 'Imagen de referencia',
   'foods.aiAttachHint':
     'Hasta 3 imágenes. La primera foto escaneada se añade automáticamente y puedes añadir las tuyas; solo se envían a esta conversación y no se guardan en la biblioteca.',
-  'foods.aiAttachFoodPhoto': 'La miniatura del alimento se usa automáticamente como referencia. Máximo 3 imágenes en total.',
   'foods.aiAttachAdd': 'Añadir imagen',
   'foods.aiAttachRemove': 'Quitar esta imagen',
   'foods.aiAttachFull': 'Hasta 3 imágenes',
@@ -661,7 +660,7 @@ export const es: Record<MessageKey, string> = {
   'finance.income': 'Ingresos',
   'finance.expense': 'Gastos',
   'finance.entryCount': '{n} registros',
-  'finance.add': 'Añadir manualmente',
+  'finance.add': 'Añadir',
   'finance.addTitle': 'Añadir registro',
   'finance.editTitle': 'Editar registro',
   'finance.editEntry': 'Editar',
@@ -2731,7 +2730,7 @@ export const es: Record<MessageKey, string> = {
   'finance.photoUploading': 'Procesando…',
   'finance.photoFailed': 'No se pudo procesar la imagen. Prueba con otra.',
   'finance.photoLimit': 'Máximo 9 fotos de recibos.',
-  'finance.aiAsk': 'Registrar con IA',
+  'finance.aiAsk': 'Preguntar a la IA',
   'finance.aiTitle': 'Preguntar a la IA y registrar',
   'finance.aiDesc':
     'Describe en una frase cuánto y en qué gastaste; la IA lo convierte en un registro.',
