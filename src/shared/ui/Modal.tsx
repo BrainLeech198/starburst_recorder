@@ -4,7 +4,8 @@
  * 全站 5 个弹窗原来是同一套两层 div 各写一遍（遮罩、点遮罩关闭、面板样式、
  * 打开时锁内容区滚动），这里收成一处，免得改一次样式要动五个文件。
  *
- * 点遮罩和按 Esc 都走 onClose：不给 onClose 就表示这个弹窗不能被这两种方式关掉。
+ * 点遮罩不会关闭弹窗，避免表单内容因误触丢失；按 Esc 仍走 onClose。
+ * 不给 onClose 就表示这个弹窗不能通过 Esc 关闭。
  *
  * 另外它在打开时会把自己登记成"一层覆盖层"（见 useOverlayEntry）：安卓实体返回键
  * 的口径是「先关弹窗，再回上一级」，得靠这份登记簿找到最上面那一层。
@@ -15,7 +16,6 @@ import { createPortal } from 'react-dom'
 import { useScrollLock } from './useScrollLock'
 import { useOverlayEntry } from './useOverlayEntry'
 import { isTopOverlay } from './overlayStack'
-import { useBackdropClose } from './useBackdropClose'
 
 /** 面板宽度：小提示用 xs，常规用 sm，要写字的（例如 AI 草稿）用 lg，并排对照用 xl */
 const WIDTHS = { xs: 'max-w-xs', sm: 'max-w-sm', lg: 'max-w-lg', xl: 'max-w-2xl' } as const
@@ -35,7 +35,7 @@ export default function Modal({
   size?: keyof typeof WIDTHS
   /** 给读屏用的弹窗标题；不显示，只看已有的可见标题 */
   label: string
-  /** 点遮罩 / 按 Esc 时怎么关；不传就关不掉 */
+  /** 按 Esc 时怎么关；点遮罩不会关闭弹窗。不传就不能通过 Esc 关闭 */
   onClose?: () => void
   /** 面板上追加的类：特殊排版（例如 flex 布局）写在这儿；限高与滚动由 Modal 自己管 */
   panelClassName?: string
@@ -44,7 +44,6 @@ export default function Modal({
   children: ReactNode
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
-  const backdrop = useBackdropClose(onClose)
   useScrollLock()
   const overlayEntry = useOverlayEntry(onClose ?? null)
 
@@ -108,7 +107,6 @@ export default function Modal({
   return createPortal(
     <div
       className="sb-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 pt-[calc(env(safe-area-inset-top)_+_1rem)] pb-[calc(env(safe-area-inset-bottom)_+_1rem)]"
-      {...backdrop}
     >
       <div
         ref={panelRef}

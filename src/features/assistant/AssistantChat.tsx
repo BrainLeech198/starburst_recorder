@@ -311,6 +311,8 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
   const [attachmentPreview, setAttachmentPreview] = useState<ChatAttachment | null>(null)
   /** 会话列表弹窗 */
   const [sessionOpen, setSessionOpen] = useState(false)
+  /** 关闭会话列表前，是否正在确认放弃未提交的改名 */
+  const [sessionCloseConfirm, setSessionCloseConfirm] = useState(false)
   /** 推荐问默认收起，点标题才展开 */
   const [suggestOpen, setSuggestOpen] = useState(false)
   /** 展开后按最后一条回答 id 缓存，已经生成过的不重复请求 */
@@ -969,6 +971,23 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     renameChatSession(renamingId, renameText)
     setRenamingId('')
     setRenameText('')
+  }
+
+  function closeSessionsNow() {
+    setSessionOpen(false)
+    setRenamingId('')
+    setRenameText('')
+    setDeletingId('')
+  }
+
+  function requestCloseSessions() {
+    const session = sessions.find((item) => item.id === renamingId)
+    const hasUnsavedRename = session != null && renameText.trim().slice(0, 40) !== session.title
+    if (hasUnsavedRename) {
+      setSessionCloseConfirm(true)
+      return
+    }
+    closeSessionsNow()
   }
 
   function startRename(id: string, title: string) {
@@ -2121,18 +2140,14 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
         <Modal
           size="sm"
           label={t('assistant.sessions')}
-          onClose={() => {
-            setSessionOpen(false)
-            setRenamingId('')
-            setDeletingId('')
-          }}
+          onClose={requestCloseSessions}
           panelClassName="flex max-h-[70dvh] flex-col"
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="m-0 text-sm font-medium">{t('assistant.sessions')}</h2>
             <button
               type="button"
-              onClick={() => setSessionOpen(false)}
+              onClick={requestCloseSessions}
               aria-label={t('common.close')}
               title={t('common.close')}
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-fg md:h-7 md:w-7"
@@ -2165,7 +2180,10 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
                             onChange={(event) => setRenameText(event.target.value)}
                             onKeyDown={(event) => {
                               if (event.key === 'Enter' && !event.nativeEvent.isComposing) commitRename()
-                              if (event.key === 'Escape') setRenamingId('')
+                              if (event.key === 'Escape') {
+                                event.stopPropagation()
+                                requestCloseSessions()
+                              }
                             }}
                             placeholder={t('assistant.renameHint')}
                             aria-label={t('assistant.rename')}
@@ -2281,6 +2299,20 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
             </ul>
           )}
         </Modal>
+      )}
+
+      {sessionCloseConfirm && (
+        <ConfirmDialog
+          title={t('profile.unsavedLeaveTitle')}
+          description={t('profile.unsavedLeaveDesc')}
+          confirmLabel={t('profile.unsavedLeaveConfirm')}
+          cancelLabel={t('profile.unsavedLeaveCancel')}
+          onConfirm={() => {
+            setSessionCloseConfirm(false)
+            closeSessionsNow()
+          }}
+          onCancel={() => setSessionCloseConfirm(false)}
+        />
       )}
 
       {clearOpen && (

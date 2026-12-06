@@ -15,6 +15,7 @@ import { INPUT } from '@/shared/ui/inputStyles'
 import { OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
+import { compressImage } from '@/features/ai/aiVision'
 import AiDisclaimer from '@/features/ai/AiDisclaimer'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
 import type { ChatContentPart, ChatMessage } from '@/platform/desktop'
@@ -162,6 +163,7 @@ export default function FoodAiChat({
   open = true,
   initialName,
   images = [],
+  foodPhoto,
   onApply,
   onClose,
 }: {
@@ -171,6 +173,8 @@ export default function FoodAiChat({
   initialName?: string
   /** 随下一条消息一起发给模型的图片参考 */
   images?: string[]
+  /** FoodForm 已保存/正在填写的缩略图，估算时自动作为第一张参考图 */
+  foodPhoto?: string | null
   onApply: (draft: FoodDraft) => void
   onClose: () => void
 }) {
@@ -186,16 +190,44 @@ export default function FoodAiChat({
   const [proposal, setProposal] = useState<Proposal | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const compressedFoodPhotoRef = useRef<{ source: string; image: string } | null>(null)
   // StrictMode 下挂载 effect 会跑两遍，没有这道闸门就会一口气问两遍
   const startedRef = useRef(false)
+
+  async function referenceImages(): Promise<string[]> {
+    const extraImages = images.filter((image) => image !== foodPhoto)
+    if (!foodPhoto) return extraImages.slice(0, MAX_REFERENCE_IMAGES)
+
+    let foodPhotoImage = foodPhoto
+    if (compressedFoodPhotoRef.current?.source === foodPhoto) {
+      foodPhotoImage = compressedFoodPhotoRef.current.image
+    } else {
+      try {
+        const response = await fetch(foodPhoto)
+        if (!response.ok) throw new Error('Unable to read the food thumbnail')
+        const blob = await response.blob()
+        foodPhotoImage = await compressImage(
+          new File([blob], 'food-thumbnail', { type: blob.type || 'image/jpeg' }),
+        )
+        compressedFoodPhotoRef.current = { source: foodPhoto, image: foodPhotoImage }
+      } catch {
+        // The thumbnail is already an image data URL; keep it as a fallback if compression fails.
+      }
+    }
+    return [foodPhotoImage, ...extraImages.filter((image) => image !== foodPhotoImage)].slice(
+      0,
+      MAX_REFERENCE_IMAGES,
+    )
+  }
 
   useEffect(() => {
     if (!configured || startedRef.current) return
     startedRef.current = true
     const name = initialName?.trim() ?? ''
+    const hasPhoto = Boolean(foodPhoto || images.length > 0)
     if (name !== '') {
-      void ask(`我想估一下「${name}」的营养${images.length > 0 ? '，可以参考我附的照片' : ''}`)
-    } else if (images.length > 0) {
+      void ask(`我想估一下「${name}」的营养${hasPhoto ? '，可以参考我附的照片' : ''}`)
+    } else if (hasPhoto) {
       void ask('请参考我附的照片，估一下这份食物的营养')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,7 +241,7 @@ export default function FoodAiChat({
   async function ask(answer?: string) {
     setLoading(true)
     setError('')
-    const sentImages = answer !== undefined ? images.slice(0, MAX_REFERENCE_IMAGES) : []
+    const sentImages = answer !== undefined ? await referenceImages() : []
     const nextTurns: Turn[] =
       answer !== undefined ? [...turns, { role: 'user', text: answer, images: sentImages }] : turns
     if (answer !== undefined) setTurns(nextTurns)

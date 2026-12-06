@@ -610,21 +610,26 @@ export default function FinancePage() {
         </div>
       )}
 
-      {/* 按钮条：第一行是「记录类」三个动作（记一笔 / 批量 / 问 AI），
-          第二行是「数据类」两个（导入 / 回收站）。
-          原来导出 / 导入 / 回收站散在页头当文字链，跟这里的大按钮各说各话；
-          现在低频动作全部落到这条按钮行，跟日记、健康首页一个结构。
-          窄屏排 3 列（流式换行会剩孤按钮），宽屏回到一行；批量时收起动作只留提示 */}
+      {/* 首行突出两种记账入口（手动 / AI），次行放批量、导入和回收站。
+          窄屏两种入口各占一半，图标在上、名称在下；宽屏回到一行；批量时收起动作只留提示 */}
       <ToolbarRow className="mt-2 grid grid-cols-6 gap-2 sm:flex sm:flex-wrap sm:items-center">
         {!batch.active ? (
           <>
             <button
               type="button"
               onClick={() => setDialog({ entry: null, date: defaultDate() })}
-              className={`${SOLID_BUTTON} col-span-2`}
+              className={`${SOLID_BUTTON} col-span-3 flex-col gap-0 sm:flex-row sm:gap-1.5`}
             >
-              <Icon name="plus" />
+              <Icon name="plus" className="mr-0 mb-1 h-4 w-4 shrink-0 sm:mb-0" />
               {t('finance.add')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiOpen(true)}
+              className={`${SOLID_BUTTON} col-span-3 flex-col gap-0 sm:flex-row sm:gap-1.5`}
+            >
+              <Icon name="sparkles" className="mr-0 mb-1 h-4 w-4 shrink-0 sm:mb-0" />
+              {t('finance.aiAsk')}
             </button>
             <button
               type="button"
@@ -637,23 +642,13 @@ export default function FinancePage() {
             </button>
             <button
               type="button"
-              onClick={() => setAiOpen(true)}
-              className={`${OUTLINE_BUTTON} col-span-2`}
-            >
-              <Icon name="sparkles" />
-              {t('finance.aiAsk')}
-            </button>
-            {/* 第二行两个数据动作各占一半，不并成一条大按钮：
-                回收站是低频动作，铺满整行反而比「记一笔」还显眼 */}
-            <button
-              type="button"
               onClick={() => importInputRef.current?.click()}
-              className={`${OUTLINE_BUTTON} col-span-3`}
+              className={`${OUTLINE_BUTTON} col-span-2`}
             >
               <Icon name="import" />
               {t('records.import')}
             </button>
-            <Link to="/finance/trash" className={`${SOLID_BUTTON} col-span-3`}>
+            <Link to="/finance/trash" className={`${SOLID_BUTTON} col-span-2`}>
               <Icon name="trash" />
               {t('finance.trash')}
             </Link>

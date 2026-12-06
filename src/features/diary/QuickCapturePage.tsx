@@ -9,6 +9,7 @@ import type { CSSProperties } from 'react'
 import { useI18n } from '@/shared/i18n/context'
 import { desktopBridge } from '@/platform/desktop'
 import { formatClock, todayKey } from '@/core/utils/dateKey'
+import ConfirmDialog from '@/shared/ui/ConfirmDialog'
 import { addStamp, updateStamp } from './diaryRepo'
 
 /** 无边框窗口：标题条整块可拖动，里面的按钮要单独取消拖动 */
@@ -19,14 +20,24 @@ export default function QuickCapturePage() {
   const { t } = useI18n()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
   const areaRef = useRef<HTMLTextAreaElement>(null)
 
   const bridge = desktopBridge()
   // 打开那一刻的时刻，只用来在标题旁标一下时间，不必逐秒刷新
   const [clock] = useState(() => formatClock(Date.now()))
 
-  function close() {
+  function closeWindow() {
     void bridge?.quick.close()
+  }
+
+  function requestClose() {
+    if (busy) return
+    if (text.trim() !== '') {
+      setDiscardConfirmOpen(true)
+      return
+    }
+    closeWindow()
   }
 
   async function save() {
@@ -41,15 +52,16 @@ export default function QuickCapturePage() {
     } finally {
       setBusy(false)
     }
-    close()
+    closeWindow()
   }
 
-  // 打字时按 Esc 关掉，按 Ctrl/Cmd+Enter 直接存
+  // 按 Esc 请求关闭（有文字时先确认），按 Ctrl/Cmd+Enter 直接保存
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (discardConfirmOpen) return
       if (event.key === 'Escape') {
         event.preventDefault()
-        close()
+        requestClose()
         return
       }
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -78,7 +90,8 @@ export default function QuickCapturePage() {
         <button
           type="button"
           style={NO_DRAG}
-          onClick={close}
+          onClick={requestClose}
+          disabled={busy}
           className="rounded px-2 py-0.5 text-xs text-muted transition-colors hover:text-fg"
         >
           {t('quick.close')}
@@ -105,6 +118,20 @@ export default function QuickCapturePage() {
           {t('quick.save')}
         </button>
       </footer>
+
+      {discardConfirmOpen && (
+        <ConfirmDialog
+          title={t('profile.unsavedLeaveTitle')}
+          description={t('profile.unsavedLeaveDesc')}
+          confirmLabel={t('profile.unsavedLeaveConfirm')}
+          cancelLabel={t('profile.unsavedLeaveCancel')}
+          onConfirm={() => {
+            setDiscardConfirmOpen(false)
+            closeWindow()
+          }}
+          onCancel={() => setDiscardConfirmOpen(false)}
+        />
+      )}
     </div>
   )
 }

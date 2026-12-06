@@ -310,7 +310,11 @@ export default function FoodForm({
         />
       )}
 
-      <AiImageAttachments images={aiImages} onChange={setAiImages} />
+      <AiImageAttachments
+        images={aiImages}
+        onChange={setAiImages}
+        reservedImageCount={photo ? 1 : 0}
+      />
 
       {!aiOpen && (
         <button type="button" onClick={openAi} className={`${OUTLINE_BUTTON} w-full`}>
@@ -324,6 +328,7 @@ export default function FoodForm({
             open={aiOpen}
             initialName={name}
             images={aiImages}
+            foodPhoto={photo}
             onApply={applyAi}
             onClose={() => setAiOpen(false)}
           />

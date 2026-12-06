@@ -18,9 +18,12 @@ import { MAX_REFERENCE_IMAGES, addReferenceImage, removeReferenceImage } from '.
 export default function AiImageAttachments({
   images,
   onChange,
+  reservedImageCount = 0,
 }: {
   images: string[]
   onChange: (images: string[]) => void
+  /** 表单已经提供的图片数，例如自动作为参考的食物缩略图。 */
+  reservedImageCount?: number
 }) {
   const { t } = useI18n()
   const [picking, setPicking] = useState(false)
@@ -29,7 +32,9 @@ export default function AiImageAttachments({
   const fileRef = useRef<HTMLInputElement>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
 
-  const full = images.length >= MAX_REFERENCE_IMAGES
+  const totalImages = images.length + reservedImageCount
+  const full = totalImages >= MAX_REFERENCE_IMAGES
+  const overLimit = totalImages > MAX_REFERENCE_IMAGES
 
   async function add(file: File | undefined) {
     if (!file) return
@@ -63,10 +68,14 @@ export default function AiImageAttachments({
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="m-0 text-xs text-fg">{t('foods.aiAttachTitle')}</p>
-          <p className="m-0 mt-0.5 text-[11px] text-muted">{t('foods.aiAttachHint')}</p>
+          <p className="m-0 mt-0.5 text-[11px] text-muted">
+            {reservedImageCount > 0
+              ? t('foods.aiAttachFoodPhoto')
+              : t('foods.aiAttachHint')}
+          </p>
         </div>
         <span className="shrink-0 text-[11px] tabular-nums text-muted">
-          {images.length}/{MAX_REFERENCE_IMAGES}
+          {totalImages}/{MAX_REFERENCE_IMAGES}
         </span>
       </div>
 
@@ -100,6 +109,7 @@ export default function AiImageAttachments({
         </button>
       </div>
 
+      {overLimit && <ErrorNote>{t('foods.aiAttachFull')}</ErrorNote>}
       {error !== '' && <ErrorNote>{error}</ErrorNote>}
 
       <input
