@@ -88,7 +88,7 @@
 | `GET /v1/auth/session` | 返回当前账户、设备与会话过期时间 | 不返回手机号或会话令牌 |
 | `POST /v1/auth/logout` | 立即撤销当前 OTP 会话 | 旧固定本地测试令牌不可撤销；真实 OTP 会话可撤销 |
 
-本地测试用 HMAC 摘要查找账户手机号与限流 IP，D1 不存明文手机号；验证码也只存 HMAC，随机 bearer 令牌只存 SHA-256。`PHONE_LOOKUP_HMAC_KEY`、`IP_RATE_LIMIT_HMAC_KEY`、`OTP_CODE_HMAC_KEY` 可独立配置；本地未配置时由 `LOCAL_DEV_TOKEN` 派生。未来任何远端启用都必须先配置独立随机 Secret，不能沿用本地 fallback。D1 触发器在写入事务内再次执行限流，避免并发请求绕过应用预检查。
+本地测试用 HMAC 摘要查找账户手机号与限流 IP，D1 不存明文手机号；验证码也只存 HMAC，随机 bearer 令牌只存 SHA-256。`PHONE_LOOKUP_HMAC_KEY`、`IP_RATE_LIMIT_HMAC_KEY`、`OTP_CODE_HMAC_KEY` 可独立配置；本地未配置时由 `LOCAL_DEV_TOKEN` 派生。未来任何远端启用都必须先配置独立随机 Secret，不能沿用本地 fallback。D1 触发器在写入事务内再次执行限流，避免并发请求绕过应用预检查。App 登录协调器还会核对验证码响应的 `deviceId` 与本机持久设备 UUID 一致；不一致时不保存服务器会话令牌。
 
 正式接入前仍必须实现并单独审查：
 

@@ -80,6 +80,19 @@ describe('cloud sync auth controller', () => {
     expect(auth.currentSession()).toEqual(result)
   })
 
+  it('rejects a login response for a different device before saving its token', async () => {
+    const credentials = createMemoryCloudSessionCredentialStore()
+    const auth = createCloudSyncAuthController({
+      client: client({ verifyOtp: async () => login({ deviceId: '00000000-0000-4000-8000-000000000099' }) }),
+      credentials,
+    })
+
+    await expect(auth.verifyOtp('+8613800138000', 'challenge', '123456', device))
+      .rejects.toMatchObject({ code: 'device_identity_mismatch' })
+    expect(await credentials.getAccessToken()).toBeNull()
+    expect(auth.currentSession()).toBeNull()
+  })
+
   it('restores a stored session and keeps the token when the server is unreachable', async () => {
     const credentials = createMemoryCloudSessionCredentialStore()
     await credentials.setAccessToken('synthetic-session-token-1234567890')

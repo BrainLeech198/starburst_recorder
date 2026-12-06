@@ -45,6 +45,9 @@ export function createCloudSyncAuthController(options: {
     },
     async verifyOtp(phone, challengeId, code, device) {
       const login = await options.client.verifyOtp(phone, challengeId, code, device)
+      if (login.deviceId !== device.deviceId) {
+        throw new CloudSyncClientError('device_identity_mismatch')
+      }
       await options.credentials.setAccessToken(login.accessToken)
       const summary: CloudSyncLoginSummary = {
         accountId: login.accountId,
