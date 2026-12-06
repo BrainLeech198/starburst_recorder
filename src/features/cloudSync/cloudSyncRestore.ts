@@ -61,6 +61,8 @@ export async function restoreCloudSnapshotSafely<T>(
   return {
     snapshotFilename: snapshot.filename,
     snapshotOutcome: outcome,
+    sourceEpoch: downloaded.sourceEpoch,
+    revision: downloaded.revision,
     result,
   }
 }

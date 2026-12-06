@@ -38,12 +38,13 @@ function makeClient(changes: CloudSyncPendingChange[][], overrides: Partial<Clou
     async downloadChangeBatch(uploadId: string) {
       calls.push(`download:${uploadId}`)
       const file = archives.get(uploadId)!
+      const revision = Number(uploadId.slice('batch-'.length))
       const chunks = [...file.chunks]
       const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0))
       let offset = 0
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
       return {
-        snapshotId: uploadId, byteLength: bytes.byteLength, manifestSha256: 'a'.repeat(64), etag: 'etag',
+        snapshotId: uploadId, byteLength: bytes.byteLength, manifestSha256: 'a'.repeat(64), etag: 'etag', sourceEpoch: 2, revision,
         body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close() } }),
       }
     },
@@ -99,7 +100,7 @@ describe('cloud sync incremental pull', () => {
       ...valid.client,
       async downloadChangeBatch(uploadId: string) {
         return {
-          snapshotId: uploadId, byteLength: fileBytes.byteLength, manifestSha256: 'a'.repeat(64), etag: 'etag',
+          snapshotId: uploadId, byteLength: fileBytes.byteLength, manifestSha256: 'a'.repeat(64), etag: 'etag', sourceEpoch: 2, revision: 1,
           body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(fileBytes); controller.close() } }),
         }
       },

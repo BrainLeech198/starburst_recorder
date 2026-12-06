@@ -46,7 +46,8 @@ async function findCompletedSnapshot(db, snapshotId, accountId, archiveKind = 's
   return db
     .prepare(
       `SELECT id, account_id, slot, object_key, expected_bytes, part_size, part_count,
-              part_hashes_json, manifest_sha256, object_etag, created_at, completed_at
+              part_hashes_json, manifest_sha256, object_etag, created_at, completed_at,
+              source_epoch, committed_revision
        FROM snapshot_uploads
        WHERE id = ? AND account_id = ? AND status = 'completed'
          AND replaced_at IS NULL AND purged_at IS NULL AND archive_kind = ?
@@ -94,7 +95,8 @@ async function validatedManifest(snapshot) {
 
 export async function listSnapshots(env, session) {
   const result = await env.DB.prepare(
-    `SELECT id, slot, expected_bytes, manifest_sha256, created_at, completed_at
+    `SELECT id, slot, expected_bytes, manifest_sha256, created_at, completed_at,
+            source_epoch, committed_revision
      FROM snapshot_uploads
      WHERE account_id = ? AND status = 'completed'
        AND replaced_at IS NULL AND purged_at IS NULL AND archive_kind = 'snapshot'
@@ -110,6 +112,8 @@ export async function listSnapshots(env, session) {
       slot: snapshot.slot,
       byteLength: snapshot.expected_bytes,
       manifestSha256: snapshot.manifest_sha256,
+      sourceEpoch: snapshot.source_epoch,
+      revision: snapshot.committed_revision,
       createdAt: snapshot.created_at,
       completedAt: snapshot.completed_at,
     })),
@@ -118,7 +122,8 @@ export async function listSnapshots(env, session) {
 
 export async function listTrashSnapshots(env, session) {
   const result = await env.DB.prepare(
-    `SELECT id, slot, expected_bytes, manifest_sha256, created_at, completed_at, replaced_at, trash_until
+    `SELECT id, slot, expected_bytes, manifest_sha256, created_at, completed_at, replaced_at, trash_until,
+            source_epoch, committed_revision
      FROM snapshot_uploads
      WHERE account_id = ? AND status = 'completed' AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL
        AND purged_at IS NULL AND trash_until > ?
@@ -130,6 +135,8 @@ export async function listTrashSnapshots(env, session) {
       slot: snapshot.slot,
       byteLength: snapshot.expected_bytes,
       manifestSha256: snapshot.manifest_sha256,
+      sourceEpoch: snapshot.source_epoch,
+      revision: snapshot.committed_revision,
       completedAt: snapshot.completed_at,
       trashedAt: snapshot.replaced_at,
       expiresAt: snapshot.trash_until,
@@ -140,7 +147,8 @@ export async function listTrashSnapshots(env, session) {
 async function findTrashedSnapshot(db, snapshotId, accountId) {
   return db.prepare(
     `SELECT id, account_id, slot, object_key, expected_bytes, part_size, part_count,
-            part_hashes_json, manifest_sha256, object_etag, created_at, completed_at
+            part_hashes_json, manifest_sha256, object_etag, created_at, completed_at,
+            source_epoch, committed_revision
      FROM snapshot_uploads
      WHERE id = ? AND account_id = ? AND status = 'completed'
        AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL AND purged_at IS NULL AND trash_until > ?`,
@@ -161,6 +169,8 @@ export async function getTrashedSnapshotManifest(env, session, snapshotId) {
     partSha256,
     manifestSha256: snapshot.manifest_sha256,
     etag: snapshot.object_etag,
+    sourceEpoch: snapshot.source_epoch,
+    revision: snapshot.committed_revision,
     createdAt: snapshot.created_at,
     completedAt: snapshot.completed_at,
   })
@@ -181,6 +191,8 @@ export async function getSnapshotManifest(env, session, snapshotId, archiveKind 
     partSha256,
     manifestSha256: snapshot.manifest_sha256,
     etag: snapshot.object_etag,
+    sourceEpoch: snapshot.source_epoch,
+    revision: snapshot.committed_revision,
     createdAt: snapshot.created_at,
     completedAt: snapshot.completed_at,
   })

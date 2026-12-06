@@ -326,7 +326,7 @@ export default function CloudSyncPage() {
     if (!runtime || !session) return
     setPendingRestore(null)
     try {
-      await restoreCloudSnapshotSafely(
+      const restored = await restoreCloudSnapshotSafely(
         {
           downloadSnapshot: (id) => fromTrash
             ? runtime.client.downloadTrashedSnapshot(id)
@@ -367,6 +367,13 @@ export default function CloudSyncPage() {
           },
         },
       )
+      await saveCloudSyncCursor(store, {
+        accountId: session.accountId,
+        deviceId: session.deviceId,
+        sourceEpoch: restored.sourceEpoch,
+        revision: restored.revision,
+        lastSyncedAt: Date.now(),
+      })
       await refresh()
       showToast({ message: t('cloudSync.restoreComplete') })
     } catch (error) {

@@ -24,6 +24,8 @@ const rows = [
     object_etag: '"etag-a"',
     created_at: 1,
     completed_at: 2,
+    source_epoch: 2,
+    committed_revision: 7,
     status: 'completed',
     archive_kind: 'snapshot',
   },
@@ -40,6 +42,8 @@ const rows = [
     object_etag: '"etag-b"',
     created_at: 1,
     completed_at: 2,
+    source_epoch: 1,
+    committed_revision: 2,
     status: 'completed',
     archive_kind: 'snapshot',
   },
@@ -56,6 +60,8 @@ const rows = [
     object_etag: '"etag-change"',
     created_at: 2,
     completed_at: 3,
+    source_epoch: 2,
+    committed_revision: 8,
     status: 'completed',
     archive_kind: 'changes',
   },
@@ -103,6 +109,10 @@ test('snapshot listing and manifest lookup stay inside the authenticated account
   const accountAList = await listSnapshots(env, { accountId: 'account-a' })
   const accountA = await accountAList.json()
   assert.deepEqual(accountA.snapshots.map((item) => item.snapshotId), ['snapshot-account-a'])
+  assert.deepEqual(
+    { sourceEpoch: accountA.snapshots[0].sourceEpoch, revision: accountA.snapshots[0].revision },
+    { sourceEpoch: 2, revision: 7 },
+  )
 
   const crossAccount = await getSnapshotManifest(env, { accountId: 'account-b' }, 'snapshot-account-a')
   assert.equal(crossAccount.status, 404)
@@ -112,10 +122,17 @@ test('snapshot listing and manifest lookup stay inside the authenticated account
 
   const ownManifest = await getSnapshotManifest(env, { accountId: 'account-a' }, 'snapshot-account-a')
   assert.equal(ownManifest.status, 200)
-  assert.deepEqual((await ownManifest.json()).partSha256, partSha256)
+  const ownManifestBody = await ownManifest.json()
+  assert.deepEqual(ownManifestBody.partSha256, partSha256)
+  assert.deepEqual(
+    { sourceEpoch: ownManifestBody.sourceEpoch, revision: ownManifestBody.revision },
+    { sourceEpoch: 2, revision: 7 },
+  )
   const changeManifest = await getChangeBatchManifest(env, { accountId: 'account-a' }, 'change-account-a')
   assert.equal(changeManifest.status, 200)
-  assert.equal((await changeManifest.json()).snapshotId, 'change-account-a')
+  const changeManifestBody = await changeManifest.json()
+  assert.equal(changeManifestBody.snapshotId, 'change-account-a')
+  assert.equal(changeManifestBody.revision, 8)
 })
 
 test('download refuses an object whose ETag differs from D1 and cancels its stream', async () => {

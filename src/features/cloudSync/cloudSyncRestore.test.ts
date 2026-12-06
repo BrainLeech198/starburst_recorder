@@ -23,6 +23,8 @@ function downloadOf(bytes: Uint8Array): VerifiedSnapshotDownload {
     byteLength: bytes.byteLength,
     manifestSha256: 'a'.repeat(64),
     etag: 'test-etag',
+    sourceEpoch: 3,
+    revision: 12,
     body: new ReadableStream<Uint8Array>({
       pull(controller) {
         if (offset >= bytes.byteLength) {
@@ -91,6 +93,7 @@ describe('cloud restore local snapshot gate', () => {
 
     expect(events).toEqual(['download:snapshot-1', 'export-local', 'save-snapshot', 'apply-cloud'])
     expect(result.result).toBe('applied')
+    expect(result).toMatchObject({ sourceEpoch: 3, revision: 12 })
     expect(result.snapshotOutcome.kind).toBe('saved')
     expect(savedFile).not.toBeNull()
     expect(Object.keys((await readZipDocument(savedFile!)).sections).sort()).toEqual([...ALL_SECTIONS].sort())

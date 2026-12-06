@@ -22,6 +22,8 @@ export interface SnapshotSummary {
   slot: RecoverySlot
   byteLength: number
   manifestSha256: string
+  sourceEpoch: number
+  revision: number
   createdAt: number
   completedAt: number
 }
@@ -110,6 +112,8 @@ export interface VerifiedSnapshotDownload {
   byteLength: number
   manifestSha256: string
   etag: string
+  sourceEpoch: number
+  revision: number
   /** Each emitted chunk is a verified archive part; await stream completion before restoring it. */
   body: ReadableStream<Uint8Array>
 }
@@ -258,6 +262,8 @@ function parseSummary(value: unknown): SnapshotSummary {
     !isPositiveInteger(value.byteLength) ||
     typeof value.manifestSha256 !== 'string' ||
     !SHA256_PATTERN.test(value.manifestSha256) ||
+    !isPositiveInteger(value.sourceEpoch) ||
+    !isNonNegativeInteger(value.revision) ||
     !isNonNegativeInteger(value.createdAt) ||
     !isNonNegativeInteger(value.completedAt)
   ) {
@@ -573,6 +579,8 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
       byteLength: manifest.byteLength,
       manifestSha256: manifest.manifestSha256,
       etag: manifest.etag,
+      sourceEpoch: manifest.sourceEpoch,
+      revision: manifest.revision,
       body: verifiedParts(response.body, manifest),
     }
   }

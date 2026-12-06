@@ -23,6 +23,8 @@ function manifest() {
     partCount: 1,
     partSha256: [partSha256],
     manifestSha256,
+    sourceEpoch: 2,
+    revision: 7,
     etag,
     createdAt: 10,
     completedAt: 11,
@@ -128,7 +130,7 @@ describe('cloud sync HTTP client', () => {
       if (url.endsWith('/v1/snapshots/trash')) {
         return Response.json({ snapshots: [{
           snapshotId: trashedId, slot: 'manual', byteLength: bytes.byteLength,
-          manifestSha256, createdAt: 10, completedAt: 11, trashedAt: 12, expiresAt: 13,
+          manifestSha256, sourceEpoch: 2, revision: 7, createdAt: 10, completedAt: 11, trashedAt: 12, expiresAt: 13,
         }] })
       }
       if (url.endsWith(`/v1/snapshots/trash/${trashedId}`)) return Response.json(archivedManifest)
@@ -308,6 +310,7 @@ describe('cloud sync HTTP client', () => {
     }) as unknown as typeof fetch
 
     const download = await clientWith(fetchImpl).downloadSnapshot(snapshotId)
+    expect(download).toMatchObject({ sourceEpoch: 2, revision: 7 })
     expect(download.body).toBeInstanceOf(ReadableStream)
     const received = new Uint8Array(await new Response(download.body).arrayBuffer())
     expect(received).toEqual(bytes)
