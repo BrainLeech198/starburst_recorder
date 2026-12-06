@@ -1,0 +1,165 @@
+import { CLOUD_SYNC_PART_SIZE_BYTES } from './cloudSyncClient'
+import type {
+  CompletedUpload,
+  RecoverySlot,
+  UploadRequest,
+  UploadSession,
+  UploadState,
+} from './cloudSyncClient'
+import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
+import { buildBackupZip } from '@/features/diary/diaryBackupArchive'
+import type { BackupPayload, BackupSection } from '@/features/diary/diaryBackup'
+import type { BackupZipFile } from '@/features/diary/diaryBackupArchive'
+
+export interface CloudSnapshotUploadTransport {
+  createUpload(request: UploadRequest): Promise<UploadSession>
+  uploadPart(uploadId: string, partNumber: number, bytes: Uint8Array): Promise<unknown>
+  getUpload(uploadId: string): Promise<UploadState>
+  completeUpload(uploadId: string): Promise<CompletedUpload>
+  cancelUpload(uploadId: string): Promise<void>
+}
+
+export interface CloudSnapshotUploadCheckpoint {
+  request: UploadRequest
+  session: UploadSession
+}
+
+export class CloudSnapshotUploadError extends Error {
+  constructor(
+    readonly code: 'checkpoint_not_saved' | 'archive_changed' | 'upload_terminal' | 'upload_interrupted',
+    readonly checkpoint?: CloudSnapshotUploadCheckpoint,
+    readonly nextPart?: number,
+    options?: ErrorOptions,
+  ) {
+    super(code, options)
+    this.name = 'CloudSnapshotUploadError'
+  }
+}
+
+export type BackupZipFactory = () => BackupZipFile
+export type SaveUploadCheckpoint = (checkpoint: CloudSnapshotUploadCheckpoint) => Promise<void>
+
+/** Freeze backup metadata and ZIP entry timestamps so the two streaming passes are byte-identical. */
+export function createCloudBackupArchiveFactory(
+  payload: BackupPayload,
+  kind = '云同步恢复点',
+  sections: BackupSection[] = ALL_SECTIONS,
+  archiveTime = new Date(),
+): BackupZipFactory {
+  return () => buildBackupZip(payload, kind, sections, archiveTime)
+}
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const owned = new Uint8Array(new ArrayBuffer(bytes.byteLength))
+  owned.set(bytes)
+  const digest = await crypto.subtle.digest('SHA-256', owned)
+  return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join('')
+}
+
+/** Pack arbitrary ZIP writer chunks into the exact fixed part size required by the Worker. */
+function* archiveParts(chunks: Iterable<Uint8Array>): Generator<Uint8Array> {
+  let part = new Uint8Array(CLOUD_SYNC_PART_SIZE_BYTES)
+  let used = 0
+  for (const chunk of chunks) {
+    let offset = 0
+    while (offset < chunk.byteLength) {
+      const copied = Math.min(part.byteLength - used, chunk.byteLength - offset)
+      part.set(chunk.subarray(offset, offset + copied), used)
+      used += copied
+      offset += copied
+      if (used === part.byteLength) {
+        yield part
+        part = new Uint8Array(CLOUD_SYNC_PART_SIZE_BYTES)
+        used = 0
+      }
+    }
+  }
+  if (used > 0) yield part.slice(0, used)
+}
+
+async function describeArchive(createArchive: BackupZipFactory): Promise<Pick<UploadRequest, 'byteLength' | 'partSha256'>> {
+  const partSha256: string[] = []
+  let byteLength = 0
+  for (const part of archiveParts(createArchive().chunks)) {
+    byteLength += part.byteLength
+    if (!Number.isSafeInteger(byteLength)) throw new Error('backup_archive_too_large')
+    partSha256.push(await sha256Hex(part))
+  }
+  if (byteLength === 0) throw new Error('empty_backup_archive')
+  return { byteLength, partSha256 }
+}
+
+function sameArchive(left: UploadRequest, right: UploadRequest): boolean {
+  return left.byteLength === right.byteLength &&
+    left.partSha256.length === right.partSha256.length &&
+    left.partSha256.every((hash, index) => hash === right.partSha256[index])
+}
+
+async function sendParts(
+  client: CloudSnapshotUploadTransport,
+  checkpoint: CloudSnapshotUploadCheckpoint,
+  createArchive: BackupZipFactory,
+) {
+  let partNumber = 0
+  try {
+    for (const part of archiveParts(createArchive().chunks)) {
+      partNumber += 1
+      const hash = await sha256Hex(part)
+      if (hash !== checkpoint.request.partSha256[partNumber - 1]) {
+        throw new CloudSnapshotUploadError('archive_changed', checkpoint, partNumber)
+      }
+      await client.uploadPart(checkpoint.session.uploadId, partNumber, part)
+    }
+    if (partNumber !== checkpoint.request.partSha256.length) {
+      throw new CloudSnapshotUploadError('archive_changed', checkpoint, partNumber + 1)
+    }
+    return await client.completeUpload(checkpoint.session.uploadId)
+  } catch (error) {
+    if (error instanceof CloudSnapshotUploadError) throw error
+    throw new CloudSnapshotUploadError('upload_interrupted', checkpoint, Math.max(1, partNumber), { cause: error })
+  }
+}
+
+/**
+ * Hash the deterministic archive first, persist the remote session checkpoint, then stream parts.
+ * Only one 8 MiB part is held by this layer at a time; a failure is resumable with the checkpoint.
+ */
+export async function uploadCloudSnapshot(
+  client: CloudSnapshotUploadTransport,
+  slot: RecoverySlot,
+  createArchive: BackupZipFactory,
+  saveCheckpoint: SaveUploadCheckpoint,
+): Promise<CompletedUpload> {
+  const description = await describeArchive(createArchive)
+  const request: UploadRequest = { slot, ...description }
+  const session = await client.createUpload(request)
+  const checkpoint = { request, session }
+  try {
+    await saveCheckpoint(checkpoint)
+  } catch (error) {
+    try {
+      await client.cancelUpload(session.uploadId)
+    } catch {
+      // The Worker expiry cleanup remains responsible if cancellation cannot be confirmed.
+    }
+    throw new CloudSnapshotUploadError('checkpoint_not_saved', checkpoint, undefined, { cause: error })
+  }
+  return sendParts(client, checkpoint, createArchive)
+}
+
+/** Resend all parts to the same session; the Worker makes identical part retries idempotent. */
+export async function resumeCloudSnapshotUpload(
+  client: CloudSnapshotUploadTransport,
+  checkpoint: CloudSnapshotUploadCheckpoint,
+  createArchive: BackupZipFactory,
+): Promise<CompletedUpload> {
+  const description = await describeArchive(createArchive)
+  if (!sameArchive(checkpoint.request, { ...checkpoint.request, ...description })) {
+    throw new CloudSnapshotUploadError('archive_changed', checkpoint)
+  }
+  const state = await client.getUpload(checkpoint.session.uploadId)
+  if (state.status === 'failed' || state.status === 'aborted' || state.status === 'aborting') {
+    throw new CloudSnapshotUploadError('upload_terminal', checkpoint)
+  }
+  return sendParts(client, checkpoint, createArchive)
+}

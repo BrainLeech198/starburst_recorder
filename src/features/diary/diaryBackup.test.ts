@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
-import { buildBackup, emptyPayload, onlySections, readBackup, sectionSize } from './diaryBackup'
+import { ALL_SECTIONS, buildBackup, emptyPayload, onlySections, readBackup, sectionSize } from './diaryBackup'
 import { buildBackupZip, readBackupZip, readBackupZipStream } from './diaryBackupArchive'
 import type { BackupPayload } from './diaryBackup'
 import { emptyProfile } from '@/features/health/healthMath'
@@ -54,6 +54,21 @@ function readableChunks(bytes: Uint8Array, chunkSize: number) {
 }
 
 describe('备份读写的兼容口径', () => {
+  it('固定快照时间后可重复生成完全相同的 ZIP 字节', () => {
+    const archiveTime = new Date('2026-12-06T04:00:00.000Z')
+    const collect = () => {
+      const chunks = [...buildBackupZip(sample(), '云同步恢复点', ALL_SECTIONS, archiveTime).chunks]
+      const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0))
+      let offset = 0
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset)
+        offset += chunk.byteLength
+      }
+      return bytes
+    }
+    expect(collect()).toEqual(collect())
+  })
+
   it('食物标签随健康分区导出并读回', () => {
     const payload = sample()
     payload.foods = [{

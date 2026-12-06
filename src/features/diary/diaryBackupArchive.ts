@@ -264,6 +264,7 @@ function updateCrc32(previous: number, bytes: Uint8Array) {
 function* createArchiveChunks(
   backupBytes: Iterable<Uint8Array>,
   assets: Map<string, MediaAsset>,
+  archiveTime = new Date(),
 ): Generator<Uint8Array> {
   const pending: Uint8Array[] = []
   let streamError: Error | null = null
@@ -280,6 +281,7 @@ function* createArchiveChunks(
   }
 
   const backup = new ZipDeflate('backup.json', { level: 6 })
+  backup.mtime = archiveTime
   archive.add(backup)
   yield* drain()
   for (const chunk of backupBytes) {
@@ -293,6 +295,7 @@ function* createArchiveChunks(
   for (const asset of assets.values()) {
     const path = asset.path
     const entry = new ZipPassThrough(path)
+    entry.mtime = archiveTime
     archive.add(entry)
     yield* drain()
     for (const chunk of imageBytes(asset)) {
@@ -310,6 +313,7 @@ function* createArchiveChunks(
     files,
   }
   const manifestEntry = new ZipDeflate('manifest.json', { level: 6 })
+  manifestEntry.mtime = archiveTime
   archive.add(manifestEntry)
   yield* drain()
   for (const chunk of textBytes(JSON.stringify(manifest))) {
@@ -333,8 +337,9 @@ export function buildBackupZip(
   payload: BackupPayload,
   kind = '数据备份',
   sections: BackupSection[] = ALL_SECTIONS,
+  archiveTime = new Date(),
 ): BackupZipFile {
-  const now = new Date()
+  const now = archiveTime
   const document = createBackupDocument(payload, sections, now)
   const assetsByDataUrl = new Map<string, MediaAsset>()
   let nextAsset = 1
@@ -349,7 +354,7 @@ export function buildBackupZip(
     }
     return { [MEDIA_KEY]: asset.path, [MEDIA_MIME_KEY]: asset.mime }
   }
-  const chunks = createArchiveChunks(encodeFragments(jsonFragments(document, getMedia)), assetsByDataUrl)
+  const chunks = createArchiveChunks(encodeFragments(jsonFragments(document, getMedia)), assetsByDataUrl, now)
   return { filename: zipName(kind, now), mime: ZIP_MIME, chunks }
 }
 
