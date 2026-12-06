@@ -61,7 +61,8 @@ describe('cloud sync HTTP client', () => {
 
     expect(session.uploadId).toBe(snapshotId)
     expect(new Headers(requestInit?.headers).get('authorization')).toBe('Bearer test-session-token')
-    expect(new Headers(requestInit?.headers).get('cache-control')).toBe('no-store')
+    expect(new Headers(requestInit?.headers).has('cache-control')).toBe(false)
+    expect(requestInit?.cache).toBe('no-store')
     expect(JSON.parse(String(requestInit?.body))).toEqual({
       slot: 'instant',
       byteLength: bytes.byteLength,

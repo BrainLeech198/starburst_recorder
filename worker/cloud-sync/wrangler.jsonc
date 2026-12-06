@@ -6,7 +6,8 @@
   "observability": { "enabled": false },
   "vars": {
     "CLOUD_SYNC_MODE": "disabled",
-    "OBJECT_STORAGE_PROVIDER": "b2"
+    "OBJECT_STORAGE_PROVIDER": "b2",
+    "APP_ALLOWED_ORIGINS": "https://starburst-recorder.pages.dev,https://localhost"
   },
   "d1_databases": [
     {

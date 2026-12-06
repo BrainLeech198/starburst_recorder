@@ -7,8 +7,21 @@ const token = process.env.CLOUD_SYNC_TEST_TOKEN
 
 assert.ok(token, 'Set CLOUD_SYNC_TEST_TOKEN to the same local-only token from worker/cloud-sync/.dev.vars')
 
-const authHeaders = { authorization: `Bearer ${token}` }
+const appOrigin = 'http://localhost:5173'
+const authHeaders = { authorization: `Bearer ${token}`, origin: appOrigin }
 const jsonHeaders = { ...authHeaders, 'content-type': 'application/json' }
+
+const preflight = await fetch(`${baseUrl}/v1/uploads`, {
+  method: 'OPTIONS',
+  headers: {
+    origin: appOrigin,
+    'access-control-request-method': 'POST',
+    'access-control-request-headers': 'authorization,content-type,x-chunk-sha256',
+  },
+})
+assert.equal(preflight.status, 204)
+assert.equal(preflight.headers.get('access-control-allow-origin'), appOrigin)
+assert.equal(preflight.headers.get('access-control-allow-headers'), 'Authorization, Content-Type, X-Chunk-SHA256')
 
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex')
@@ -88,6 +101,7 @@ const downloadResponse = await fetch(`${baseUrl}/v1/snapshots/${upload.uploadId}
 assert.equal(downloadResponse.status, 200)
 assert.equal(downloadResponse.headers.get('content-type'), 'application/zip')
 assert.equal(downloadResponse.headers.get('x-snapshot-id'), upload.uploadId)
+assert.match(downloadResponse.headers.get('access-control-expose-headers') ?? '', /X-Manifest-Sha256/i)
 assert.deepEqual(Buffer.from(await downloadResponse.arrayBuffer()), Buffer.from(archive))
 
 const completedState = await readJson(await fetch(`${baseUrl}/v1/uploads/${upload.uploadId}`, { headers: authHeaders }))

@@ -1,6 +1,6 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 已支持 ZIP 分块上传、完成快照列表、校验清单读取和流式下载；R2 本地模拟器端到端往返测试通过，B2 S3 兼容适配器由 mock 覆盖。App 侧 HTTP 客户端已加入，mock 测试覆盖上传请求与下载分块校验，但尚未接入登录、界面或本机数据库。B2 账户、桶和凭据尚未配置。APAC 试点 D1 只应用了 `0001_upload_protocol.sql`，`0002_generic_object_storage.sql` 仅在本地应用；Worker 已部署但无公开目标，数据接口关闭。手机号登录、恢复流程和增量同步均未实现。
+> 状态：本地 Worker 已支持 ZIP 分块上传、完成快照列表、校验清单读取和流式下载；R2 本地模拟器端到端往返测试通过，B2 S3 兼容适配器由 mock 覆盖。App 侧 HTTP 客户端与严格 CORS allowlist 已加入，并由契约/本地烟测覆盖，但尚未接入登录、界面或本机数据库。B2 账户、桶和凭据尚未配置。APAC 试点 D1 只应用了 `0001_upload_protocol.sql`，`0002_generic_object_storage.sql` 仅在本地应用；Worker 已部署但无公开目标，数据接口关闭。手机号登录、恢复流程和增量同步均未实现。
 > 更新：2026-12-06
 
 ## 1. 当前架构与文件边界
@@ -14,6 +14,7 @@
 | `worker/cloud-sync/src/objectStorage.js` | B2 S3 兼容远端适配器；本地仍使用 R2 模拟器 |
 | `worker/cloud-sync/src/quota.js` | 项目级存储预留和通用读写计数 |
 | `src/features/cloudSync/cloudSyncClient.ts` | App 侧传输客户端；令牌由调用方临时注入，ZIP 上传分块与下载校验清单按 Worker 协议传输 |
+| `worker/cloud-sync/src/index.js` | 精确 Origin 白名单、CORS 预检和 Worker 路由；CORS 不替代 Bearer 会话认证 |
 | `worker/cloud-sync/migrations/` | D1 正向迁移 |
 | `worker/cloud-sync/package.json` | Worker 独立依赖和适配器测试命令 |
 | `worker/cloud-sync/test/local-upload-smoke.mjs` | 虚构 ZIP 的本地上传冒烟流程 |
@@ -136,7 +137,7 @@
 
 ### 当前 Worker API
 
-所有 `/v1/*` 路由当前只允许本地模式和本地测试令牌；正式会话认证尚未实现。Worker 也尚未配置正式 App 域名的 CORS allowlist 与下载校验头暴露规则，所以 App 客户端目前由 mock 覆盖，不能视为已连接远端服务。
+所有 `/v1/*` 路由当前只允许本地模式和本地测试令牌；正式会话认证尚未实现。跨域白名单严格匹配 `APP_ALLOWED_ORIGINS`，不支持通配符和 `null` 来源；预检只允许实际使用的 HTTP 方法/请求头，下载响应只暴露 ETag 与快照校验头。CORS 不能代替登录认证，远端 API 仍然关闭。
 
 | 路由 | 读写对象 | 作用 |
 | --- | --- | --- |
@@ -175,6 +176,7 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `B2_ENDPOINT` / `B2_BUCKET` / `B2_REGION` | 未来 Wrangler vars | 未设置；尚无 B2 桶 |
 | `B2_KEY_ID` / `B2_APPLICATION_KEY` | 未来 Wrangler secrets | 未设置；不得写入 Git 或前端环境变量 |
 | `LOCAL_DEV_TOKEN` | 忽略的 `.dev.vars` | 只用于回环地址的合成数据测试 |
+| `APP_ALLOWED_ORIGINS` | Wrangler vars | 远端仅 `https://starburst-recorder.pages.dev` 与 Android `https://localhost`；本地另外允许 Vite 的 `http://localhost:5173`、`http://127.0.0.1:5173` |
 | D1 数据库名与 ID | `worker/cloud-sync/wrangler.jsonc` | 远端试点已建；ID 不是凭据，但迁移时必须记录目标环境 |
 
 当前没有配置 Cron Trigger。Worker 里有 `scheduled()` 清理入口，但部署配置未设置触发时间，所以不能认为过期上传正在由云端定时清理；未来启用前必须按产品约定配置 Cron，并同时保留 B2 七天未完成 multipart 生命周期规则。

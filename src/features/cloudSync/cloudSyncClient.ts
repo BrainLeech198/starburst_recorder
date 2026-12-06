@@ -307,7 +307,6 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     }
     const headers = new Headers(init.headers)
     headers.set('authorization', `Bearer ${token.trim()}`)
-    headers.set('cache-control', 'no-store')
     let response: Response
     try {
       response = await fetchImpl(`${baseUrl}${path}`, {

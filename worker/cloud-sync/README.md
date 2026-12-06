@@ -5,6 +5,7 @@ This isolated Worker transfers complete ZIP snapshots to private object storage.
 ## Safety boundary
 
 - `CLOUD_SYNC_MODE` defaults to `disabled`. Every data endpoint returns `503` unless local development is explicitly enabled.
+- Browser origins are exact-matched against `APP_ALLOWED_ORIGINS`; there is no wildcard, `null`, or credentialed-cookie CORS. Preflight allows only `GET`, `POST`, `PUT`, and `DELETE` with the headers used by the client.
 - The only implemented authentication is a local bearer token from `.dev.vars`. Phone OTP, real account sessions, and device registration are not implemented. Never run local mode against remote bindings or use real diary data.
 - The remote config has no public route and keeps data APIs disabled. No B2 bucket or B2 credentials have been created/configured, and no user data has been uploaded.
 - The remote D1 database has only migration `0001_upload_protocol.sql` applied and contains no user records. Migration `0002_generic_object_storage.sql` has been applied only to the local synthetic smoke database; do not apply it remotely until separately reviewed.
@@ -50,7 +51,7 @@ $env:CLOUD_SYNC_TEST_TOKEN = '<the same local-only token from .dev.vars>'
 node worker/cloud-sync/test/local-upload-smoke.mjs
 ```
 
-The adapter unit test uses synthetic credentials and mocked Fetch responses. The HTTP smoke creates a synthetic ZIP in memory and tests checksum rejection, retry idempotence, completion, account-scoped listing, manifest retrieval, exact byte-for-byte download, cancellation, and quota accounting. Neither test accesses a B2 account, remote Cloudflare resources, or app data. Stop Wrangler after the smoke check. Do not add `.dev.vars` or local runtime state to Git.
+The adapter unit test uses synthetic credentials and mocked Fetch responses. The HTTP smoke creates a synthetic ZIP in memory and tests CORS preflight, checksum rejection, retry idempotence, completion, account-scoped listing, manifest retrieval, exact byte-for-byte download, cancellation, and quota accounting. Neither test accesses a B2 account, remote Cloudflare resources, or app data. Stop Wrangler after the smoke check. Do not add `.dev.vars` or local runtime state to Git.
 
 ## Current endpoints
 
@@ -65,7 +66,9 @@ The adapter unit test uses synthetic credentials and mocked Fetch responses. The
 - `POST /v1/uploads/{id}/complete` — completes only after all chunks are confirmed.
 - `DELETE /v1/uploads/{id}` — aborts an unfinished upload; cannot delete a completed snapshot.
 
-All `/v1/*` calls require `Authorization: Bearer <LOCAL_DEV_TOKEN>` locally and remain disabled outside local mode.
+The local allowlist includes Vite (`http://localhost:5173`, `http://127.0.0.1:5173`) and Android Capacitor (`https://localhost`). The remote allowlist includes the production PWA (`https://starburst-recorder.pages.dev`) and Android Capacitor. The Electron `file://` origin is intentionally not allowed; a desktop network adapter is a separate follow-up.
+
+All `/v1/*` calls require `Authorization: Bearer <LOCAL_DEV_TOKEN>` locally and remain disabled outside local mode. CORS only controls browser access; it does not authenticate a caller.
 
 ## Service inventory and migration
 
