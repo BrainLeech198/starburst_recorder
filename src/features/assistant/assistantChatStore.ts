@@ -558,16 +558,16 @@ export function importChatSessions(
   mode: 'merge' | 'replace',
 ): ChatImportStats {
   const list = incoming.slice(0, MAX_SESSIONS)
-  if (list.length === 0) return { added: 0, updated: 0, skipped: 0 }
-
   if (mode === 'replace') {
     stopAllAssistantRuns()
     sessions = list
-    currentId = list[0].id
+    currentId = list[0]?.id ?? ''
+    ensureCurrent()
     persist()
     notify()
     return { added: list.length, updated: 0, skipped: 0 }
   }
+  if (list.length === 0) return { added: 0, updated: 0, skipped: 0 }
 
   let added = 0
   let updated = 0

@@ -160,4 +160,13 @@ describe('备份里的对话校验', () => {
     expect(getChatSessions()).toHaveLength(1)
     expect(getChatSessions()[0].title).toBe('只剩这段')
   })
+
+  it('空备份在替换模式下会清除旧会话并留下可用空会话', () => {
+    updateChat(() => [{ id: 'before-empty-restore', role: 'user', content: '本机旧内容', at: 1 }])
+
+    expect(importChatSessions([], 'replace')).toEqual({ added: 0, updated: 0, skipped: 0 })
+    expect(getChatSessions()).toHaveLength(1)
+    expect(getChatSessions()[0].messages).toEqual([])
+    expect(getChatSessions().some((session) => session.id === 'before-empty-restore')).toBe(false)
+  })
 })

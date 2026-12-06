@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import PageShell from '@/shared/ui/PageShell'
 import SettingCard, { SettingGroup } from '@/shared/ui/SettingCard'
@@ -10,11 +10,15 @@ import { getCloudSyncDeviceId } from '@/features/cloudSync/cloudSyncDevice'
 import { createCloudSyncRuntime } from '@/features/cloudSync/cloudSyncAuth'
 import type { CloudSyncLoginSummary } from '@/features/cloudSync/cloudSyncAuth'
 import type { CloudSyncSession, RecoverySlot, SnapshotSummary, TrashedSnapshotSummary } from '@/features/cloudSync/cloudSyncClient'
+import type { BackupSections } from '@/core/db/store'
 import { CloudSyncClientError as ClientError } from '@/features/cloudSync/cloudSyncClient'
 import { createCloudSnapshotCheckpointStore } from '@/features/cloudSync/cloudSnapshotCheckpoint'
 import { createCloudBackupArchiveFactory, resumeCloudSnapshotUpload, uploadCloudSnapshot } from '@/features/cloudSync/cloudSnapshotUpload'
 import { exportCloudBackupPayload } from '@/features/cloudSync/cloudBackupData'
+import { CloudRestoreGuardError, restoreCloudSnapshotSafely } from '@/features/cloudSync/cloudSyncRestore'
 import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
+import { applyPrefs } from '@/features/settings/userPrefs'
+import { importChatSessions } from '@/features/assistant/assistantChatStore'
 import { saveBinaryStreamFile, describeSave } from '@/platform/saveFile'
 import { desktopBridge } from '@/platform/desktop'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
@@ -65,6 +69,9 @@ export default function CloudSyncPage() {
   const [trash, setTrash] = useState<TrashedSnapshotSummary[]>([])
   const [busy, setBusy] = useState(false)
   const [pendingUpload, setPendingUpload] = useState<RecoverySlot | null>(null)
+  const [pendingRestore, setPendingRestore] = useState<{ snapshotId: string; fromTrash: boolean } | null>(null)
+  const [snapshotConfirmation, setSnapshotConfirmation] = useState<string | null>(null)
+  const snapshotConfirmationResolver = useRef<((saved: boolean) => void) | null>(null)
   const deviceId = useMemo(() => {
     try { return getCloudSyncDeviceId() } catch { return null }
   }, [])
@@ -224,6 +231,83 @@ export default function CloudSyncPage() {
     } finally { setBusy(false) }
   }
 
+  function askSnapshotSaved(filename: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      snapshotConfirmationResolver.current = resolve
+      setSnapshotConfirmation(filename)
+    })
+  }
+
+  function finishSnapshotConfirmation(saved: boolean) {
+    const resolve = snapshotConfirmationResolver.current
+    snapshotConfirmationResolver.current = null
+    setSnapshotConfirmation(null)
+    resolve?.(saved)
+  }
+
+  async function restoreSnapshot(snapshotId: string, fromTrash: boolean) {
+    if (!runtime || !session) return
+    setPendingRestore(null)
+    try {
+      await restoreCloudSnapshotSafely(
+        {
+          downloadSnapshot: (id) => fromTrash
+            ? runtime.client.downloadTrashedSnapshot(id)
+            : runtime.client.downloadSnapshot(id),
+        },
+        snapshotId,
+        {
+          snapshotName: t('cloudSync.localSnapshotName'),
+          exportLocalData: exportCloudBackupPayload,
+          saveSnapshot: (file) => saveBinaryStreamFile({
+            filename: file.filename,
+            mime: file.mime,
+            chunks: file.chunks,
+          }),
+          confirmExternalSnapshot: (_outcome, filename) => askSnapshotSaved(filename),
+          applyCloudData: async (incoming) => {
+            if (incoming.skipped > 0) throw new CloudRestoreGuardError('invalid_cloud_data')
+            const payload = incoming.payload
+            const sections: BackupSections = {
+              diary: { entries: payload.entries, stamps: payload.stamps, days: payload.days, presets: payload.presets },
+              schedule: { items: payload.schedules },
+              health: {
+                profile: payload.profile,
+                foods: payload.foods,
+                meals: payload.meals,
+                intakes: payload.intakes,
+                sleeps: payload.sleeps,
+                measurements: payload.measurements ?? [],
+              },
+              training: { entries: payload.trainings },
+              finance: { entries: payload.finance },
+            }
+            const stats = await store.replaceSections(sections)
+            const chats = importChatSessions(payload.chats ?? [], 'replace')
+            const prefs = applyPrefs(payload.prefs ?? {}, 'replace', 'general')
+            const aiModels = applyPrefs(payload.aiModels ?? {}, 'replace', 'aiModels')
+            return { stats, chats, prefs, aiModels, skipped: incoming.skipped }
+          },
+        },
+      )
+      await refresh()
+      showToast({ message: t('cloudSync.restoreComplete') })
+    } catch (error) {
+      const code = error instanceof CloudRestoreGuardError
+        ? error.code === 'local_snapshot_canceled'
+          ? t('cloudSync.snapshotSaveCanceled')
+          : error.code === 'local_snapshot_unconfirmed'
+            ? t('cloudSync.snapshotSaveRequired')
+            : error.code === 'invalid_cloud_data'
+              ? t('cloudSync.restoreUnreadable')
+              : t('cloudSync.errorGeneral')
+        : errorCode(error, t)
+      showToast({ message: t('cloudSync.error', { detail: code }) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <PageShell title={t('cloudSync.title')} description={t('cloudSync.description')} backTo="/me/settings" backLabel={t('common.settings')}>
       <SettingGroup label={t('cloudSync.status')}>
@@ -302,6 +386,7 @@ export default function CloudSyncPage() {
                 <div key={snapshot.snapshotId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
                   <span className="min-w-0 flex-1 text-sm text-fg">{t(SLOT_LABELS[snapshot.slot])} · {formatTime(snapshot.completedAt, locale)}</span>
                   <button type="button" disabled={busy} onClick={() => void download(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
+                  <button type="button" disabled={busy} onClick={() => setPendingRestore({ snapshotId: snapshot.snapshotId, fromTrash: false })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
                 </div>
               ))}
             </SettingCard>
@@ -313,6 +398,7 @@ export default function CloudSyncPage() {
                 <div key={snapshot.snapshotId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
                   <span className="min-w-0 flex-1 text-sm text-fg">{t(SLOT_LABELS[snapshot.slot])} · {t('cloudSync.expires', { date: formatTime(snapshot.expiresAt, locale) })}</span>
                   <button type="button" disabled={busy} onClick={() => void downloadFromTrash(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
+                  <button type="button" disabled={busy} onClick={() => setPendingRestore({ snapshotId: snapshot.snapshotId, fromTrash: true })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
                 </div>
               ))}
             </SettingCard>
@@ -328,6 +414,26 @@ export default function CloudSyncPage() {
           tone="warn"
           onConfirm={() => { const slot = pendingUpload; setPendingUpload(null); void upload(slot) }}
           onCancel={() => setPendingUpload(null)}
+        />
+      )}
+      {pendingRestore && (
+        <ConfirmDialog
+          title={t('cloudSync.restoreConfirmTitle')}
+          description={t('cloudSync.restoreConfirmBody')}
+          confirmLabel={t('cloudSync.restore')}
+          tone="warn"
+          onConfirm={() => { setBusy(true); void restoreSnapshot(pendingRestore.snapshotId, pendingRestore.fromTrash) }}
+          onCancel={() => setPendingRestore(null)}
+        />
+      )}
+      {snapshotConfirmation && (
+        <ConfirmDialog
+          title={t('cloudSync.snapshotSavedTitle')}
+          description={t('cloudSync.snapshotSavedBody', { name: snapshotConfirmation })}
+          confirmLabel={t('cloudSync.snapshotSavedConfirm')}
+          tone="warn"
+          onConfirm={() => finishSnapshotConfirmation(true)}
+          onCancel={() => finishSnapshotConfirmation(false)}
         />
       )}
     </PageShell>

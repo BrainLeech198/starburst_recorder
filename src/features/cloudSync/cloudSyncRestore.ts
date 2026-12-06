@@ -10,7 +10,7 @@ export interface CloudSnapshotDownloader {
 }
 
 export class CloudRestoreGuardError extends Error {
-  constructor(readonly code: 'invalid_cloud_archive' | 'local_snapshot_canceled' | 'local_snapshot_unconfirmed') {
+  constructor(readonly code: 'invalid_cloud_archive' | 'invalid_cloud_data' | 'local_snapshot_canceled' | 'local_snapshot_unconfirmed') {
     super(code)
     this.name = 'CloudRestoreGuardError'
   }
