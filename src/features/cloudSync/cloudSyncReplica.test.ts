@@ -3,7 +3,7 @@ import { emptyPayload } from '@/features/diary/diaryBackup'
 import { createCloudSyncChangeArchive } from './cloudSyncChangeArchive'
 import type { CloudSyncReplicaDependencies } from './cloudSyncReplica'
 import type { CloudSyncPendingChange } from './cloudSyncOutbox'
-import { syncCloudReplicaOnce } from './cloudSyncReplica'
+import { CloudSyncReplicaPartialError, syncCloudReplicaOnce } from './cloudSyncReplica'
 import type { CloudSyncPullClient } from './cloudSyncPull'
 import type { CloudSyncPushStateStore } from './cloudSyncPush'
 
@@ -105,6 +105,17 @@ describe('replica cloud sync coordinator', () => {
     expect(JSON.parse(test.values.get(cursorKey) ?? '{}')).toMatchObject({ sourceEpoch: 2, revision: 1, lastSyncedAt: 50 })
   })
 
+  it('requires a fresh choice when either conflict branch changed after it was displayed', async () => {
+    const local = change('local-new', 'edited after the conflict was shown')
+    const test = setup({ pending: [local] })
+    const result = await syncCloudReplicaOnce(test.dependencies, { [local.key]: 'remote' }, {
+      [local.key]: { localChangeId: 'local-old', remoteChangeId: 'remote-1' },
+    })
+    expect(result).toMatchObject({ status: 'conflicts-required', conflicts: [{ local: { changeId: 'local-new' } }] })
+    expect(test.events).not.toContain('snapshot-save')
+    expect(test.values.get(cursorKey)).toContain('"revision":0')
+  })
+
   it('does not apply or advance the cursor if a conflicting local edit changes during save confirmation', async () => {
     const test = setup()
     let reads = 0
@@ -120,5 +131,15 @@ describe('replica cloud sync coordinator', () => {
     await expect(syncCloudReplicaOnce(test.dependencies)).rejects.toMatchObject({ code: 'local_state_changed' })
     expect(applyDatabase).not.toHaveBeenCalled()
     expect(test.values.get(cursorKey)).toContain('"revision":0')
+  })
+
+  it('reports an applied snapshot when saving the post-apply cursor fails', async () => {
+    const test = setup()
+    test.dependencies.state.setCloudSyncState = async () => { throw new Error('disk unavailable') }
+
+    await expect(syncCloudReplicaOnce(test.dependencies)).rejects.toMatchObject<Partial<CloudSyncReplicaPartialError>>({
+      stage: 'cursor', snapshotFilename: expect.stringContaining('.zip'),
+    })
+    expect(test.events.slice(-3)).toEqual(['snapshot-save', 'database', 'localStorage'])
   })
 })

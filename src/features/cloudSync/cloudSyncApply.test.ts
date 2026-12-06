@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { emptyPayload } from '@/features/diary/diaryBackup'
 import type { CloudSyncMergePlan } from './cloudSyncMerge'
-import { applyCloudSyncMergeSafely, CloudSyncApplyGuardError } from './cloudSyncApply'
+import { applyCloudSyncMergeSafely, CloudSyncApplyGuardError, CloudSyncPartialApplyError } from './cloudSyncApply'
 
 const plan: CloudSyncMergePlan = {
   status: 'ready', payload: emptyPayload(), databaseSections: {}, databaseDeletes: [],
@@ -77,5 +77,17 @@ describe('safe application of cloud sync batches', () => {
     })).rejects.toMatchObject<Partial<CloudSyncApplyGuardError>>({ code: 'local_state_changed' })
     expect(applyDatabase).not.toHaveBeenCalled()
     expect(applyLocalStorage).not.toHaveBeenCalled()
+  })
+
+  it('reports when database writes committed but localStorage application failed', async () => {
+    await expect(applyCloudSyncMergeSafely(plan, {
+      snapshotName: '同步前快照',
+      async exportLocalData() { return emptyPayload() },
+      async saveSnapshot() { return { kind: 'saved' } },
+      async applyDatabase() { return 'database-committed' },
+      async applyLocalStorage() { throw new Error('storage unavailable') },
+    })).rejects.toMatchObject<Partial<CloudSyncPartialApplyError>>({
+      name: 'CloudSyncPartialApplyError', stage: 'local-storage', snapshotFilename: expect.stringContaining('.zip'),
+    })
   })
 })

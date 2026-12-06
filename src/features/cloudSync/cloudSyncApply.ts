@@ -14,6 +14,13 @@ export class CloudSyncApplyGuardError extends Error {
   }
 }
 
+export class CloudSyncPartialApplyError extends Error {
+  constructor(readonly snapshotFilename: string, readonly stage: 'local-storage') {
+    super(stage)
+    this.name = 'CloudSyncPartialApplyError'
+  }
+}
+
 export interface CloudSyncApplyDependencies {
   snapshotName: string
   exportLocalData: () => Promise<BackupPayload>
@@ -45,6 +52,11 @@ export async function applyCloudSyncMergeSafely(
   }
 
   const database = await dependencies.applyDatabase(plan)
-  const localStorage = await dependencies.applyLocalStorage(plan)
+  let localStorage: unknown
+  try {
+    localStorage = await dependencies.applyLocalStorage(plan)
+  } catch {
+    throw new CloudSyncPartialApplyError(snapshot.filename, 'local-storage')
+  }
   return { snapshotFilename: snapshot.filename, snapshotOutcome: outcome, database, localStorage }
 }

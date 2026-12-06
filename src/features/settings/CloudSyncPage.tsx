@@ -16,9 +16,15 @@ import { createCloudSnapshotCheckpointStore } from '@/features/cloudSync/cloudSn
 import { createCloudBackupArchiveFactory, resumeCloudSnapshotUpload, uploadCloudSnapshot } from '@/features/cloudSync/cloudSnapshotUpload'
 import { exportCloudBackupPayload } from '@/features/cloudSync/cloudBackupData'
 import { acknowledgeCloudSyncChange, readCloudSyncPendingChanges } from '@/features/cloudSync/cloudSyncOutbox'
-import { pushCloudSyncPendingChanges, saveCloudSyncCursor } from '@/features/cloudSync/cloudSyncPush'
+import { loadCloudSyncCursor, pushCloudSyncPendingChanges, saveCloudSyncCursor } from '@/features/cloudSync/cloudSyncPush'
+import { syncCloudReplicaOnce } from '@/features/cloudSync/cloudSyncReplica'
+import { CloudSyncReplicaPartialError } from '@/features/cloudSync/cloudSyncReplica'
+import type { CloudSyncConflictChoiceVersion } from '@/features/cloudSync/cloudSyncReplica'
+import type { CloudSyncConflictChoice, CloudSyncMergeConflict } from '@/features/cloudSync/cloudSyncMerge'
+import { applyCloudSyncDatabaseChanges, applyCloudSyncLocalStorageChanges } from '@/features/cloudSync/cloudSyncLocalApply'
 import { subscribeChanges } from '@/core/db/changes'
 import { CloudRestoreGuardError, restoreCloudSnapshotSafely } from '@/features/cloudSync/cloudSyncRestore'
+import { CloudSyncApplyGuardError } from '@/features/cloudSync/cloudSyncApply'
 import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
 import { applyPrefs } from '@/features/settings/userPrefs'
 import { importChatSessions } from '@/features/assistant/assistantChatStore'
@@ -56,6 +62,32 @@ function formatTime(value: number, locale: string) {
   catch { return new Date(value).toLocaleString() }
 }
 
+function sanitizeConflictValue(value: unknown, key = '', depth = 0): unknown {
+  if (/(api.?key|token|secret|password|credential|authorization)/i.test(key)) return '[hidden]'
+  if (/(^images?$|photo|avatar|base64|data.?url|blob|thumbnail)/i.test(key)) {
+    return Array.isArray(value) ? `[${value.length} media items]` : '[media hidden]'
+  }
+  if (typeof value === 'string') return value.length > 600 ? `${value.slice(0, 600)}…` : value
+  if (Array.isArray(value)) return depth > 2 ? `[${value.length} items]` : value.slice(0, 10).map((item) => sanitizeConflictValue(item, '', depth + 1))
+  if (value && typeof value === 'object') {
+    if (depth > 3) return '[nested value]'
+    return Object.fromEntries(Object.entries(value).map(([childKey, child]) => [
+      childKey,
+      sanitizeConflictValue(child, childKey, depth + 1),
+    ]))
+  }
+  return value
+}
+
+function conflictValue(change: CloudSyncMergeConflict['local'], t: ReturnType<typeof useI18n>['t']) {
+  if (change.operation === 'delete') return t('data.conflictDeleted')
+  if (change.source === 'localStorage' && typeof change.record === 'string') {
+    return t('cloudSync.replicaHiddenValue', { count: change.record.length })
+  }
+  try { return JSON.stringify(sanitizeConflictValue(change.record), null, 2) ?? '' }
+  catch { return '' }
+}
+
 export default function CloudSyncPage() {
   const { t, locale } = useI18n()
   const { showToast } = useToast()
@@ -75,6 +107,12 @@ export default function CloudSyncPage() {
   const [pendingUpload, setPendingUpload] = useState<RecoverySlot | null>(null)
   const [pendingRestore, setPendingRestore] = useState<{ snapshotId: string; fromTrash: boolean } | null>(null)
   const [snapshotConfirmation, setSnapshotConfirmation] = useState<string | null>(null)
+  const [snapshotConfirmationKind, setSnapshotConfirmationKind] = useState<'restore' | 'replica'>('restore')
+  const [replicaWorking, setReplicaWorking] = useState(false)
+  const [replicaMode, setReplicaMode] = useState<'replica' | 'promote' | null>(null)
+  const [replicaConflicts, setReplicaConflicts] = useState<CloudSyncMergeConflict[]>([])
+  const [replicaChoices, setReplicaChoices] = useState<Record<string, CloudSyncConflictChoice>>({})
+  const [replicaChoiceVersions, setReplicaChoiceVersions] = useState<Record<string, CloudSyncConflictChoiceVersion>>({})
   const snapshotConfirmationResolver = useRef<((saved: boolean) => void) | null>(null)
   const deviceId = useMemo(() => {
     try { return getCloudSyncDeviceId() } catch { return null }
@@ -308,11 +346,126 @@ export default function CloudSyncPage() {
     } finally { setBusy(false) }
   }
 
-  function askSnapshotSaved(filename: string): Promise<boolean> {
+  function askSnapshotSaved(filename: string, kind: 'restore' | 'replica' = 'restore'): Promise<boolean> {
     return new Promise((resolve) => {
       snapshotConfirmationResolver.current = resolve
+      setSnapshotConfirmationKind(kind)
       setSnapshotConfirmation(filename)
     })
+  }
+
+  async function promoteAfterReplicaSync() {
+    if (!runtime || !session) return false
+    const owner = { accountId: session.accountId, deviceId: session.deviceId }
+    const latest = await runtime.client.getDevices()
+    const cursor = await loadCloudSyncCursor(store, owner)
+    if (!cursor || cursor.sourceEpoch !== latest.sourceEpoch || cursor.revision !== latest.revision) {
+      showToast({ message: t('cloudSync.replicaPromoteStale') })
+      return false
+    }
+    const promoted = await runtime.client.becomePrimary({
+      sourceEpoch: latest.sourceEpoch,
+      revision: latest.revision,
+    })
+    await saveCloudSyncCursor(store, {
+      ...owner,
+      sourceEpoch: promoted.sourceEpoch,
+      revision: promoted.revision,
+      lastSyncedAt: Date.now(),
+    })
+    await refresh()
+    setReplicaMode(null)
+    setReplicaConflicts([])
+    setReplicaChoices({})
+    setReplicaChoiceVersions({})
+    showToast({ message: t('cloudSync.replicaPromoted') })
+    return true
+  }
+
+  async function syncReplica(
+    mode: 'replica' | 'promote' = replicaMode ?? 'replica',
+    choices = replicaChoices,
+    choiceVersions = replicaChoiceVersions,
+  ) {
+    if (!runtime || !session || !devices || busy) return
+    setBusy(true)
+    setReplicaWorking(true)
+    setReplicaMode(mode)
+    try {
+      const result = await syncCloudReplicaOnce({
+        client: runtime.client,
+        owner: { accountId: session.accountId, deviceId: session.deviceId },
+        state: store,
+        pendingChanges: () => readCloudSyncPendingChanges(1000),
+        snapshotName: t('cloudSync.localSnapshotName'),
+        exportLocalData: exportCloudBackupPayload,
+        saveSnapshot: (file) => saveBinaryStreamFile({
+          filename: file.filename,
+          mime: file.mime,
+          chunks: file.chunks,
+        }),
+        confirmExternalSnapshot: (_outcome, filename) => askSnapshotSaved(filename, 'replica'),
+        applyDatabase: applyCloudSyncDatabaseChanges,
+        async applyLocalStorage(plan) { return applyCloudSyncLocalStorageChanges(plan) },
+        maxBatches: 20,
+      }, choices, choiceVersions)
+
+      if (result.status === 'conflicts-required') {
+        setReplicaConflicts(result.conflicts)
+        setReplicaChoices({})
+        setReplicaChoiceVersions({})
+        return
+      }
+      setReplicaConflicts([])
+      setReplicaChoices({})
+      setReplicaChoiceVersions({})
+      if (result.status === 'baseline-required') {
+        setReplicaMode(null)
+        showToast({ message: t('cloudSync.replicaBaselineRequired') })
+      } else if (result.status === 'pending-limit') {
+        setReplicaMode(null)
+        showToast({ message: t('cloudSync.replicaPendingLimit', { limit: result.limit }) })
+      } else if (result.status === 'branch-required') {
+        setReplicaMode(null)
+        showToast({ message: t('cloudSync.autoSyncBranch') })
+      } else if (result.status === 'primary-device') {
+        setReplicaMode(null)
+        await refresh()
+      } else if (result.status === 'idle') {
+        if (mode === 'promote') await promoteAfterReplicaSync()
+        else {
+          setReplicaMode(null)
+          showToast({ message: t('cloudSync.replicaUpToDate') })
+        }
+      } else if (result.status === 'applied') {
+        if (result.hasMore) {
+          showToast({ message: t('cloudSync.replicaMore', { next: result.nextRevision, remote: result.remoteRevision }) })
+        } else if (mode === 'promote') {
+          await promoteAfterReplicaSync()
+        } else {
+          setReplicaMode(null)
+          showToast({ message: t('cloudSync.replicaApplied', { count: result.appliedCount }) })
+        }
+      }
+    } catch (error) {
+      setReplicaConflicts([])
+      setReplicaChoices({})
+      setReplicaChoiceVersions({})
+      setReplicaMode(null)
+      if (error instanceof CloudSyncReplicaPartialError) {
+        showToast({ message: t('cloudSync.replicaPartialApply', { name: error.snapshotFilename }) })
+      } else {
+        const detail = error instanceof CloudSyncApplyGuardError && error.code === 'local_state_changed'
+          ? t('cloudSync.replicaStaleEdit')
+          : error instanceof ClientError && error.status === 409 && mode === 'promote'
+            ? t('cloudSync.replicaPromoteStale')
+            : errorCode(error, t)
+        showToast({ message: t('cloudSync.error', { detail }) })
+      }
+    } finally {
+      setReplicaWorking(false)
+      setBusy(false)
+    }
   }
 
   function finishSnapshotConfirmation(saved: boolean) {
@@ -456,10 +609,81 @@ export default function CloudSyncPage() {
                   </div>
                 ))}
               </div>
-              {devices.primaryDeviceId !== session.deviceId && <p className="mt-2 text-xs text-muted">{t('cloudSync.handoffUnavailable')}</p>}
               <button type="button" disabled={busy} onClick={() => void signOut()} className="mt-3 rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.signOut')}</button>
             </SettingCard>
           </SettingGroup>
+
+          {devices.primaryDeviceId !== session.deviceId && (
+            <SettingGroup label={t('cloudSync.secondary')}>
+              <SettingCard>
+                <p className="text-xs text-muted">{t('cloudSync.replicaExplain')}</p>
+                {replicaWorking && <p className="mt-2 text-xs text-brand" role="status" aria-live="polite">{t('cloudSync.replicaRunning')}</p>}
+                {replicaConflicts.length > 0 ? (
+                  <>
+                    <p className="mt-3 text-sm text-fg">{t('cloudSync.replicaConflicts')}</p>
+                    <p className="mt-1 text-xs text-muted">{t('cloudSync.replicaChoiceCount', {
+                      selected: replicaConflicts.filter(({ key }) => replicaChoices[key]).length,
+                      total: replicaConflicts.length,
+                    })}</p>
+                    <div className="mt-3 space-y-3">
+                      {replicaConflicts.map((conflict) => (
+                        <article key={conflict.key} className="rounded-xl border border-line bg-surface-2 p-3">
+                          <p className="break-all text-xs font-medium text-fg">{conflict.key}</p>
+                          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                            {([
+                              ['local', conflict.local, 'cloudSync.replicaLocalVersion', 'data.conflictKeepLocal'],
+                              ['remote', conflict.remote, 'cloudSync.replicaCloudVersion', 'cloudSync.replicaKeepCloud'],
+                            ] as const).map(([choice, change, versionLabel, buttonLabel]) => (
+                              <div key={choice} className="min-w-0 rounded-lg border border-line bg-surface p-3">
+                                <p className="text-xs font-medium text-fg">{t(versionLabel)}</p>
+                                <p className="mt-1 text-[11px] text-muted">{t('cloudSync.replicaChangedAt', { date: formatTime(change.changedAt, locale) })}</p>
+                                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs text-fg">{conflictValue(change, t)}</pre>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  aria-pressed={replicaChoices[conflict.key] === choice}
+                                  onClick={() => {
+                                    setReplicaChoices((previous) => ({ ...previous, [conflict.key]: choice }))
+                                    setReplicaChoiceVersions((previous) => ({
+                                      ...previous,
+                                      [conflict.key]: {
+                                        localChangeId: conflict.local.changeId,
+                                        remoteChangeId: conflict.remote.changeId,
+                                      },
+                                    }))
+                                  }}
+                                  className={`mt-2 rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50 ${replicaChoices[conflict.key] === choice ? 'border-brand text-brand' : 'border-line text-fg'}`}
+                                >{t(buttonLabel)}</button>
+                              </div>
+                            ))}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy || replicaConflicts.some(({ key }) => !replicaChoices[key])}
+                      onClick={() => void syncReplica()}
+                      className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                    >{t('cloudSync.replicaContinue')}</button>
+                  </>
+                ) : replicaMode ? (
+                  <button type="button" disabled={busy} onClick={() => void syncReplica()} className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                    {t('cloudSync.replicaContinue')}
+                  </button>
+                ) : (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} onClick={() => void syncReplica('replica')} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">
+                      {t('cloudSync.replicaSync')}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => void syncReplica('promote')} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                      {t('cloudSync.replicaPromote')}
+                    </button>
+                  </div>
+                )}
+              </SettingCard>
+            </SettingGroup>
+          )}
 
           <SettingGroup label={t('cloudSync.upload')}>
             <SettingCard>
@@ -523,8 +747,8 @@ export default function CloudSyncPage() {
       {snapshotConfirmation && (
         <ConfirmDialog
           title={t('cloudSync.snapshotSavedTitle')}
-          description={t('cloudSync.snapshotSavedBody', { name: snapshotConfirmation })}
-          confirmLabel={t('cloudSync.snapshotSavedConfirm')}
+          description={t(snapshotConfirmationKind === 'replica' ? 'cloudSync.replicaSnapshotSavedBody' : 'cloudSync.snapshotSavedBody', { name: snapshotConfirmation })}
+          confirmLabel={t(snapshotConfirmationKind === 'replica' ? 'cloudSync.replicaSnapshotSavedConfirm' : 'cloudSync.snapshotSavedConfirm')}
           tone="warn"
           onConfirm={() => finishSnapshotConfirmation(true)}
           onCancel={() => finishSnapshotConfirmation(false)}

@@ -1,7 +1,7 @@
 import type { CloudDeviceState } from './cloudSyncClient'
 import type { CloudSyncConflictChoice, CloudSyncMergeConflict } from './cloudSyncMerge'
 import { findCloudSyncMergeConflicts, planCloudSyncMerge } from './cloudSyncMerge'
-import { applyCloudSyncMergeSafely } from './cloudSyncApply'
+import { applyCloudSyncMergeSafely, CloudSyncPartialApplyError } from './cloudSyncApply'
 import type { CloudSyncApplyDependencies } from './cloudSyncApply'
 import { downloadCloudSyncChanges } from './cloudSyncPull'
 import type { CloudSyncPullClient, CloudSyncPullCursor } from './cloudSyncPull'
@@ -39,10 +39,23 @@ export type CloudSyncReplicaResult =
       snapshotFilename: string
     }
 
+export interface CloudSyncConflictChoiceVersion {
+  localChangeId: string
+  remoteChangeId: string
+}
+
+export class CloudSyncReplicaPartialError extends Error {
+  constructor(readonly snapshotFilename: string, readonly stage: 'local-storage' | 'cursor') {
+    super(stage)
+    this.name = 'CloudSyncReplicaPartialError'
+  }
+}
+
 /** Download, plan, protect, apply, and checkpoint one bounded replica sync step. */
 export async function syncCloudReplicaOnce(
   dependencies: CloudSyncReplicaDependencies,
   choices: Record<string, CloudSyncConflictChoice> = {},
+  choiceVersions: Record<string, CloudSyncConflictChoiceVersion> = {},
 ): Promise<CloudSyncReplicaResult> {
   const remote = await dependencies.client.getDevices()
   if (remote.primaryDeviceId === dependencies.owner.deviceId) return { status: 'primary-device' }
@@ -65,7 +78,15 @@ export async function syncCloudReplicaOnce(
 
   const archives = pulled.batches.map(({ archive }) => archive)
   const conflicts = findCloudSyncMergeConflicts(archives, pending)
-  if (conflicts.some(({ key }) => choices[key] !== 'local' && choices[key] !== 'remote')) {
+  const currentChoices = { ...choices }
+  for (const conflict of conflicts) {
+    const selectedVersions = choiceVersions[conflict.key]
+    if (selectedVersions && (
+      selectedVersions.localChangeId !== conflict.local.changeId ||
+      selectedVersions.remoteChangeId !== conflict.remote.changeId
+    )) delete currentChoices[conflict.key]
+  }
+  if (conflicts.some(({ key }) => currentChoices[key] !== 'local' && currentChoices[key] !== 'remote')) {
     return {
       status: 'conflicts-required',
       conflicts,
@@ -74,30 +95,42 @@ export async function syncCloudReplicaOnce(
       hasMore: pulled.hasMore,
     }
   }
-  const plan = planCloudSyncMerge(await dependencies.exportLocalData(), archives, pending, choices)
+  const plan = planCloudSyncMerge(await dependencies.exportLocalData(), archives, pending, currentChoices)
   if (plan.status === 'conflicts-required') throw new TypeError('Cloud sync conflict plan changed during preparation')
 
   const remoteKeys = new Set(pulled.batches.flatMap(({ archive }) => archive.changes.map(({ key }) => key)))
   const capturedPendingByKey = new Map(pending.filter(({ key }) => remoteKeys.has(key)).map(({ key, changeId }) => [key, changeId]))
-  const applied = await applyCloudSyncMergeSafely(plan, {
-    ...dependencies,
-    async validateBeforeApply() {
-      const current = await readPending()
-      const currentByKey = new Map(current.filter(({ key }) => remoteKeys.has(key)).map(({ key, changeId }) => [key, changeId]))
-      if (currentByKey.size !== capturedPendingByKey.size) return false
-      for (const [key, changeId] of capturedPendingByKey) {
-        if (currentByKey.get(key) !== changeId) return false
-      }
-      return true
-    },
-  })
-  await saveCloudSyncCursor(dependencies.state, {
-    accountId: dependencies.owner.accountId,
-    deviceId: dependencies.owner.deviceId,
-    sourceEpoch: pulled.sourceEpoch,
-    revision: pulled.nextRevision,
-    lastSyncedAt: (dependencies.now ?? Date.now)(),
-  })
+  let applied: Awaited<ReturnType<typeof applyCloudSyncMergeSafely>>
+  try {
+    applied = await applyCloudSyncMergeSafely(plan, {
+      ...dependencies,
+      async validateBeforeApply() {
+        const current = await readPending()
+        const currentByKey = new Map(current.filter(({ key }) => remoteKeys.has(key)).map(({ key, changeId }) => [key, changeId]))
+        if (currentByKey.size !== capturedPendingByKey.size) return false
+        for (const [key, changeId] of capturedPendingByKey) {
+          if (currentByKey.get(key) !== changeId) return false
+        }
+        return true
+      },
+    })
+  } catch (error) {
+    if (error instanceof CloudSyncPartialApplyError) {
+      throw new CloudSyncReplicaPartialError(error.snapshotFilename, error.stage)
+    }
+    throw error
+  }
+  try {
+    await saveCloudSyncCursor(dependencies.state, {
+      accountId: dependencies.owner.accountId,
+      deviceId: dependencies.owner.deviceId,
+      sourceEpoch: pulled.sourceEpoch,
+      revision: pulled.nextRevision,
+      lastSyncedAt: (dependencies.now ?? Date.now)(),
+    })
+  } catch {
+    throw new CloudSyncReplicaPartialError(applied.snapshotFilename, 'cursor')
+  }
   return {
     status: 'applied',
     nextRevision: pulled.nextRevision,
