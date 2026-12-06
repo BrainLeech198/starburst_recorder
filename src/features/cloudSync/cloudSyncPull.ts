@@ -13,6 +13,9 @@ export interface CloudSyncPullClient {
   getDevices(): Promise<CloudDeviceState>
   listChangeBatches(afterRevision: number): Promise<CloudChangeBatchPage>
   downloadChangeBatch(uploadId: string): Promise<VerifiedSnapshotDownload>
+  /** Full snapshots provide the initial baseline to devices that have never synced. */
+  listSnapshots?(): Promise<Array<{ snapshotId: string; sourceEpoch: number; revision: number; completedAt: number }>>
+  downloadSnapshot?(snapshotId: string): Promise<VerifiedSnapshotDownload>
 }
 
 export interface CloudSyncPullCursor {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { emptyPayload } from '@/features/diary/diaryBackup'
+import { buildBackupZip } from '@/features/diary/diaryBackupArchive'
 import { createCloudSyncChangeArchive } from './cloudSyncChangeArchive'
 import type { CloudSyncReplicaDependencies } from './cloudSyncReplica'
 import type { CloudSyncPendingChange } from './cloudSyncOutbox'
@@ -77,6 +78,38 @@ describe('replica cloud sync coordinator', () => {
 
     const primary = setup({ primaryDeviceId: owner.deviceId })
     expect(await syncCloudReplicaOnce(primary.dependencies)).toEqual({ status: 'primary-device' })
+  })
+
+  it('merges the first cloud snapshot with local data and saves its exact cursor', async () => {
+    const test = setup()
+    test.values.delete(cursorKey)
+    const payload = emptyPayload()
+    payload.entries.push({
+      id: 'entry-cloud', code: 'abc1234', dateKey: '2026-12-06', content: 'Cloud entry',
+      images: [], tags: [], createdAt: 1, updatedAt: 2, deletedAt: null,
+    })
+    const zip = buildBackupZip(payload)
+    const chunks = [...zip.chunks]
+    const bytes = new Uint8Array(chunks.reduce((length, chunk) => length + chunk.byteLength, 0))
+    let offset = 0
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+    test.dependencies.client.listSnapshots = async () => [{
+      snapshotId: 'snapshot-1', sourceEpoch: 2, revision: 0, completedAt: 10,
+    }]
+    test.dependencies.client.downloadSnapshot = async () => ({
+      snapshotId: 'snapshot-1', byteLength: bytes.byteLength, manifestSha256: 'a'.repeat(64),
+      etag: 'snapshot-etag', sourceEpoch: 2, revision: 0,
+      body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close() } }),
+    })
+    const appliedSections: unknown[] = []
+    test.dependencies.applyDatabase = async (sections) => { appliedSections.push(sections) }
+
+    const result = await syncCloudReplicaOnce(test.dependencies)
+
+    expect(result).toMatchObject({ status: 'applied', nextRevision: 0, remoteRevision: 1, hasMore: true })
+    expect(appliedSections[0]).toMatchObject({ databaseSections: { diary: { entries: [{ id: 'entry-cloud' }] } } })
+    expect(test.events).toContain('snapshot-save')
+    expect(JSON.parse(test.values.get(cursorKey) ?? '{}')).toMatchObject({ sourceEpoch: 2, revision: 0 })
   })
 
   it('pauses when the local queue reaches the complete conflict scan limit', async () => {

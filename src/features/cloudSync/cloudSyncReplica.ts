@@ -9,6 +9,8 @@ import { loadCloudSyncCursor, saveCloudSyncCursor } from './cloudSyncPush'
 import type { CloudSyncPushStateStore } from './cloudSyncPush'
 import { readCloudSyncPendingChanges } from './cloudSyncOutbox'
 import type { CloudSyncPendingChange } from './cloudSyncOutbox'
+import { readCloudSnapshotBaseline } from './cloudSyncBaseline'
+import type { CloudSyncChangeBatch } from './cloudSyncChangeArchive'
 
 export interface CloudSyncReplicaDependencies extends CloudSyncApplyDependencies {
   client: CloudSyncPullClient
@@ -68,23 +70,54 @@ export async function syncCloudReplicaOnce(
   if (remote.primaryDeviceId === dependencies.owner.deviceId) return { status: 'primary-device' }
 
   const cursor = await loadCloudSyncCursor(dependencies.state, dependencies.owner)
-  if (!cursor) return { status: 'baseline-required' }
   const readPending = dependencies.pendingChanges ?? (() => readCloudSyncPendingChanges(1000))
   const pending = await readPending()
   if (pending.length >= 1000) return { status: 'pending-limit', limit: 1000 }
-  const pulled = await downloadCloudSyncChanges(
-    dependencies.client,
-    cursor,
-    pending,
-    dependencies.maxBatches,
-  )
-  if (pulled.status === 'idle') return pulled
-  if (pulled.status === 'branch-required') {
-    return { status: 'branch-required', local: pulled.local, remote: pulled.remote, reason: pulled.reason }
+  let batches: CloudSyncChangeBatch[]
+  let sourceEpoch: number
+  let nextRevision: number
+  let remoteRevision: number
+  let hasMore: boolean
+
+  if (cursor) {
+    const pulled = await downloadCloudSyncChanges(
+      dependencies.client,
+      cursor,
+      pending,
+      dependencies.maxBatches,
+    )
+    if (pulled.status === 'idle') return pulled
+    if (pulled.status === 'branch-required') {
+      return { status: 'branch-required', local: pulled.local, remote: pulled.remote, reason: pulled.reason }
+    }
+    batches = pulled.batches.map(({ archive }) => archive)
+    sourceEpoch = pulled.sourceEpoch
+    nextRevision = pulled.nextRevision
+    remoteRevision = pulled.remoteRevision
+    hasMore = pulled.hasMore
+  } else {
+    const listSnapshots = dependencies.client.listSnapshots
+    const downloadSnapshot = dependencies.client.downloadSnapshot
+    if (!listSnapshots || !downloadSnapshot) return { status: 'baseline-required' }
+    const snapshots = await listSnapshots()
+    const baseline = snapshots
+      .filter((snapshot) => snapshot.sourceEpoch === remote.sourceEpoch && snapshot.revision <= remote.revision)
+      .sort((left, right) => right.revision - left.revision || right.completedAt - left.completedAt)[0]
+    if (!baseline) return { status: 'baseline-required' }
+    const downloaded = await downloadSnapshot(baseline.snapshotId)
+    if (
+      downloaded.snapshotId !== baseline.snapshotId ||
+      downloaded.sourceEpoch !== baseline.sourceEpoch ||
+      downloaded.revision !== baseline.revision
+    ) throw new TypeError('Cloud baseline metadata changed while downloading')
+    batches = [await readCloudSnapshotBaseline(downloaded)]
+    sourceEpoch = baseline.sourceEpoch
+    nextRevision = baseline.revision
+    remoteRevision = remote.revision
+    hasMore = baseline.revision < remote.revision
   }
 
-  const archives = pulled.batches.map(({ archive }) => archive)
-  const conflicts = findCloudSyncMergeConflicts(archives, pending)
+  const conflicts = findCloudSyncMergeConflicts(batches, pending)
   const currentChoices = { ...choices }
   for (const conflict of conflicts) {
     const selectedVersions = choiceVersions[conflict.key]
@@ -97,15 +130,15 @@ export async function syncCloudReplicaOnce(
     return {
       status: 'conflicts-required',
       conflicts,
-      nextRevision: pulled.nextRevision,
-      remoteRevision: pulled.remoteRevision,
-      hasMore: pulled.hasMore,
+      nextRevision,
+      remoteRevision,
+      hasMore,
     }
   }
-  const plan = planCloudSyncMerge(await dependencies.exportLocalData(), archives, pending, currentChoices)
+  const plan = planCloudSyncMerge(await dependencies.exportLocalData(), batches, pending, currentChoices)
   if (plan.status === 'conflicts-required') throw new TypeError('Cloud sync conflict plan changed during preparation')
 
-  const remoteKeys = new Set(pulled.batches.flatMap(({ archive }) => archive.changes.map(({ key }) => key)))
+  const remoteKeys = new Set(batches.flatMap((archive) => archive.changes.map(({ key }) => key)))
   const capturedPendingByKey = new Map(pending.filter(({ key }) => remoteKeys.has(key)).map(({ key, changeId }) => [key, changeId]))
   let applied: Awaited<ReturnType<typeof applyCloudSyncMergeSafely>>
   try {
@@ -131,8 +164,8 @@ export async function syncCloudReplicaOnce(
     await saveCloudSyncCursor(dependencies.state, {
       accountId: dependencies.owner.accountId,
       deviceId: dependencies.owner.deviceId,
-      sourceEpoch: pulled.sourceEpoch,
-      revision: pulled.nextRevision,
+      sourceEpoch,
+      revision: nextRevision,
       lastSyncedAt: (dependencies.now ?? Date.now)(),
     })
   } catch {
@@ -140,9 +173,9 @@ export async function syncCloudReplicaOnce(
   }
   return {
     status: 'applied',
-    nextRevision: pulled.nextRevision,
-    remoteRevision: pulled.remoteRevision,
-    hasMore: pulled.hasMore,
+    nextRevision,
+    remoteRevision,
+    hasMore,
     appliedCount: plan.appliedChangeKeys.length,
     keptLocalCount: plan.keptLocalKeys.length,
     conflictCount: plan.conflicts.length,
