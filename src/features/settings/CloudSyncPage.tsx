@@ -9,7 +9,15 @@ import { store } from '@/core/db'
 import { getCloudSyncDeviceId } from '@/features/cloudSync/cloudSyncDevice'
 import { createCloudSyncRuntime } from '@/features/cloudSync/cloudSyncAuth'
 import type { CloudSyncLoginSummary } from '@/features/cloudSync/cloudSyncAuth'
-import type { CloudSyncSession, RecoverySlot, SnapshotSummary, TrashedSnapshotSummary } from '@/features/cloudSync/cloudSyncClient'
+import type {
+  CloudSyncIdentityChannel,
+  CloudSyncIdentitySummary,
+  CloudSyncSession,
+  OtpChallenge,
+  RecoverySlot,
+  SnapshotSummary,
+  TrashedSnapshotSummary,
+} from '@/features/cloudSync/cloudSyncClient'
 import type { BackupSections } from '@/core/db/store'
 import { CloudSyncClientError as ClientError } from '@/features/cloudSync/cloudSyncClient'
 import { createCloudSnapshotCheckpointStore } from '@/features/cloudSync/cloudSnapshotCheckpoint'
@@ -39,6 +47,8 @@ import {
 
 const ENABLED_KEY = 'cloud-sync-enabled-v1'
 const CLOUD_API = ((import.meta.env.VITE_CLOUD_SYNC_API as string | undefined) ?? '').trim()
+const EMAIL_OTP_ENABLED = import.meta.env.DEV || import.meta.env.VITE_CLOUD_SYNC_EMAIL_OTP_ENABLED === 'true'
+const PHONE_OTP_ENABLED = import.meta.env.DEV || import.meta.env.VITE_CLOUD_SYNC_PHONE_OTP_ENABLED === 'true'
 const SLOT_LABELS: Record<RecoverySlot, MessageKey> = {
   instant: 'cloudSync.slotInstant',
   manual: 'cloudSync.slotManual',
@@ -57,6 +67,8 @@ function devicePlatform(): 'web' | 'android' | 'desktop' | 'unknown' {
 }
 
 function errorCode(error: unknown, translate: ReturnType<typeof useI18n>['t']) {
+  if (error instanceof ClientError && error.code === 'identity_already_linked') return translate('cloudSync.identityAlreadyLinked')
+  if (error instanceof ClientError && error.code === 'identity_channel_already_bound') return translate('cloudSync.identityChannelBound')
   if (error instanceof ClientError && error.status === 409) return translate('cloudSync.errorConflict')
   if (error instanceof ClientError && error.status === 429) return translate('cloudSync.errorQuota')
   return translate('cloudSync.errorGeneral')
@@ -101,9 +113,15 @@ export default function CloudSyncPage() {
   const [enabled, setEnabled] = useState(false)
   const [enabledLoaded, setEnabledLoaded] = useState(false)
   const [session, setSession] = useState<CloudSyncSession | CloudSyncLoginSummary | null>(null)
-  const [challenge, setChallenge] = useState<Awaited<ReturnType<NonNullable<typeof runtime>['auth']['requestOtp']>> | null>(null)
-  const [phone, setPhone] = useState('')
+  const [challenge, setChallenge] = useState<OtpChallenge | null>(null)
+  const [authChannel, setAuthChannel] = useState<CloudSyncIdentityChannel>('email')
+  const [identifier, setIdentifier] = useState('')
   const [code, setCode] = useState('')
+  const [identities, setIdentities] = useState<CloudSyncIdentitySummary[]>([])
+  const [linkChannel, setLinkChannel] = useState<CloudSyncIdentityChannel | null>(null)
+  const [linkIdentifier, setLinkIdentifier] = useState('')
+  const [linkChallenge, setLinkChallenge] = useState<OtpChallenge | null>(null)
+  const [linkCode, setLinkCode] = useState('')
   const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof runtime>['client']['getDevices']>> | null>(null)
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([])
   const [trash, setTrash] = useState<TrashedSnapshotSummary[]>([])
@@ -139,12 +157,14 @@ export default function CloudSyncPage() {
 
   const refresh = useCallback(async () => {
     if (!runtime || !enabled) return
-    const [nextDevices, nextSnapshots, nextTrash] = await Promise.all([
+    const [nextDevices, nextSnapshots, nextTrash, nextIdentities] = await Promise.all([
       runtime.client.getDevices(), runtime.client.listSnapshots(), runtime.client.listTrashSnapshots(),
+      runtime.client.getAccountIdentities(),
     ])
     setDevices(nextDevices)
     setSnapshots(nextSnapshots)
     setTrash(nextTrash)
+    setIdentities(nextIdentities)
   }, [enabled, runtime])
 
   useEffect(() => {
@@ -172,7 +192,10 @@ export default function CloudSyncPage() {
       await store.setCloudSyncState(ENABLED_KEY, String(next))
       setEnabled(next)
       notifyCloudSyncStateChanged()
-      if (!next) { setSession(null); setDevices(null); setSnapshots([]); setTrash([]) }
+      if (!next) {
+        setSession(null); setDevices(null); setSnapshots([]); setTrash([]); setIdentities([])
+        setIdentifier(''); setChallenge(null); setCode(''); cancelIdentityLink()
+      }
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
     } finally { setBusy(false) }
@@ -182,7 +205,9 @@ export default function CloudSyncPage() {
     if (!runtime || operationBusy) return
     setBusy(true)
     try {
-      setChallenge(await runtime.auth.requestOtp(phone))
+      if (authChannel === 'phone' && !PHONE_OTP_ENABLED) throw new ClientError('otp_channel_unavailable', 503)
+      if (authChannel === 'email' && !EMAIL_OTP_ENABLED) throw new ClientError('otp_channel_unavailable', 503)
+      setChallenge(await runtime.auth.requestOtp(authChannel, identifier))
       showToast({ message: t('cloudSync.codeRequested') })
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
@@ -193,7 +218,7 @@ export default function CloudSyncPage() {
     if (!runtime || !challenge || !deviceId || operationBusy) return
     setBusy(true)
     try {
-      const login = await runtime.auth.verifyOtp(phone, challenge.challengeId, code, {
+      const login = await runtime.auth.verifyOtp(authChannel, identifier, challenge.challengeId, code, {
         deviceId,
         deviceName: t(devicePlatform() === 'desktop'
           ? 'cloudSync.deviceNameDesktop'
@@ -205,6 +230,7 @@ export default function CloudSyncPage() {
       setSession(login)
       notifyCloudSyncSessionChanged(login)
       setChallenge(null)
+      setIdentifier('')
       setCode('')
       await refresh()
     } catch (error) {
@@ -217,11 +243,48 @@ export default function CloudSyncPage() {
     setBusy(true)
     try {
       await runtime.auth.logout()
-      setSession(null); setDevices(null); setSnapshots([]); setTrash([])
+      setSession(null); setDevices(null); setSnapshots([]); setTrash([]); setIdentities([])
+      setIdentifier(''); setChallenge(null); setCode(''); cancelIdentityLink()
       notifyCloudSyncSessionChanged(null)
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
     } finally { setBusy(false) }
+  }
+
+  async function requestIdentityLinkCode() {
+    if (!runtime || !linkChannel || operationBusy) return
+    setBusy(true)
+    try {
+      if (linkChannel === 'phone' && !PHONE_OTP_ENABLED) throw new ClientError('otp_channel_unavailable', 503)
+      if (linkChannel === 'email' && !EMAIL_OTP_ENABLED) throw new ClientError('otp_channel_unavailable', 503)
+      setLinkChallenge(await runtime.client.requestIdentityLinkOtp(linkChannel, linkIdentifier))
+      showToast({ message: t('cloudSync.codeRequested') })
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false) }
+  }
+
+  async function verifyIdentityLink() {
+    if (!runtime || !linkChannel || !linkChallenge || operationBusy) return
+    setBusy(true)
+    try {
+      await runtime.client.verifyIdentityLinkOtp(linkChannel, linkIdentifier, linkChallenge.challengeId, linkCode)
+      setLinkChannel(null)
+      setLinkIdentifier('')
+      setLinkChallenge(null)
+      setLinkCode('')
+      await refresh()
+      showToast({ message: t('cloudSync.identityLinked') })
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false) }
+  }
+
+  function cancelIdentityLink() {
+    setLinkChannel(null)
+    setLinkIdentifier('')
+    setLinkChallenge(null)
+    setLinkCode('')
   }
 
   async function upload(slot: RecoverySlot) {
@@ -539,8 +602,38 @@ export default function CloudSyncPage() {
       {CLOUD_API && enabled && !session && (
         <SettingGroup label={t('cloudSync.signIn')}>
           <SettingCard>
-            <label className="block text-sm font-medium text-fg" htmlFor="cloud-phone">{t('cloudSync.phone')}</label>
-            <input id="cloud-phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+8613800138000" className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg" />
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label={t('cloudSync.loginChannel')}>
+              <button
+                type="button"
+                disabled={busy || !EMAIL_OTP_ENABLED}
+                aria-pressed={authChannel === 'email'}
+                onClick={() => { setAuthChannel('email'); setChallenge(null); setCode('') }}
+                className={`rounded-xl border px-3 py-2 text-sm disabled:opacity-50 ${authChannel === 'email' ? 'border-brand text-brand' : 'border-line text-fg'}`}
+              >{t('cloudSync.email')}</button>
+              <button
+                type="button"
+                disabled={busy || !PHONE_OTP_ENABLED}
+                aria-pressed={authChannel === 'phone'}
+                onClick={() => { setAuthChannel('phone'); setChallenge(null); setCode('') }}
+                className={`rounded-xl border px-3 py-2 text-sm disabled:opacity-50 ${authChannel === 'phone' ? 'border-brand text-brand' : 'border-line text-fg'}`}
+              >{t('cloudSync.phoneMethod')}</button>
+            </div>
+            {!PHONE_OTP_ENABLED && <p className="mt-2 text-xs text-muted">{t('cloudSync.phoneUnavailable')}</p>}
+            {!EMAIL_OTP_ENABLED && !PHONE_OTP_ENABLED && <p className="mt-2 text-xs text-muted">{t('cloudSync.noOtpChannels')}</p>}
+            <label className="mt-3 block text-sm font-medium text-fg" htmlFor="cloud-identity">
+              {t(authChannel === 'email' ? 'cloudSync.emailAddress' : 'cloudSync.phone')}
+            </label>
+            <input
+              id="cloud-identity"
+              type={authChannel === 'email' ? 'email' : 'tel'}
+              inputMode={authChannel === 'email' ? 'email' : 'tel'}
+              autoComplete={authChannel === 'email' ? 'email' : 'tel'}
+              value={identifier}
+              disabled={busy}
+              onChange={(event) => { setIdentifier(event.target.value); setChallenge(null); setCode('') }}
+              placeholder={authChannel === 'email' ? 'you@example.com' : '+8613800138000'}
+              className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg"
+            />
             {challenge && <>
               <p className="mt-3 text-xs text-muted">{challenge.delivery === 'local-mock' ? t('cloudSync.mockOtp') : ''}</p>
               {challenge.debugCode && <p className="mt-1 rounded-lg bg-surface-2 px-3 py-2 font-mono text-sm text-fg">{challenge.debugCode}</p>}
@@ -548,7 +641,7 @@ export default function CloudSyncPage() {
               <input id="cloud-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg" />
             </>}
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" disabled={busy || !phone.trim()} onClick={() => void requestCode()} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.requestCode')}</button>
+              <button type="button" disabled={busy || !identifier.trim() || (authChannel === 'email' ? !EMAIL_OTP_ENABLED : !PHONE_OTP_ENABLED)} onClick={() => void requestCode()} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.requestCode')}</button>
               {challenge && <button type="button" disabled={busy || code.length !== 6} onClick={() => void signIn()} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{t('cloudSync.signIn')}</button>}
             </div>
           </SettingCard>
@@ -561,6 +654,58 @@ export default function CloudSyncPage() {
             <SettingCard>
               <p className="text-sm text-fg">{session.deviceName} · {session.deviceId === devices.primaryDeviceId ? t('cloudSync.primary') : t('cloudSync.secondary')}</p>
               <p className="mt-2 text-xs text-muted">{t('cloudSync.revision')}: {devices.revision}</p>
+              <div className="mt-3 border-t border-line pt-2">
+                <p className="mb-1 text-xs text-muted">{t('cloudSync.accountIdentities')}</p>
+                {identities.length === 0 ? <p className="text-xs text-muted">{t('cloudSync.noBoundIdentity')}</p> : identities.map((identity) => (
+                  <div key={identity.channel} className="flex items-center gap-2 py-1 text-xs">
+                    <span className="flex-1 text-fg">{t(identity.channel === 'email' ? 'cloudSync.email' : 'cloudSync.phoneMethod')}</span>
+                    {identity.isPrimary && <span className="text-muted">{t('cloudSync.identityPrimary')}</span>}
+                  </div>
+                ))}
+                {!linkChannel && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {!identities.some(({ channel }) => channel === 'email') && (
+                      <button type="button" disabled={!EMAIL_OTP_ENABLED || operationBusy} onClick={() => { setLinkChannel('email'); setLinkChallenge(null) }} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">
+                        {t('cloudSync.bindEmail')}
+                      </button>
+                    )}
+                    {!identities.some(({ channel }) => channel === 'phone') && (
+                      <button type="button" disabled={!PHONE_OTP_ENABLED || operationBusy} onClick={() => { setLinkChannel('phone'); setLinkChallenge(null) }} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">
+                        {t('cloudSync.bindPhone')}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {linkChannel && (
+                  <div className="mt-3 rounded-xl border border-line bg-surface-2 p-3">
+                    <label className="block text-xs font-medium text-fg" htmlFor="cloud-link-identity">
+                      {t(linkChannel === 'email' ? 'cloudSync.linkEmailAddress' : 'cloudSync.linkPhoneNumber')}
+                    </label>
+                    <input
+                      id="cloud-link-identity"
+                      type={linkChannel === 'email' ? 'email' : 'tel'}
+                      autoComplete={linkChannel === 'email' ? 'email' : 'tel'}
+                      value={linkIdentifier}
+                      disabled={busy}
+                      onChange={(event) => { setLinkIdentifier(event.target.value); setLinkChallenge(null); setLinkCode('') }}
+                      placeholder={linkChannel === 'email' ? 'you@example.com' : '+8613800138000'}
+                      className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg"
+                    />
+                    {linkChallenge && <>
+                      <p className="mt-2 text-xs text-muted">{t('cloudSync.mockOtp')}</p>
+                      {linkChallenge.debugCode && <p className="mt-1 rounded-lg bg-surface px-3 py-2 font-mono text-sm text-fg">{linkChallenge.debugCode}</p>}
+                      <label className="mt-2 block text-xs font-medium text-fg" htmlFor="cloud-link-code">{t('cloudSync.code')}</label>
+                      <input id="cloud-link-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={linkCode} onChange={(event) => setLinkCode(event.target.value.replace(/\D/g, ''))} className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg" />
+                    </>}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button type="button" disabled={busy || !linkIdentifier.trim()} onClick={() => void requestIdentityLinkCode()} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.requestCode')}</button>
+                      {linkChallenge && <button type="button" disabled={busy || linkCode.length !== 6} onClick={() => void verifyIdentityLink()} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">{t('cloudSync.linkIdentity')}</button>}
+                      <button type="button" disabled={busy} onClick={cancelIdentityLink} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('common.cancel')}</button>
+                    </div>
+                  </div>
+                )}
+                {!PHONE_OTP_ENABLED && !identities.some(({ channel }) => channel === 'phone') && <p className="mt-2 text-xs text-muted">{t('cloudSync.phoneUnavailable')}</p>}
+              </div>
               {autoSyncStatus !== 'idle' && (
                 <p className="mt-2 text-xs text-muted" role="status" aria-live="polite">
                   {autoSyncStatus === 'working' ? t('cloudSync.autoSyncRunning')

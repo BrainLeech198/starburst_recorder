@@ -156,7 +156,7 @@ describe('cloud sync HTTP client', () => {
     ])
   })
 
-  it('requests and verifies a phone OTP without forwarding an old session token', async () => {
+  it('requests and verifies an email OTP without forwarding an old session token', async () => {
     const calls: Array<{ url: string; headers: Headers; body: unknown }> = []
     const challengeId = '00000000-0000-4000-8000-000000000001'
     const accountId = '00000000-0000-4000-8000-000000000002'
@@ -173,6 +173,7 @@ describe('cloud sync HTTP client', () => {
           expiresAt: 100,
           resendAfterSeconds: 60,
           delivery: 'local-mock',
+          channel: 'email',
           debugCode: '123456',
         })
       }
@@ -187,8 +188,8 @@ describe('cloud sync HTTP client', () => {
     }) as unknown as typeof fetch
     const client = clientWith(fetchImpl)
 
-    const challenge = await client.requestOtp('+8613800138000')
-    const login = await client.verifyOtp('+8613800138000', challenge.challengeId, challenge.debugCode!, {
+    const challenge = await client.requestOtp('email', ' User@Example.com ')
+    const login = await client.verifyOtp('email', 'User@Example.com', challenge.challengeId, challenge.debugCode!, {
       deviceId,
       deviceName: 'Test device',
       platform: 'web',
@@ -202,8 +203,50 @@ describe('cloud sync HTTP client', () => {
       expect(call.headers.get('cache-control')).toBe(null)
       expect(call.url).toMatch(/\/v1\/auth\/otp\//)
     }
-    expect(calls[0].body).toEqual({ phone: '+8613800138000' })
-    expect(calls[1].body).toMatchObject({ challengeId, code: '123456', deviceId })
+    expect(calls[0].body).toEqual({ channel: 'email', identifier: 'user@example.com' })
+    expect(calls[1].body).toMatchObject({ channel: 'email', identifier: 'user@example.com', challengeId, code: '123456', deviceId })
+  })
+
+  it('lists linked identities and verifies a requested identity link', async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = []
+    const challengeId = '00000000-0000-4000-8000-000000000004'
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      })
+      if (String(input).endsWith('/v1/auth/identities')) {
+        return Response.json({ identities: [{ channel: 'email', createdAt: 50, isPrimary: true }] })
+      }
+      if (String(input).endsWith('/link/request')) {
+        return Response.json({
+          challengeId,
+          expiresAt: 100,
+          resendAfterSeconds: 60,
+          delivery: 'local-mock',
+          channel: 'phone',
+          debugCode: '123456',
+        })
+      }
+      return Response.json({ linked: true, channel: 'phone' })
+    }) as unknown as typeof fetch
+    const client = clientWith(fetchImpl)
+
+    await expect(client.getAccountIdentities()).resolves.toEqual([
+      { channel: 'email', createdAt: 50, isPrimary: true },
+    ])
+    const challenge = await client.requestIdentityLinkOtp('phone', '+8613800138000')
+    await expect(client.verifyIdentityLinkOtp('phone', '+8613800138000', challenge.challengeId, '123456'))
+      .resolves.toBeUndefined()
+
+    expect(calls.map(({ url }) => url)).toEqual([
+      'https://cloud.example.test/v1/auth/identities',
+      'https://cloud.example.test/v1/auth/identities/link/request',
+      'https://cloud.example.test/v1/auth/identities/link/verify',
+    ])
+    expect(calls[1].body).toEqual({ channel: 'phone', identifier: '+8613800138000' })
+    expect(calls[2].body).toEqual({ channel: 'phone', identifier: '+8613800138000', challengeId, code: '123456' })
   })
 
   it('uses the current bearer token for session inspection and logout', async () => {

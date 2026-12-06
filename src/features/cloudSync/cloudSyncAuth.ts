@@ -4,6 +4,7 @@ import {
 } from './cloudSyncClient'
 import type {
   CloudSyncDeviceIdentity,
+  CloudSyncIdentityChannel,
   CloudSyncLogin,
   CloudSyncSession,
   OtpChallenge,
@@ -21,9 +22,10 @@ export type CloudSyncAuthClient = Pick<
 export type CloudSyncLoginSummary = Omit<CloudSyncLogin, 'accessToken'>
 
 export interface CloudSyncAuthController {
-  requestOtp: (phone: string) => Promise<OtpChallenge>
+  requestOtp: (channel: CloudSyncIdentityChannel, identifier: string) => Promise<OtpChallenge>
   verifyOtp: (
-    phone: string,
+    channel: CloudSyncIdentityChannel,
+    identifier: string,
     challengeId: string,
     code: string,
     device: CloudSyncDeviceIdentity,
@@ -40,11 +42,11 @@ export function createCloudSyncAuthController(options: {
   let session: CloudSyncSession | CloudSyncLoginSummary | null = null
 
   return {
-    requestOtp(phone) {
-      return options.client.requestOtp(phone)
+    requestOtp(channel, identifier) {
+      return options.client.requestOtp(channel, identifier)
     },
-    async verifyOtp(phone, challengeId, code, device) {
-      const login = await options.client.verifyOtp(phone, challengeId, code, device)
+    async verifyOtp(channel, identifier, challengeId, code, device) {
+      const login = await options.client.verifyOtp(channel, identifier, challengeId, code, device)
       if (login.deviceId !== device.deviceId) {
         throw new CloudSyncClientError('device_identity_mismatch')
       }

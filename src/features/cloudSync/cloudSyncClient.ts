@@ -144,12 +144,20 @@ export interface CloudSyncClientOptions {
 }
 
 export type CloudSyncPlatform = 'web' | 'android' | 'desktop' | 'unknown'
+export type CloudSyncIdentityChannel = 'email' | 'phone'
+
+export interface CloudSyncIdentitySummary {
+  channel: CloudSyncIdentityChannel
+  createdAt: number
+  isPrimary: boolean
+}
 
 export interface OtpChallenge {
   challengeId: string
   expiresAt: number
   resendAfterSeconds: number
   delivery: 'local-mock'
+  channel: CloudSyncIdentityChannel
   /** Present only when the local Worker is explicitly configured for OTP debugging. */
   debugCode?: string
 }
@@ -209,6 +217,23 @@ function isSlot(value: unknown): value is RecoverySlot {
 
 function isPositiveInteger(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0
+}
+
+function normalizeIdentity(channel: CloudSyncIdentityChannel, identifier: string): string | null {
+  if (channel === 'phone') {
+    const phone = identifier.trim()
+    return /^\+[1-9]\d{7,14}$/.test(phone) ? phone : null
+  }
+  const email = identifier.trim().toLowerCase()
+  if (email.length === 0 || email.length > 254) return null
+  const separator = email.lastIndexOf('@')
+  if (separator <= 0 || separator !== email.indexOf('@')) return null
+  const local = email.slice(0, separator)
+  const domain = email.slice(separator + 1)
+  if (local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..')) return null
+  if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/i.test(local) || !domain.includes('.') || domain.length > 253) return null
+  if (domain.split('.').some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) return null
+  return email
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
@@ -440,14 +465,14 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     return `${encodeURIComponent(id)}${suffix}`
   }
 
-  async function requestOtp(phone: string): Promise<OtpChallenge> {
-    if (typeof phone !== 'string' || !/^\+[1-9]\d{7,14}$/.test(phone.trim())) {
-      throw new CloudSyncClientError('invalid_phone')
-    }
+  async function requestOtp(channel: CloudSyncIdentityChannel, identifier: string): Promise<OtpChallenge> {
+    if (typeof identifier !== 'string') throw new CloudSyncClientError('invalid_otp_identity')
+    const normalizedIdentity = normalizeIdentity(channel, identifier)
+    if (!normalizedIdentity) throw new CloudSyncClientError('invalid_otp_identity')
     const response = await request('/v1/auth/otp/request', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ phone: phone.trim() }),
+      body: JSON.stringify({ channel, identifier: normalizedIdentity }),
     }, false)
     await requireOk(response)
     const value = await readJson(response)
@@ -457,6 +482,7 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
       !UUID_PATTERN.test(value.challengeId) ||
       !isPositiveInteger(value.expiresAt) ||
       !isPositiveInteger(value.resendAfterSeconds) ||
+      value.channel !== channel ||
       value.delivery !== 'local-mock' ||
       (value.debugCode !== undefined && (typeof value.debugCode !== 'string' || !/^\d{6}$/.test(value.debugCode)))
     ) {
@@ -466,14 +492,15 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
   }
 
   async function verifyOtp(
-    phone: string,
+    channel: CloudSyncIdentityChannel,
+    identifier: string,
     challengeId: string,
     code: string,
     device: CloudSyncDeviceIdentity,
   ): Promise<CloudSyncLogin> {
+    const normalizedIdentity = typeof identifier === 'string' ? normalizeIdentity(channel, identifier) : null
     if (
-      typeof phone !== 'string' ||
-      !/^\+[1-9]\d{7,14}$/.test(phone.trim()) ||
+      !normalizedIdentity ||
       !UUID_PATTERN.test(challengeId) ||
       !/^\d{6}$/.test(code) ||
       !UUID_PATTERN.test(device.deviceId) ||
@@ -485,7 +512,7 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     const response = await request('/v1/auth/otp/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ phone: phone.trim(), challengeId, code, ...device }),
+      body: JSON.stringify({ channel, identifier: normalizedIdentity, challengeId, code, ...device }),
     }, false)
     await requireOk(response)
     const value = await readJson(response)
@@ -503,6 +530,77 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
       throw new CloudSyncClientError('invalid_otp_login_response')
     }
     return value as unknown as CloudSyncLogin
+  }
+
+  async function getAccountIdentities(): Promise<CloudSyncIdentitySummary[]> {
+    const response = await request('/v1/auth/identities')
+    await requireOk(response)
+    const value = await readJson(response)
+    if (!isRecord(value) || !Array.isArray(value.identities)) {
+      throw new CloudSyncClientError('invalid_identity_list_response')
+    }
+    return value.identities.map((identity): CloudSyncIdentitySummary => {
+      if (
+        !isRecord(identity) ||
+        !['email', 'phone'].includes(identity.channel as string) ||
+        !isPositiveInteger(identity.createdAt) ||
+        typeof identity.isPrimary !== 'boolean'
+      ) {
+        throw new CloudSyncClientError('invalid_identity_list_response')
+      }
+      return identity as unknown as CloudSyncIdentitySummary
+    })
+  }
+
+  async function requestIdentityLinkOtp(
+    channel: CloudSyncIdentityChannel,
+    identifier: string,
+  ): Promise<OtpChallenge> {
+    if (typeof identifier !== 'string') throw new CloudSyncClientError('invalid_otp_identity')
+    const normalizedIdentity = normalizeIdentity(channel, identifier)
+    if (!normalizedIdentity) throw new CloudSyncClientError('invalid_otp_identity')
+    const response = await request('/v1/auth/identities/link/request', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ channel, identifier: normalizedIdentity }),
+    })
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      typeof value.challengeId !== 'string' ||
+      !UUID_PATTERN.test(value.challengeId) ||
+      !isPositiveInteger(value.expiresAt) ||
+      !isPositiveInteger(value.resendAfterSeconds) ||
+      value.channel !== channel ||
+      value.delivery !== 'local-mock' ||
+      (value.debugCode !== undefined && (typeof value.debugCode !== 'string' || !/^\d{6}$/.test(value.debugCode)))
+    ) {
+      throw new CloudSyncClientError('invalid_otp_challenge_response')
+    }
+    return value as unknown as OtpChallenge
+  }
+
+  async function verifyIdentityLinkOtp(
+    channel: CloudSyncIdentityChannel,
+    identifier: string,
+    challengeId: string,
+    code: string,
+  ): Promise<void> {
+    const normalizedIdentity = typeof identifier === 'string' ? normalizeIdentity(channel, identifier) : null
+    if (!normalizedIdentity || !UUID_PATTERN.test(challengeId) || !/^\d{6}$/.test(code)) {
+      throw new CloudSyncClientError('invalid_otp_request')
+    }
+    const response = await request('/v1/auth/identities/link/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ channel, identifier: normalizedIdentity, challengeId, code }),
+    })
+    await requireOk(response)
+    const value = await readJson(response)
+    if (!isRecord(value) || value.linked !== true || value.channel !== channel) {
+      throw new CloudSyncClientError('invalid_identity_link_response')
+    }
   }
 
   async function getSession(): Promise<CloudSyncSession> {
@@ -813,6 +911,9 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
   return {
     requestOtp,
     verifyOtp,
+    getAccountIdentities,
+    requestIdentityLinkOtp,
+    verifyIdentityLinkOtp,
     getSession,
     logout,
     listSnapshots,

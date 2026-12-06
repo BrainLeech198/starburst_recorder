@@ -47,6 +47,7 @@ function client(overrides: Partial<CloudSyncAuthClient> = {}): CloudSyncAuthClie
         expiresAt: 200,
         resendAfterSeconds: 60,
         delivery: 'local-mock',
+        channel: 'email',
       }
     },
     async verifyOtp() {
@@ -66,7 +67,7 @@ describe('cloud sync auth controller', () => {
     const verifyOtp = vi.fn(async () => login())
     const auth = createCloudSyncAuthController({ client: client({ verifyOtp }), credentials })
 
-    const result = await auth.verifyOtp('+8613800138000', 'challenge', '123456', device)
+    const result = await auth.verifyOtp('email', 'user@example.com', 'challenge', '123456', device)
 
     expect(await credentials.getAccessToken()).toBe('synthetic-session-token-1234567890')
     expect(result).toEqual({
@@ -87,7 +88,7 @@ describe('cloud sync auth controller', () => {
       credentials,
     })
 
-    await expect(auth.verifyOtp('+8613800138000', 'challenge', '123456', device))
+    await expect(auth.verifyOtp('email', 'user@example.com', 'challenge', '123456', device))
       .rejects.toMatchObject({ code: 'device_identity_mismatch' })
     expect(await credentials.getAccessToken()).toBeNull()
     expect(auth.currentSession()).toBeNull()
