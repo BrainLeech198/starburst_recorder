@@ -31,7 +31,7 @@
 后续目标：App 本机数据库 → 持久化 outbox / ZIP → CloudSyncProvider → Cloudflare Worker → D1 元数据 + 私有 B2 完整 ZIP 对象
 ```
 
-当前 Worker 支持完整 ZIP 的上传、列出和下载，不是记录级实时同步。App 传输客户端负责 HTTP 协议和分块校验，ZIP 读取器可从 `ReadableStream` 解析并校验 CRC/manifest；`cloudSyncRestore.ts` 会先生成包含全部分区的本机 ZIP，并等待平台保存器完成/接受后才运行写入回调。它尚未连接用户界面、本机数据库、持久化 outbox、手机号会话、设备/主源管理、七槽轮换或实际导入流程。
+当前 Worker 支持完整 ZIP 的上传、列出和下载，不是记录级实时同步。App 传输客户端负责 HTTP 协议和分块校验，ZIP 读取器可从 `ReadableStream` 解析并校验 CRC/manifest；`cloudSyncRestore.ts` 会先生成包含全部分区的本机 ZIP，再运行写入回调。安卓 SAF 明确报告写入完成时可直接继续；浏览器仅启动下载、iOS 仅完成分享时，调用方必须再取得用户“已保存”的明确确认，没有确认回调或用户取消都会中止恢复。该安全闸尚未连接用户界面、本机数据库、持久化 outbox、手机号会话、设备/主源管理、七槽轮换或实际导入流程。
 
 ## 2. 不可破坏的数据安全规则
 
@@ -165,9 +165,9 @@
 | `GET /v1/snapshots/{id}` | D1 | 返回分块清单和 manifest，供客户端下载后校验 |
 | `GET /v1/snapshots/{id}/download` | D1 + 对象存储 | 校验账户、状态、长度、ETag 和对象元数据后流式返回 ZIP |
 
-下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证，以及恢复前本机备份和用户确认，属于后续 App 端工作。
+下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证和本机快照安全闸已实现，但尚未连接实际恢复 UI 与数据库导入。
 
-App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；尚未接入云端恢复 UI，也没有完整本机快照闸门、数据库导入或失败回滚流程。
+App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；`cloudSyncRestore.ts` 现有完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认。它仍未接入云端恢复 UI、数据库导入或失败回滚；生产登录与安全会话存储也未实现。
 
 ### D1 数据与对象映射
 

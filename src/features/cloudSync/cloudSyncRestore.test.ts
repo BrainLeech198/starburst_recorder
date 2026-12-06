@@ -131,6 +131,52 @@ describe('cloud restore local snapshot gate', () => {
     expect(applyCloudData).not.toHaveBeenCalled()
   })
 
+  it('requires explicit confirmation when the platform only starts a download', async () => {
+    const applyCloudData = vi.fn(async () => 'should-not-run')
+    const confirmExternalSnapshot = vi.fn(async () => false)
+
+    await expect(restoreCloudSnapshotSafely(downloaderOf(cloudZipBytes()), 'snapshot-6', {
+      snapshotName: '同步前快照',
+      async exportLocalData() {
+        return emptyPayload()
+      },
+      async saveSnapshot() {
+        return { kind: 'downloaded' }
+      },
+      confirmExternalSnapshot,
+      applyCloudData,
+    })).rejects.toMatchObject<Partial<CloudRestoreGuardError>>({ code: 'local_snapshot_unconfirmed' })
+
+    expect(confirmExternalSnapshot).toHaveBeenCalledOnce()
+    expect(applyCloudData).not.toHaveBeenCalled()
+  })
+
+  it('continues after the user confirms an external snapshot was saved', async () => {
+    const events: string[] = []
+    const result = await restoreCloudSnapshotSafely(downloaderOf(cloudZipBytes()), 'snapshot-7', {
+      snapshotName: '同步前快照',
+      async exportLocalData() {
+        return emptyPayload()
+      },
+      async saveSnapshot() {
+        events.push('download-started')
+        return { kind: 'downloaded' }
+      },
+      async confirmExternalSnapshot(_outcome, filename) {
+        events.push(`confirm:${filename.endsWith('.zip')}`)
+        return true
+      },
+      async applyCloudData() {
+        events.push('apply-cloud')
+        return 'applied'
+      },
+    })
+
+    expect(events).toEqual(['download-started', 'confirm:true', 'apply-cloud'])
+    expect(result.snapshotOutcome.kind).toBe('downloaded')
+    expect(result.result).toBe('applied')
+  })
+
   it('does not apply cloud data when snapshot generation or saving fails', async () => {
     const saveSnapshot = vi.fn(async () => ({ kind: 'saved' as const }))
     const applyCloudData = vi.fn(async () => 'should-not-run')

@@ -10,13 +10,14 @@ export interface CloudSnapshotDownloader {
 }
 
 export class CloudRestoreGuardError extends Error {
-  constructor(readonly code: 'invalid_cloud_archive' | 'local_snapshot_canceled') {
+  constructor(readonly code: 'invalid_cloud_archive' | 'local_snapshot_canceled' | 'local_snapshot_unconfirmed') {
     super(code)
     this.name = 'CloudRestoreGuardError'
   }
 }
 
 export type ValidatedCloudBackup = BackupArchiveReadResult & { ok: true }
+type ExternalSnapshotOutcome = Extract<SaveOutcome, { kind: 'downloaded' | 'shared' }>
 
 export interface CloudRestoreOptions<T> {
   /** A translated filename label, such as the existing pre-import snapshot label. */
@@ -25,6 +26,8 @@ export interface CloudRestoreOptions<T> {
   exportLocalData: () => Promise<BackupPayload>
   /** Must resolve only after the platform has accepted the generated ZIP. */
   saveSnapshot: (file: BackupZipFile) => Promise<SaveOutcome>
+  /** Browser downloads and iOS shares need explicit user confirmation that a copy was saved. */
+  confirmExternalSnapshot?: (outcome: ExternalSnapshotOutcome, filename: string) => Promise<boolean>
   /** This callback may write to the local database and runs only after both validations. */
   applyCloudData: (incoming: ValidatedCloudBackup) => Promise<T>
 }
@@ -47,6 +50,12 @@ export async function restoreCloudSnapshotSafely<T>(
   const snapshot = buildBackupZip(localPayload, options.snapshotName, ALL_SECTIONS)
   const outcome = await options.saveSnapshot(snapshot)
   if (outcome.kind === 'canceled') throw new CloudRestoreGuardError('local_snapshot_canceled')
+  if (
+    outcome.kind !== 'saved' &&
+    !(await options.confirmExternalSnapshot?.(outcome, snapshot.filename))
+  ) {
+    throw new CloudRestoreGuardError('local_snapshot_unconfirmed')
+  }
 
   const result = await options.applyCloudData(incoming)
   return {
