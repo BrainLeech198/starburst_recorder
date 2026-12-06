@@ -5,6 +5,10 @@ import type { BackupArchiveReadResult, BackupZipFile } from '@/features/diary/di
 import type { SaveOutcome } from '@/platform/saveFile'
 import type { VerifiedSnapshotDownload } from './cloudSyncClient'
 
+export interface CloudSnapshotDownloader {
+  downloadSnapshot: (snapshotId: string) => Promise<VerifiedSnapshotDownload>
+}
+
 export class CloudRestoreGuardError extends Error {
   constructor(readonly code: 'invalid_cloud_archive' | 'local_snapshot_canceled') {
     super(code)
@@ -30,9 +34,11 @@ export interface CloudRestoreOptions<T> {
  * cloud restore callback to mutate local data. A failure at either gate never applies.
  */
 export async function restoreCloudSnapshotSafely<T>(
-  downloaded: VerifiedSnapshotDownload,
+  downloader: CloudSnapshotDownloader,
+  snapshotId: string,
   options: CloudRestoreOptions<T>,
 ) {
+  const downloaded = await downloader.downloadSnapshot(snapshotId)
   const archive = await readBackupZipStream(downloaded.body, downloaded.byteLength)
   if (!archive.ok) throw new CloudRestoreGuardError('invalid_cloud_archive')
   const incoming: ValidatedCloudBackup = { ...archive, ok: true }

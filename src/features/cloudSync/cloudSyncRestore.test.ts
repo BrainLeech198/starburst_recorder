@@ -37,6 +37,15 @@ function downloadOf(bytes: Uint8Array): VerifiedSnapshotDownload {
   }
 }
 
+function downloaderOf(bytes: Uint8Array, events?: string[]) {
+  return {
+    async downloadSnapshot(snapshotId: string) {
+      events?.push(`download:${snapshotId}`)
+      return downloadOf(bytes)
+    },
+  }
+}
+
 async function readZipDocument(file: BackupZipFile) {
   const bytes = bytesOf([...file.chunks])
   return JSON.parse(strFromU8(unzipSync(bytes)['backup.json'])) as { sections: Record<string, unknown> }
@@ -62,7 +71,7 @@ describe('cloud restore local snapshot gate', () => {
   it('validates the cloud ZIP, saves every local section, then invokes apply', async () => {
     const events: string[] = []
     let savedFile: BackupZipFile | null = null
-    const result = await restoreCloudSnapshotSafely(downloadOf(cloudZipBytes()), {
+    const result = await restoreCloudSnapshotSafely(downloaderOf(cloudZipBytes(), events), 'snapshot-1', {
       snapshotName: '同步前快照',
       async exportLocalData() {
         events.push('export-local')
@@ -80,7 +89,7 @@ describe('cloud restore local snapshot gate', () => {
       },
     })
 
-    expect(events).toEqual(['export-local', 'save-snapshot', 'apply-cloud'])
+    expect(events).toEqual(['download:snapshot-1', 'export-local', 'save-snapshot', 'apply-cloud'])
     expect(result.result).toBe('applied')
     expect(result.snapshotOutcome.kind).toBe('saved')
     expect(savedFile).not.toBeNull()
@@ -89,12 +98,11 @@ describe('cloud restore local snapshot gate', () => {
 
   it('does not read local data or invoke apply when the remote ZIP fails CRC/manifest validation', async () => {
     const bytes = cloudZipBytes()
-    const invalidDownload = downloadOf(bytes.slice(0, bytes.byteLength - 8))
     const exportLocalData = vi.fn(async () => emptyPayload())
     const saveSnapshot = vi.fn(async () => ({ kind: 'saved' as const }))
     const applyCloudData = vi.fn(async () => 'should-not-run')
 
-    await expect(restoreCloudSnapshotSafely(invalidDownload, {
+    await expect(restoreCloudSnapshotSafely(downloaderOf(bytes.slice(0, bytes.byteLength - 8)), 'snapshot-2', {
       snapshotName: '同步前快照',
       exportLocalData,
       saveSnapshot,
@@ -109,7 +117,7 @@ describe('cloud restore local snapshot gate', () => {
   it('does not apply cloud data when the user cancels the snapshot save', async () => {
     const applyCloudData = vi.fn(async () => 'should-not-run')
 
-    await expect(restoreCloudSnapshotSafely(downloadOf(cloudZipBytes()), {
+    await expect(restoreCloudSnapshotSafely(downloaderOf(cloudZipBytes()), 'snapshot-3', {
       snapshotName: '同步前快照',
       async exportLocalData() {
         return emptyPayload()
@@ -127,7 +135,7 @@ describe('cloud restore local snapshot gate', () => {
     const saveSnapshot = vi.fn(async () => ({ kind: 'saved' as const }))
     const applyCloudData = vi.fn(async () => 'should-not-run')
 
-    await expect(restoreCloudSnapshotSafely(downloadOf(cloudZipBytes()), {
+    await expect(restoreCloudSnapshotSafely(downloaderOf(cloudZipBytes()), 'snapshot-4', {
       snapshotName: '同步前快照',
       async exportLocalData() {
         throw new Error('local export failed')
@@ -138,7 +146,7 @@ describe('cloud restore local snapshot gate', () => {
     expect(saveSnapshot).not.toHaveBeenCalled()
     expect(applyCloudData).not.toHaveBeenCalled()
 
-    await expect(restoreCloudSnapshotSafely(downloadOf(cloudZipBytes()), {
+    await expect(restoreCloudSnapshotSafely(downloaderOf(cloudZipBytes()), 'snapshot-5', {
       snapshotName: '同步前快照',
       async exportLocalData() {
         return emptyPayload()
