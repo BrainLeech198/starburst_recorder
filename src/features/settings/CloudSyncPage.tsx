@@ -635,7 +635,7 @@ export default function CloudSyncPage() {
               className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg"
             />
             {challenge && <>
-              <p className="mt-3 text-xs text-muted">{challenge.delivery === 'local-mock' ? t('cloudSync.mockOtp') : ''}</p>
+              <p className="mt-3 text-xs text-muted">{t(challenge.delivery === 'local-mock' ? 'cloudSync.mockOtp' : 'cloudSync.emailOtpSent')}</p>
               {challenge.debugCode && <p className="mt-1 rounded-lg bg-surface-2 px-3 py-2 font-mono text-sm text-fg">{challenge.debugCode}</p>}
               <label className="mt-3 block text-sm font-medium text-fg" htmlFor="cloud-code">{t('cloudSync.code')}</label>
               <input id="cloud-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg" />
@@ -692,7 +692,7 @@ export default function CloudSyncPage() {
                       className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg"
                     />
                     {linkChallenge && <>
-                      <p className="mt-2 text-xs text-muted">{t('cloudSync.mockOtp')}</p>
+                      <p className="mt-2 text-xs text-muted">{t(linkChallenge.delivery === 'local-mock' ? 'cloudSync.mockOtp' : 'cloudSync.emailOtpSent')}</p>
                       {linkChallenge.debugCode && <p className="mt-1 rounded-lg bg-surface px-3 py-2 font-mono text-sm text-fg">{linkChallenge.debugCode}</p>}
                       <label className="mt-2 block text-xs font-medium text-fg" htmlFor="cloud-link-code">{t('cloudSync.code')}</label>
                       <input id="cloud-link-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={linkCode} onChange={(event) => setLinkCode(event.target.value.replace(/\D/g, ''))} className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg" />

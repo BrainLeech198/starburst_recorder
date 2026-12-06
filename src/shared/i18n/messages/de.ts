@@ -2864,6 +2864,7 @@ export const de: Record<MessageKey, string> = {
   'cloudSync.email': "E-Mail",
   'cloudSync.phoneMethod': "Telefon",
   'cloudSync.emailAddress': "E-Mail-Adresse",
+  'cloudSync.emailOtpSent': "Die Bestätigungs-E-Mail wurde gesendet. Prüfe den Posteingang und den Spamordner.",
   'cloudSync.phone': "Telefonnummer mit Ländervorwahl",
   'cloudSync.phoneUnavailable': "SMS-Verifizierung ist noch nicht eingerichtet. Die Anmeldung per Telefon ist nicht verfügbar.",
   'cloudSync.noOtpChannels': "Der Versand von Bestätigungscodes ist noch nicht eingerichtet.",

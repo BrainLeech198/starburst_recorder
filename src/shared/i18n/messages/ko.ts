@@ -2881,6 +2881,7 @@ export const ko: Record<MessageKey, string> = {
   'cloudSync.email': "이메일",
   'cloudSync.phoneMethod': "휴대폰",
   'cloudSync.emailAddress': "이메일 주소",
+  'cloudSync.emailOtpSent': "인증 코드 이메일을 보냈습니다. 받은편지함과 스팸함을 확인하세요.",
   'cloudSync.phone': "국가 코드가 포함된 전화번호",
   'cloudSync.phoneUnavailable': "SMS 인증이 아직 연결되지 않았습니다. 전화번호 로그인은 사용할 수 없습니다.",
   'cloudSync.noOtpChannels': "인증 코드 전송이 아직 설정되지 않았습니다.",

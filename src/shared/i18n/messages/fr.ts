@@ -2869,6 +2869,7 @@ export const fr: Record<MessageKey, string> = {
   'cloudSync.email': "E-mail",
   'cloudSync.phoneMethod': "Téléphone",
   'cloudSync.emailAddress': "Adresse e-mail",
+  'cloudSync.emailOtpSent': "L’e-mail de vérification a été envoyé. Vérifiez votre boîte de réception et les courriers indésirables.",
   'cloudSync.phone': "Numéro avec indicatif international",
   'cloudSync.phoneUnavailable': "La vérification par SMS n’est pas encore configurée. La connexion par téléphone est indisponible.",
   'cloudSync.noOtpChannels': "L’envoi des codes de vérification n’est pas encore configuré.",

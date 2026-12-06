@@ -1,6 +1,6 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 支持邮箱/手机号 OTP 模拟、可选身份绑定、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。完整快照列表与清单携带其 sourceEpoch/revision。副设备首次接入会校验最新同代次快照并与本机数据合并；已有游标时按有界增量同步。两种路径都逐条处理同键分支、应用前导出本机 ZIP 并确认、成功后记录精确游标；也支持“同步后成为主源”。本机成为主源后由现有自动推送流程上传修改。冲突选项出现前不读取整份本机数据，应用前会复核冲突相关的本机修改，待同步队列达到扫描上限时暂停。所有云端路由仍只允许本地模式；真实邮件/短信发送、B2 账户与生产 Cron 尚未配置，真实用户数据不得进入当前试点。
+> 状态：本地 Worker 支持邮箱/手机号 OTP 模拟、可选身份绑定、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。完整快照列表与清单携带其 sourceEpoch/revision。副设备首次接入会校验最新同代次快照并与本机数据合并；已有游标时按有界增量同步。两种路径都逐条处理同键分支、应用前导出本机 ZIP 并确认、成功后记录精确游标；也支持“同步后成为主源”。本机成为主源后由现有自动推送流程上传修改。冲突选项出现前不读取整份本机数据，应用前会复核冲突相关的本机修改，待同步队列达到扫描上限时暂停。Worker 已加入可配置 SMTP STARTTLS 邮件发送器和仅供后续启用的远端邮箱 OTP 代码路径；当前入口仍整体拒绝非本地模式，未配置 SMTP 凭据，也未发送真实邮件。短信、B2 账户与生产 Cron 尚未配置，真实用户数据不得进入当前试点。
 > 更新：2026-12-06
 
 ## 1. 当前架构与文件边界
@@ -10,6 +10,7 @@
 | 路径 | 职责 |
 | --- | --- |
 | `worker/cloud-sync/src/index.js` | Worker 入口、路由、认证模式开关 |
+| `worker/cloud-sync/src/emailDelivery.js` | Worker SMTP OTP 发送适配器；仅连接 587/2525 并升级 STARTTLS |
 | `worker/cloud-sync/src/uploads.js` | ZIP 分块校验、对象存储 multipart 状态机和过期清理 |
 | `worker/cloud-sync/src/objectStorage.js` | B2 S3 兼容远端适配器；本地仍使用 R2 模拟器 |
 | `worker/cloud-sync/src/quota.js` | 项目级存储预留和通用读写计数 |
@@ -91,13 +92,17 @@
 
 ## 4. 本地验证码原型、账号与设备
 
-本地模式支持邮箱/手机号验证码与会话 API，但它只是**本地模拟认证**：不连接邮件或短信供应商、不建立真实用户账号。设置页已接入邮箱/手机号选择、账户身份列表和登录后验证绑定；生产端邮件服务尚未配置，手机验证码按钮仅在开发模式或显式设置 `VITE_CLOUD_SYNC_PHONE_OTP_ENABLED=true` 后启用。邮箱/手机号输入只暂存在页面状态。邮箱按去空格并转小写规范化，手机号仍须 E.164 格式；旧 `{ phone }` 请求形状暂时兼容。D1 只保存带通道区分的 HMAC 身份键，不保存邮箱、手机号或验证码明文。一个账户每种通道最多绑定一个身份；用户先登录，再验证另一身份才能绑定。未绑定的邮箱和手机号分别创建两个账户；已属于另一个账户的身份会拒绝绑定，不自动合并账户、设备或备份数据。身份映射与验证码通道由 `0008_account_identity_channels.sql` 建立。本地模拟 OTP 不发送真实邮件或短信，也不改变远端关闭状态。设备 ID 是本机随机 UUID，单独保存在 `localStorage`、不随用户备份导出；云同步启用开关与上传检查点保存在 `cloudSyncState` 本机状态表，也不随备份迁移；若设备 ID 存储不可用就停止登录，不临时生成会变化的 ID。旧 `LOCAL_DEV_TOKEN` 仍供既有本地烟测使用，不能复制到 Cloudflare 或 App。平台令牌存储现状：Android 使用 Android Keystore AES-GCM；Electron 使用系统 `safeStorage` 并只在安全后端可用时读写加密令牌；浏览器/PWA 只保存在当前页面内存。任何平台都不把云会话令牌写进 localStorage，明文回退不可用。
+本地模式支持邮箱/手机号验证码与会话 API，但它只是**本地模拟认证**：不连接邮件或短信供应商、不建立真实用户账号。设置页已接入邮箱/手机号选择、账户身份列表和登录后验证绑定。邮箱按去空格并转小写规范化，手机号仍须 E.164 格式；旧 `{ phone }` 请求形状暂时兼容。一个账户每种通道最多绑定一个身份；用户先登录，再验证另一身份才能绑定。未绑定的邮箱和手机号分别创建两个账户；已属于另一个账户的身份会拒绝绑定，不自动合并账户、设备或备份数据。D1 只保存带通道区分的 HMAC 身份键，不保存邮箱、手机号或验证码明文。身份映射与验证码通道由 `0008_account_identity_channels.sql` 建立。
+
+`emailDelivery.js` 提供通用 SMTP STARTTLS 发送器，默认端口 587，兼容 2525；Cloudflare Worker 出站端口 25 被禁止。远端 OTP 代码路径只接受邮箱，写入验证码摘要后才发送；发送失败会立即消费该挑战，但仍保留限流计数。邮件发送方会收到用户邮箱和验证码，D1 不保存明文验证码。当前 `index.js` 的全局远端闸门仍关闭所有非本地路由，SMTP 账号、发件人和域名均未配置，因此没有真实邮件发送能力。生产邮件入口还需单独审查并显式开放，不能仅设置 App 开关。
+
+生产 App 邮箱登录入口默认关闭，只有邮件发送接入和远端认证路由完成后才设置 `VITE_CLOUD_SYNC_EMAIL_OTP_ENABLED=true`。手机号按钮仅在开发模式或显式设置 `VITE_CLOUD_SYNC_PHONE_OTP_ENABLED=true` 后启用；生产短信服务目前不可用。邮箱/手机号输入只暂存在页面状态。本地模拟 OTP 不发送真实邮件或短信，也不改变远端关闭状态。设备 ID 是本机随机 UUID，单独保存在 `localStorage`、不随用户备份导出；云同步启用开关与上传检查点保存在 `cloudSyncState` 本机状态表，也不随备份迁移；若设备 ID 存储不可用就停止登录，不临时生成会变化的 ID。旧 `LOCAL_DEV_TOKEN` 仍供既有本地烟测使用，不能复制到 Cloudflare 或 App。平台令牌存储现状：Android 使用 Android Keystore AES-GCM；Electron 使用系统 `safeStorage` 并只在安全后端可用时读写加密令牌；浏览器/PWA 只保存在当前页面内存。任何平台都不把云会话令牌写进 localStorage，明文回退不可用。
 
 当前 Worker 身份 API：
 
 | 路由 | 行为 | 限制 |
 | --- | --- | --- |
-| `POST /v1/auth/otp/request` | `{ channel, identifier }` 请求邮箱或手机号本地模拟验证码；旧 `{ phone }` 仍兼容 | 6 位、5 分钟有效、60 秒后可重发、每身份每滚动小时 5 次、每 IP 每小时 20 次；本地调试开关打开时响应才带 `debugCode` |
+| `POST /v1/auth/otp/request` | `{ channel, identifier }` 请求邮箱或手机号本地模拟验证码；旧 `{ phone }` 仍兼容。SMTP 发信代码已接入认证模块，但当前路由入口仍关闭远端模式 | 6 位、5 分钟有效、60 秒后可重发、每身份每滚动小时 5 次、每 IP 每小时 20 次；仅本地调试开关打开时响应才带 `debugCode` |
 | `POST /v1/auth/otp/verify` | 校验挑战/验证码/设备信息，按身份映射查找或创建账户并签发随机 bearer 会话 | 最多 5 次错误尝试，验证码一次性；设备 ID 必须是调用方提供的 UUID |
 | `GET /v1/auth/identities` | 返回当前账户已绑定的通道与主身份标记 | 不返回邮箱、手机号或 HMAC 身份键 |
 | `POST /v1/auth/identities/link/request` | 当前登录会话为待绑定身份请求本地模拟验证码 | 每账户每通道最多一种身份 |
@@ -109,7 +114,7 @@
 
 正式接入前仍必须实现并单独审查：
 
-- 真实邮件供应商与发件域验证；真实短信供应商、费用、模板与签名；生产限流还要结合服务商风控。当前手机号通道没有短信发送适配器，不能用于真实验证。
+- 选定 SMTP 服务商并完成发件域验证、配置服务器端凭据；真实短信供应商、费用、模板与签名；生产限流还要结合服务商风控。当前手机号通道没有短信发送适配器，不能用于真实验证。
 - Worker 远端模式的邮件/短信发送、OTP 消费、账户会话签发与身份绑定仍须针对真实服务商单独审查。
 - 每次请求校验会话、账户、设备和权限；Token 只能放在 Cloudflare Secret 或安全的本机凭据存储里，不能写进 `VITE_*`、源码或日志。
 - 账户设备列表、当前主源和 `sourceEpoch`；切主源必须使旧主源代次失效。
@@ -229,6 +234,8 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `LOCAL_DEV_TOKEN` | 忽略的 `.dev.vars` | 只用于回环地址的合成数据测试 |
 | `LOCAL_OTP_DEBUG` | 忽略的 `.dev.vars` | 仅本地显式开启时将模拟验证码回显给烟测；不能放到远端配置 |
 | `EMAIL_LOOKUP_HMAC_KEY` / `PHONE_LOOKUP_HMAC_KEY` / `IP_RATE_LIMIT_HMAC_KEY` / `OTP_CODE_HMAC_KEY` | 未来 Wrangler secrets | 本地原型缺省从 `LOCAL_DEV_TOKEN` 派生；远端正式认证必须分别配置独立密钥 |
+| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` / `EMAIL_FROM_EMAIL` | 未来 Wrangler vars | 未设置；SMTP 使用 STARTTLS，允许端口 587 或 2525，不允许 25 |
+| `EMAIL_SMTP_USERNAME` / `EMAIL_SMTP_PASSWORD` | 未来 Wrangler secrets | 未设置；仅 Worker 运行时可读，绝不放进 App 构建变量 |
 | `APP_ALLOWED_ORIGINS` | Wrangler vars | 远端仅 `https://starburst-recorder.pages.dev` 与 Android `https://localhost`；本地另外允许 Vite 的 `http://localhost:5173`、`http://127.0.0.1:5173` |
 | `VITE_CLOUD_SYNC_API` | 本机 `.env.local` / 构建环境 | App 云同步入口使用的 Worker HTTPS 地址；默认空值，未配置时页面明确显示不可连接；不得把 Token 或密钥放进前端变量 |
 | D1 数据库名与 ID | `worker/cloud-sync/wrangler.jsonc` | 远端试点已建；ID 不是凭据，但迁移时必须记录目标环境 |

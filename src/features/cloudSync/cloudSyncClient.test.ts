@@ -172,9 +172,8 @@ describe('cloud sync HTTP client', () => {
           challengeId,
           expiresAt: 100,
           resendAfterSeconds: 60,
-          delivery: 'local-mock',
+          delivery: 'email',
           channel: 'email',
-          debugCode: '123456',
         })
       }
       return Response.json({
@@ -189,13 +188,14 @@ describe('cloud sync HTTP client', () => {
     const client = clientWith(fetchImpl)
 
     const challenge = await client.requestOtp('email', ' User@Example.com ')
-    const login = await client.verifyOtp('email', 'User@Example.com', challenge.challengeId, challenge.debugCode!, {
+    expect(challenge.delivery).toBe('email')
+    expect(challenge.debugCode).toBeUndefined()
+    const login = await client.verifyOtp('email', 'User@Example.com', challenge.challengeId, '123456', {
       deviceId,
       deviceName: 'Test device',
       platform: 'web',
     })
 
-    expect(challenge.debugCode).toBe('123456')
     expect(login.accountId).toBe(accountId)
     expect(calls).toHaveLength(2)
     for (const call of calls) {

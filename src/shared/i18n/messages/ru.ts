@@ -2865,6 +2865,7 @@ export const ru: Record<MessageKey, string> = {
   'cloudSync.email': "Электронная почта",
   'cloudSync.phoneMethod': "Телефон",
   'cloudSync.emailAddress': "Адрес электронной почты",
+  'cloudSync.emailOtpSent': "Письмо с кодом отправлено. Проверьте входящие и папку со спамом.",
   'cloudSync.phone': "Номер телефона с кодом страны",
   'cloudSync.phoneUnavailable': "Проверка по SMS ещё не настроена. Вход по телефону недоступен.",
   'cloudSync.noOtpChannels': "Отправка кодов подтверждения ещё не настроена.",

@@ -2878,6 +2878,7 @@ export const zh = {
   'cloudSync.email': "邮箱",
   'cloudSync.phoneMethod': "手机号",
   'cloudSync.emailAddress': "邮箱地址",
+  'cloudSync.emailOtpSent': "验证码邮件已发送，请查看收件箱（也可检查垃圾邮件）。",
   'cloudSync.phone': "手机号（含国家区号）",
   'cloudSync.phoneUnavailable': "短信验证服务尚未接入，手机号登录暂不可用。",
   'cloudSync.noOtpChannels': "验证码服务暂未配置。",

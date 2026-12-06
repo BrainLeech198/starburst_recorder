@@ -2872,6 +2872,7 @@ export const zhTW: Record<MessageKey, string> = {
   'cloudSync.email': "電子郵件",
   'cloudSync.phoneMethod': "手機號碼",
   'cloudSync.emailAddress': "電子郵件地址",
+  'cloudSync.emailOtpSent': "驗證碼郵件已寄出，請查看收件匣（也可檢查垃圾郵件）。",
   'cloudSync.phone': "手機號碼（含國碼）",
   'cloudSync.phoneUnavailable': "尚未接入簡訊驗證服務，暫時無法使用手機號碼登入。",
   'cloudSync.noOtpChannels': "尚未設定驗證碼傳送服務。",

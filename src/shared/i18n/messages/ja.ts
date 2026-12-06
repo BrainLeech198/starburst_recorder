@@ -2887,6 +2887,7 @@ export const ja: Record<MessageKey, string> = {
   'cloudSync.email': "メールアドレス",
   'cloudSync.phoneMethod': "電話番号",
   'cloudSync.emailAddress': "メールアドレス",
+  'cloudSync.emailOtpSent': "認証コードのメールを送信しました。受信トレイ（迷惑メールも含む）をご確認ください。",
   'cloudSync.phone': "国番号付き電話番号",
   'cloudSync.phoneUnavailable': "SMS 認証はまだ設定されていません。電話番号でのログインは現在利用できません。",
   'cloudSync.noOtpChannels': "認証コードの送信はまだ設定されていません。",

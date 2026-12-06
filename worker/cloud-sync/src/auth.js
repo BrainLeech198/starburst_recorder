@@ -196,16 +196,24 @@ async function readIpRequestCounts(db, ipKey, since) {
 }
 
 export async function requestOtp(request, env, options = {}) {
-  if (env.CLOUD_SYNC_MODE !== 'local') {
+  const localMode = env.CLOUD_SYNC_MODE === 'local'
+  const remoteMode = env.CLOUD_SYNC_MODE === 'remote'
+  if (!localMode && !remoteMode) {
     return errorResponse('sync_not_enabled', 503, '云同步服务尚未启用。')
   }
   const body = await readSmallJson(request)
   const identity = otpIdentity(body)
   if (!identity) return errorResponse('invalid_otp_identity', 400, '邮箱或手机号格式不正确。')
+  if (remoteMode && identity.channel !== 'email') {
+    return errorResponse('otp_channel_unavailable', 503, '手机号验证码服务尚未配置。')
+  }
   const purpose = options.purpose === 'link' ? 'link' : 'login'
   const targetAccountId = purpose === 'link' ? options.session?.accountId : null
   if (purpose === 'link' && !targetAccountId) {
     return errorResponse('unauthorized', 401, '登录会话无效或已过期。')
+  }
+  if (remoteMode && typeof options.sendEmail !== 'function') {
+    return errorResponse('otp_email_unavailable', 503, '邮箱验证码服务尚未配置。')
   }
 
   if (purpose === 'link') {
@@ -280,19 +288,32 @@ export async function requestOtp(request, env, options = {}) {
     throw error
   }
 
+  if (remoteMode) {
+    try {
+      await options.sendEmail({ recipient: identity.value, code, expiresAt })
+    } catch {
+      await env.DB.prepare(
+        'UPDATE otp_challenges SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL',
+      ).bind(Date.now(), challengeId).run()
+      return errorResponse('otp_delivery_failed', 503, '邮箱验证码暂时发送失败，请稍后重试。')
+    }
+  }
+
   const result = {
     challengeId,
     expiresAt,
     resendAfterSeconds: OTP_RESEND_MS / 1000,
-    delivery: 'local-mock',
+    delivery: localMode ? 'local-mock' : 'email',
     channel: identity.channel,
   }
-  if (env.LOCAL_OTP_DEBUG === 'true') result.debugCode = code
+  if (localMode && env.LOCAL_OTP_DEBUG === 'true') result.debugCode = code
   return jsonResponse(result, 200)
 }
 
 export async function verifyOtp(request, env, options = {}) {
-  if (env.CLOUD_SYNC_MODE !== 'local') {
+  const localMode = env.CLOUD_SYNC_MODE === 'local'
+  const remoteMode = env.CLOUD_SYNC_MODE === 'remote'
+  if (!localMode && !remoteMode) {
     return errorResponse('sync_not_enabled', 503, '云同步服务尚未启用。')
   }
   const body = await readSmallJson(request)
@@ -311,6 +332,9 @@ export async function verifyOtp(request, env, options = {}) {
     (purpose === 'login' && !isUuid(deviceId))
   ) {
     return errorResponse('invalid_otp_request', 400, '验证码信息格式不正确。')
+  }
+  if (remoteMode && identity.channel !== 'email') {
+    return errorResponse('otp_channel_unavailable', 503, '手机号验证码服务尚未配置。')
   }
   if (purpose === 'link' && !targetAccountId) {
     return errorResponse('unauthorized', 401, '登录会话无效或已过期。')
@@ -498,7 +522,7 @@ function bearerToken(request) {
 }
 
 export async function findOtpSession(request, env) {
-  if (env.CLOUD_SYNC_MODE !== 'local') return null
+  if (env.CLOUD_SYNC_MODE !== 'local' && env.CLOUD_SYNC_MODE !== 'remote') return null
   const token = bearerToken(request)
   if (!token) return null
   const tokenHash = await sha256Hex(token)

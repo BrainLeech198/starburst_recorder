@@ -2960,6 +2960,7 @@ export const en: Record<MessageKey, string> = {
   'cloudSync.email': "Email",
   'cloudSync.phoneMethod': "Phone",
   'cloudSync.emailAddress': "Email address",
+  'cloudSync.emailOtpSent': "The verification email was sent. Check your inbox, including spam.",
   'cloudSync.phone': "Phone number with country code",
   'cloudSync.phoneUnavailable': "SMS verification is not connected yet. Phone sign-in is unavailable.",
   'cloudSync.noOtpChannels': "Verification delivery is not configured yet.",

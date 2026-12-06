@@ -29,8 +29,13 @@ import {
   revokeSession,
   verifyOtp,
 } from './auth.js'
+import { createSmtpOtpSender, isSmtpOtpConfigured } from './emailDelivery.js'
 
 const encoder = new TextEncoder()
+const sendSmtpOtp = createSmtpOtpSender(async (address, options) => {
+  const { connect } = await import('cloudflare:sockets')
+  return connect(address, options)
+})
 const CORS_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE'])
 const CORS_HEADERS = new Set(['authorization', 'content-type', 'x-chunk-sha256'])
 
@@ -119,6 +124,11 @@ function routeNotFound() {
   return jsonResponse({ error: { code: 'not_found', message: '接口不存在。' } }, 404)
 }
 
+function emailOtpSender(env) {
+  if (!isSmtpOtpConfigured(env)) return undefined
+  return (message) => sendSmtpOtp(env, message)
+}
+
 async function handleRequest(request, env) {
   const url = new URL(request.url)
   if (request.method === 'GET' && url.pathname === '/health') {
@@ -132,7 +142,9 @@ async function handleRequest(request, env) {
   }
 
   try {
-    if (request.method === 'POST' && url.pathname === '/v1/auth/otp/request') return await requestOtp(request, env)
+    if (request.method === 'POST' && url.pathname === '/v1/auth/otp/request') {
+      return await requestOtp(request, env, { sendEmail: emailOtpSender(env) })
+    }
     if (request.method === 'POST' && url.pathname === '/v1/auth/otp/verify') return await verifyOtp(request, env)
 
     const session = await getAuthenticatedLocalSession(request, env)
@@ -147,7 +159,7 @@ async function handleRequest(request, env) {
       return await listAccountIdentities(env, session)
     }
     if (request.method === 'POST' && url.pathname === '/v1/auth/identities/link/request') {
-      return await requestOtp(request, env, { purpose: 'link', session })
+      return await requestOtp(request, env, { purpose: 'link', session, sendEmail: emailOtpSender(env) })
     }
     if (request.method === 'POST' && url.pathname === '/v1/auth/identities/link/verify') {
       return await verifyOtp(request, env, { purpose: 'link', session })

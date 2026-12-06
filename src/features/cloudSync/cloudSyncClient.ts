@@ -156,7 +156,7 @@ export interface OtpChallenge {
   challengeId: string
   expiresAt: number
   resendAfterSeconds: number
-  delivery: 'local-mock'
+  delivery: 'local-mock' | 'email'
   channel: CloudSyncIdentityChannel
   /** Present only when the local Worker is explicitly configured for OTP debugging. */
   debugCode?: string
@@ -483,7 +483,7 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
       !isPositiveInteger(value.expiresAt) ||
       !isPositiveInteger(value.resendAfterSeconds) ||
       value.channel !== channel ||
-      value.delivery !== 'local-mock' ||
+      !['local-mock', 'email'].includes(value.delivery as string) ||
       (value.debugCode !== undefined && (typeof value.debugCode !== 'string' || !/^\d{6}$/.test(value.debugCode)))
     ) {
       throw new CloudSyncClientError('invalid_otp_challenge_response')
@@ -573,7 +573,7 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
       !isPositiveInteger(value.expiresAt) ||
       !isPositiveInteger(value.resendAfterSeconds) ||
       value.channel !== channel ||
-      value.delivery !== 'local-mock' ||
+      !['local-mock', 'email'].includes(value.delivery as string) ||
       (value.debugCode !== undefined && (typeof value.debugCode !== 'string' || !/^\d{6}$/.test(value.debugCode)))
     ) {
       throw new CloudSyncClientError('invalid_otp_challenge_response')
