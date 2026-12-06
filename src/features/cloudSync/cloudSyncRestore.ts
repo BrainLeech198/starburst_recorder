@@ -1,0 +1,51 @@
+import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
+import type { BackupPayload } from '@/features/diary/diaryBackup'
+import { buildBackupZip, readBackupZipStream } from '@/features/diary/diaryBackupArchive'
+import type { BackupArchiveReadResult, BackupZipFile } from '@/features/diary/diaryBackupArchive'
+import type { SaveOutcome } from '@/platform/saveFile'
+import type { VerifiedSnapshotDownload } from './cloudSyncClient'
+
+export class CloudRestoreGuardError extends Error {
+  constructor(readonly code: 'invalid_cloud_archive' | 'local_snapshot_canceled') {
+    super(code)
+    this.name = 'CloudRestoreGuardError'
+  }
+}
+
+export type ValidatedCloudBackup = BackupArchiveReadResult & { ok: true }
+
+export interface CloudRestoreOptions<T> {
+  /** A translated filename label, such as the existing pre-import snapshot label. */
+  snapshotName: string
+  /** Read a fresh, complete local payload immediately before applying cloud data. */
+  exportLocalData: () => Promise<BackupPayload>
+  /** Must resolve only after the platform has accepted the generated ZIP. */
+  saveSnapshot: (file: BackupZipFile) => Promise<SaveOutcome>
+  /** This callback may write to the local database and runs only after both validations. */
+  applyCloudData: (incoming: ValidatedCloudBackup) => Promise<T>
+}
+
+/**
+ * Verify a downloaded cloud ZIP, save a full-account local ZIP, then allow any
+ * cloud restore callback to mutate local data. A failure at either gate never applies.
+ */
+export async function restoreCloudSnapshotSafely<T>(
+  downloaded: VerifiedSnapshotDownload,
+  options: CloudRestoreOptions<T>,
+) {
+  const archive = await readBackupZipStream(downloaded.body, downloaded.byteLength)
+  if (!archive.ok) throw new CloudRestoreGuardError('invalid_cloud_archive')
+  const incoming: ValidatedCloudBackup = { ...archive, ok: true }
+
+  const localPayload = await options.exportLocalData()
+  const snapshot = buildBackupZip(localPayload, options.snapshotName, ALL_SECTIONS)
+  const outcome = await options.saveSnapshot(snapshot)
+  if (outcome.kind === 'canceled') throw new CloudRestoreGuardError('local_snapshot_canceled')
+
+  const result = await options.applyCloudData(incoming)
+  return {
+    snapshotFilename: snapshot.filename,
+    snapshotOutcome: outcome,
+    result,
+  }
+}

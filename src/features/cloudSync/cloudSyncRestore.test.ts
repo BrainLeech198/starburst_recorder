@@ -1,0 +1,153 @@
+import { describe, expect, it, vi } from 'vitest'
+import { strFromU8, unzipSync } from 'fflate'
+import { ALL_SECTIONS, emptyPayload } from '@/features/diary/diaryBackup'
+import { buildBackupZip } from '@/features/diary/diaryBackupArchive'
+import type { BackupZipFile } from '@/features/diary/diaryBackupArchive'
+import { restoreCloudSnapshotSafely, CloudRestoreGuardError } from './cloudSyncRestore'
+import type { VerifiedSnapshotDownload } from './cloudSyncClient'
+
+function bytesOf(chunks: Uint8Array[]) {
+  const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0))
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
+function downloadOf(bytes: Uint8Array): VerifiedSnapshotDownload {
+  let offset = 0
+  return {
+    snapshotId: 'cloud-snapshot',
+    byteLength: bytes.byteLength,
+    manifestSha256: 'a'.repeat(64),
+    etag: 'test-etag',
+    body: new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset >= bytes.byteLength) {
+          controller.close()
+          return
+        }
+        const end = Math.min(offset + 17, bytes.byteLength)
+        controller.enqueue(bytes.slice(offset, end))
+        offset = end
+      },
+    }),
+  }
+}
+
+async function readZipDocument(file: BackupZipFile) {
+  const bytes = bytesOf([...file.chunks])
+  return JSON.parse(strFromU8(unzipSync(bytes)['backup.json'])) as { sections: Record<string, unknown> }
+}
+
+function cloudZipBytes() {
+  const payload = emptyPayload()
+  payload.entries = [{
+    id: 'remote-entry',
+    code: 'a1b2c3d',
+    dateKey: '2026-12-06',
+    content: 'Synthetic cloud restore record.',
+    images: [],
+    tags: [],
+    createdAt: 1,
+    updatedAt: 1,
+    deletedAt: null,
+  }]
+  return bytesOf([...buildBackupZip(payload).chunks])
+}
+
+describe('cloud restore local snapshot gate', () => {
+  it('validates the cloud ZIP, saves every local section, then invokes apply', async () => {
+    const events: string[] = []
+    let savedFile: BackupZipFile | null = null
+    const result = await restoreCloudSnapshotSafely(downloadOf(cloudZipBytes()), {
+      snapshotName: '同步前快照',
+      async exportLocalData() {
+        events.push('export-local')
+        return emptyPayload()
+      },
+      async saveSnapshot(file) {
+        events.push('save-snapshot')
+        savedFile = file
+        return { kind: 'saved' }
+      },
+      async applyCloudData(incoming) {
+        events.push('apply-cloud')
+        expect(incoming.ok).toBe(true)
+        return 'applied'
+      },
+    })
+
+    expect(events).toEqual(['export-local', 'save-snapshot', 'apply-cloud'])
+    expect(result.result).toBe('applied')
+    expect(result.snapshotOutcome.kind).toBe('saved')
+    expect(savedFile).not.toBeNull()
+    expect(Object.keys((await readZipDocument(savedFile!)).sections).sort()).toEqual([...ALL_SECTIONS].sort())
+  })
+
+  it('does not read local data or invoke apply when the remote ZIP fails CRC/manifest validation', async () => {
+    const bytes = cloudZipBytes()
+    const invalidDownload = downloadOf(bytes.slice(0, bytes.byteLength - 8))
+    const exportLocalData = vi.fn(async () => emptyPayload())
+    const saveSnapshot = vi.fn(async () => ({ kind: 'saved' as const }))
+    const applyCloudData = vi.fn(async () => 'should-not-run')
+
+    await expect(restoreCloudSnapshotSafely(invalidDownload, {
+      snapshotName: '同步前快照',
+      exportLocalData,
+      saveSnapshot,
+      applyCloudData,
+    })).rejects.toMatchObject<Partial<CloudRestoreGuardError>>({ code: 'invalid_cloud_archive' })
+
+    expect(exportLocalData).not.toHaveBeenCalled()
+    expect(saveSnapshot).not.toHaveBeenCalled()
+    expect(applyCloudData).not.toHaveBeenCalled()
+  })
+
+  it('does not apply cloud data when the user cancels the snapshot save', async () => {
+    const applyCloudData = vi.fn(async () => 'should-not-run')
+
+    await expect(restoreCloudSnapshotSafely(downloadOf(cloudZipBytes()), {
+      snapshotName: '同步前快照',
+      async exportLocalData() {
+        return emptyPayload()
+      },
+      async saveSnapshot() {
+        return { kind: 'canceled' }
+      },
+      applyCloudData,
+    })).rejects.toMatchObject<Partial<CloudRestoreGuardError>>({ code: 'local_snapshot_canceled' })
+
+    expect(applyCloudData).not.toHaveBeenCalled()
+  })
+
+  it('does not apply cloud data when snapshot generation or saving fails', async () => {
+    const saveSnapshot = vi.fn(async () => ({ kind: 'saved' as const }))
+    const applyCloudData = vi.fn(async () => 'should-not-run')
+
+    await expect(restoreCloudSnapshotSafely(downloadOf(cloudZipBytes()), {
+      snapshotName: '同步前快照',
+      async exportLocalData() {
+        throw new Error('local export failed')
+      },
+      saveSnapshot,
+      applyCloudData,
+    })).rejects.toThrow('local export failed')
+    expect(saveSnapshot).not.toHaveBeenCalled()
+    expect(applyCloudData).not.toHaveBeenCalled()
+
+    await expect(restoreCloudSnapshotSafely(downloadOf(cloudZipBytes()), {
+      snapshotName: '同步前快照',
+      async exportLocalData() {
+        return emptyPayload()
+      },
+      async saveSnapshot() {
+        throw new Error('local save failed')
+      },
+      applyCloudData,
+    })).rejects.toThrow('local save failed')
+    expect(applyCloudData).not.toHaveBeenCalled()
+  })
+})
