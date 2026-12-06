@@ -38,6 +38,86 @@ function clientWith(fetchImpl: typeof fetch, getAccessToken: () => string | null
 }
 
 describe('cloud sync HTTP client', () => {
+  it('requests and verifies a phone OTP without forwarding an old session token', async () => {
+    const calls: Array<{ url: string; headers: Headers; body: unknown }> = []
+    const challengeId = '00000000-0000-4000-8000-000000000001'
+    const accountId = '00000000-0000-4000-8000-000000000002'
+    const deviceId = '00000000-0000-4000-8000-000000000003'
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        headers: new Headers(init?.headers),
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      })
+      if (String(input).endsWith('/v1/auth/otp/request')) {
+        return Response.json({
+          challengeId,
+          expiresAt: 100,
+          resendAfterSeconds: 60,
+          delivery: 'local-mock',
+          debugCode: '123456',
+        })
+      }
+      return Response.json({
+        accountId,
+        deviceId,
+        accessToken: 'new-opaque-session-token-that-is-long-enough',
+        expiresAt: 200,
+        deviceName: 'Test device',
+        platform: 'web',
+      })
+    }) as unknown as typeof fetch
+    const client = clientWith(fetchImpl)
+
+    const challenge = await client.requestOtp('+8613800138000')
+    const login = await client.verifyOtp('+8613800138000', challenge.challengeId, challenge.debugCode!, {
+      deviceId,
+      deviceName: 'Test device',
+      platform: 'web',
+    })
+
+    expect(challenge.debugCode).toBe('123456')
+    expect(login.accountId).toBe(accountId)
+    expect(calls).toHaveLength(2)
+    for (const call of calls) {
+      expect(call.headers.has('authorization')).toBe(false)
+      expect(call.headers.get('cache-control')).toBe(null)
+      expect(call.url).toMatch(/\/v1\/auth\/otp\//)
+    }
+    expect(calls[0].body).toEqual({ phone: '+8613800138000' })
+    expect(calls[1].body).toMatchObject({ challengeId, code: '123456', deviceId })
+  })
+
+  it('uses the current bearer token for session inspection and logout', async () => {
+    const calls: Array<{ url: string; method: string; authorization: string | null }> = []
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        authorization: new Headers(init?.headers).get('authorization'),
+      })
+      return String(input).endsWith('/v1/auth/logout')
+        ? new Response(null, { status: 204 })
+        : Response.json({
+            accountId: '00000000-0000-4000-8000-000000000002',
+            deviceId: '00000000-0000-4000-8000-000000000003',
+            expiresAt: 200,
+            deviceName: 'Test device',
+            platform: 'web',
+          })
+    }) as unknown as typeof fetch
+    const client = clientWith(fetchImpl)
+
+    const session = await client.getSession()
+    await client.logout()
+
+    expect(session.platform).toBe('web')
+    expect(calls.map(({ url, method, authorization }) => [url, method, authorization])).toEqual([
+      ['https://cloud.example.test/v1/auth/session', 'GET', 'Bearer test-session-token'],
+      ['https://cloud.example.test/v1/auth/logout', 'POST', 'Bearer test-session-token'],
+    ])
+  })
+
   it('sends the current session token and the Worker upload contract', async () => {
     let requestInit: RequestInit | undefined
     const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {

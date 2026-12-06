@@ -9,6 +9,13 @@ import {
   uploadPart,
 } from './uploads.js'
 import { downloadSnapshot, getSnapshotManifest, listSnapshots } from './snapshots.js'
+import {
+  currentSessionResponse,
+  findOtpSession,
+  requestOtp,
+  revokeSession,
+  verifyOtp,
+} from './auth.js'
 
 const encoder = new TextEncoder()
 const CORS_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE'])
@@ -68,7 +75,13 @@ async function tokenMatches(provided, expected) {
     crypto.subtle.digest('SHA-256', encoder.encode(provided)),
     crypto.subtle.digest('SHA-256', encoder.encode(expected)),
   ])
-  return crypto.subtle.timingSafeEqual(providedHash, expectedHash)
+  const providedBytes = new Uint8Array(providedHash)
+  const expectedBytes = new Uint8Array(expectedHash)
+  let mismatch = 0
+  for (let index = 0; index < providedBytes.length; index += 1) {
+    mismatch |= providedBytes[index] ^ expectedBytes[index]
+  }
+  return mismatch === 0
 }
 
 async function getLocalSession(request, env) {
@@ -77,6 +90,16 @@ async function getLocalSession(request, env) {
   const match = /^Bearer (.+)$/.exec(header)
   if (!match || !(await tokenMatches(match[1], env.LOCAL_DEV_TOKEN))) return null
   return { accountId: 'local-pilot-account', deviceId: 'local-pilot-device' }
+}
+
+async function getAuthenticatedLocalSession(request, env) {
+  const otpSession = await findOtpSession(request, env)
+  if (otpSession) return otpSession
+  return getLocalSession(request, env)
+}
+
+function unauthorizedResponse() {
+  return jsonResponse({ error: { code: 'unauthorized', message: '登录会话无效或已过期。' } }, 401)
 }
 
 function routeNotFound() {
@@ -89,14 +112,25 @@ async function handleRequest(request, env) {
     return jsonResponse({ ok: true, mode: env.CLOUD_SYNC_MODE === 'local' ? 'local' : 'disabled' })
   }
 
-  // Remote calls stay closed until the phone OTP session issuer is implemented.
+  // Auth is a local mock only. Keep the entire remote surface closed until a
+  // real SMS provider and production session lifecycle are separately reviewed.
   if (env.CLOUD_SYNC_MODE !== 'local') {
     return jsonResponse({ error: { code: 'sync_not_enabled', message: '云同步服务尚未启用。' } }, 503)
   }
-  const session = await getLocalSession(request, env)
-  if (!session) return jsonResponse({ error: { code: 'unauthorized', message: '本地试点令牌无效。' } }, 401)
 
   try {
+    if (request.method === 'POST' && url.pathname === '/v1/auth/otp/request') return await requestOtp(request, env)
+    if (request.method === 'POST' && url.pathname === '/v1/auth/otp/verify') return await verifyOtp(request, env)
+
+    const session = await getAuthenticatedLocalSession(request, env)
+    if (!session) return unauthorizedResponse()
+    if (request.method === 'GET' && url.pathname === '/v1/auth/session') {
+      return currentSessionResponse(session)
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/auth/logout') {
+      return await revokeSession(env, session)
+    }
+
     if (request.method === 'GET' && url.pathname === '/v1/quota') return await getQuota(env)
     if (request.method === 'GET' && url.pathname === '/v1/snapshots') return await listSnapshots(env, session)
     if (request.method === 'POST' && url.pathname === '/v1/uploads') return await startUpload(request, env, session)

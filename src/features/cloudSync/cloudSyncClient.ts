@@ -93,6 +93,40 @@ export interface CloudSyncClientOptions {
   fetchImpl?: typeof fetch
 }
 
+export type CloudSyncPlatform = 'web' | 'android' | 'desktop' | 'unknown'
+
+export interface OtpChallenge {
+  challengeId: string
+  expiresAt: number
+  resendAfterSeconds: number
+  delivery: 'local-mock'
+  /** Present only when the local Worker is explicitly configured for OTP debugging. */
+  debugCode?: string
+}
+
+export interface CloudSyncDeviceIdentity {
+  deviceId: string
+  deviceName: string
+  platform: CloudSyncPlatform
+}
+
+export interface CloudSyncLogin {
+  accountId: string
+  deviceId: string
+  accessToken: string
+  expiresAt: number
+  deviceName: string
+  platform: CloudSyncPlatform
+}
+
+export interface CloudSyncSession {
+  accountId: string
+  deviceId: string
+  expiresAt: number | null
+  deviceName: string
+  platform: CloudSyncPlatform | 'local'
+}
+
 export class CloudSyncClientError extends Error {
   constructor(
     readonly code: string,
@@ -104,6 +138,7 @@ export class CloudSyncClientError extends Error {
 }
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const RECOVERY_SLOTS = new Set<RecoverySlot>([
   'instant',
   'manual',
@@ -300,13 +335,18 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
   const baseUrl = validateBaseUrl(options.baseUrl)
   const fetchImpl = options.fetchImpl ?? fetch
 
-  async function request(path: string, init: RequestInit = {}) {
-    const token = await options.getAccessToken()
-    if (typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) {
-      throw new CloudSyncClientError('not_authenticated')
-    }
+  async function request(path: string, init: RequestInit = {}, requiresSession = true) {
     const headers = new Headers(init.headers)
-    headers.set('authorization', `Bearer ${token.trim()}`)
+    if (requiresSession) {
+      const token = await options.getAccessToken()
+      if (typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) {
+        throw new CloudSyncClientError('not_authenticated')
+      }
+      headers.set('authorization', `Bearer ${token.trim()}`)
+    } else {
+      // Phone/code requests are public endpoints and must not leak an old session token.
+      headers.delete('authorization')
+    }
     let response: Response
     try {
       response = await fetchImpl(`${baseUrl}${path}`, {
@@ -346,6 +386,94 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
   function idPath(id: string, suffix = '') {
     if (typeof id !== 'string' || id.length === 0) throw new CloudSyncClientError('invalid_id')
     return `${encodeURIComponent(id)}${suffix}`
+  }
+
+  async function requestOtp(phone: string): Promise<OtpChallenge> {
+    if (typeof phone !== 'string' || !/^\+[1-9]\d{7,14}$/.test(phone.trim())) {
+      throw new CloudSyncClientError('invalid_phone')
+    }
+    const response = await request('/v1/auth/otp/request', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ phone: phone.trim() }),
+    }, false)
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      typeof value.challengeId !== 'string' ||
+      !UUID_PATTERN.test(value.challengeId) ||
+      !isPositiveInteger(value.expiresAt) ||
+      !isPositiveInteger(value.resendAfterSeconds) ||
+      value.delivery !== 'local-mock' ||
+      (value.debugCode !== undefined && (typeof value.debugCode !== 'string' || !/^\d{6}$/.test(value.debugCode)))
+    ) {
+      throw new CloudSyncClientError('invalid_otp_challenge_response')
+    }
+    return value as unknown as OtpChallenge
+  }
+
+  async function verifyOtp(
+    phone: string,
+    challengeId: string,
+    code: string,
+    device: CloudSyncDeviceIdentity,
+  ): Promise<CloudSyncLogin> {
+    if (
+      typeof phone !== 'string' ||
+      !/^\+[1-9]\d{7,14}$/.test(phone.trim()) ||
+      !UUID_PATTERN.test(challengeId) ||
+      !/^\d{6}$/.test(code) ||
+      !UUID_PATTERN.test(device.deviceId) ||
+      typeof device.deviceName !== 'string' ||
+      !['web', 'android', 'desktop', 'unknown'].includes(device.platform)
+    ) {
+      throw new CloudSyncClientError('invalid_otp_request')
+    }
+    const response = await request('/v1/auth/otp/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ phone: phone.trim(), challengeId, code, ...device }),
+    }, false)
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      typeof value.accountId !== 'string' ||
+      !UUID_PATTERN.test(value.accountId) ||
+      value.deviceId !== device.deviceId ||
+      typeof value.accessToken !== 'string' ||
+      value.accessToken.length < 32 ||
+      !isPositiveInteger(value.expiresAt) ||
+      typeof value.deviceName !== 'string' ||
+      !['web', 'android', 'desktop', 'unknown'].includes(value.platform as string)
+    ) {
+      throw new CloudSyncClientError('invalid_otp_login_response')
+    }
+    return value as unknown as CloudSyncLogin
+  }
+
+  async function getSession(): Promise<CloudSyncSession> {
+    const response = await request('/v1/auth/session')
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      typeof value.accountId !== 'string' ||
+      typeof value.deviceId !== 'string' ||
+      (value.expiresAt !== null && !isPositiveInteger(value.expiresAt)) ||
+      typeof value.deviceName !== 'string' ||
+      !['web', 'android', 'desktop', 'unknown', 'local'].includes(value.platform as string)
+    ) {
+      throw new CloudSyncClientError('invalid_session_response')
+    }
+    return value as unknown as CloudSyncSession
+  }
+
+  async function logout(): Promise<void> {
+    const response = await request('/v1/auth/logout', { method: 'POST' })
+    await requireOk(response)
+    if (response.status !== 204) throw new CloudSyncClientError('invalid_logout_response', response.status)
   }
 
   async function listSnapshots(): Promise<SnapshotSummary[]> {
@@ -506,6 +634,10 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
   }
 
   return {
+    requestOtp,
+    verifyOtp,
+    getSession,
+    logout,
     listSnapshots,
     getSnapshotManifest,
     downloadSnapshot,

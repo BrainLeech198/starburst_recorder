@@ -8,8 +8,6 @@ const token = process.env.CLOUD_SYNC_TEST_TOKEN
 assert.ok(token, 'Set CLOUD_SYNC_TEST_TOKEN to the same local-only token from worker/cloud-sync/.dev.vars')
 
 const appOrigin = 'http://localhost:5173'
-const authHeaders = { authorization: `Bearer ${token}`, origin: appOrigin }
-const jsonHeaders = { ...authHeaders, 'content-type': 'application/json' }
 
 const preflight = await fetch(`${baseUrl}/v1/uploads`, {
   method: 'OPTIONS',
@@ -38,6 +36,76 @@ async function readJson(response) {
   assert.ok(response.ok, `${response.status} ${response.statusText}: ${JSON.stringify(body)}`)
   return body
 }
+
+const syntheticPhone = `+999${Date.now().toString().slice(-9)}`
+const deviceId = crypto.randomUUID()
+const otpRequestHeaders = { origin: appOrigin, 'content-type': 'application/json' }
+const otpResponses = await Promise.all([1, 2].map(() => fetch(`${baseUrl}/v1/auth/otp/request`, {
+  method: 'POST',
+  headers: otpRequestHeaders,
+  body: JSON.stringify({ phone: syntheticPhone }),
+})))
+const otpChallengeResponse = otpResponses.find((response) => response.status === 200)
+const otpRateLimitedResponse = otpResponses.find((response) => response.status === 429)
+assert.ok(otpChallengeResponse, 'one concurrent request should issue the challenge')
+assert.ok(otpRateLimitedResponse, 'a concurrent duplicate must hit the resend limit')
+assert.equal(otpRateLimitedResponse.headers.get('retry-after') !== null, true)
+assert.equal((await otpRateLimitedResponse.json()).error.code, 'otp_rate_limited')
+const challenge = await readJson(otpChallengeResponse)
+assert.equal(challenge.delivery, 'local-mock')
+assert.match(challenge.debugCode, /^\d{6}$/, 'local smoke requires LOCAL_OTP_DEBUG=true')
+
+const invalidDeviceLogin = await fetch(`${baseUrl}/v1/auth/otp/verify`, {
+  method: 'POST',
+  headers: { origin: appOrigin, 'content-type': 'application/json' },
+  body: JSON.stringify({
+    phone: syntheticPhone,
+    challengeId: challenge.challengeId,
+    code: challenge.debugCode,
+    deviceId: 'not-a-uuid',
+    platform: 'web',
+  }),
+})
+assert.equal(invalidDeviceLogin.status, 400, 'invalid device metadata must not consume a valid code')
+
+const login = await readJson(await fetch(`${baseUrl}/v1/auth/otp/verify`, {
+  method: 'POST',
+  headers: { origin: appOrigin, 'content-type': 'application/json' },
+  body: JSON.stringify({
+    phone: syntheticPhone,
+    challengeId: challenge.challengeId,
+    code: challenge.debugCode,
+    deviceId,
+    deviceName: 'Synthetic smoke device',
+    platform: 'desktop',
+  }),
+}))
+assert.equal(login.deviceId, deviceId)
+assert.ok(login.accessToken.length >= 40)
+
+const authHeaders = { authorization: `Bearer ${login.accessToken}`, origin: appOrigin }
+const jsonHeaders = { ...authHeaders, 'content-type': 'application/json' }
+const currentSession = await readJson(await fetch(`${baseUrl}/v1/auth/session`, { headers: authHeaders }))
+assert.equal(currentSession.accountId, login.accountId)
+assert.equal(currentSession.deviceId, deviceId)
+
+const reusedCode = await fetch(`${baseUrl}/v1/auth/otp/verify`, {
+  method: 'POST',
+  headers: { origin: appOrigin, 'content-type': 'application/json' },
+  body: JSON.stringify({
+    phone: syntheticPhone,
+    challengeId: challenge.challengeId,
+    code: challenge.debugCode,
+    deviceId,
+    platform: 'desktop',
+  }),
+})
+assert.equal(reusedCode.status, 401, 'an OTP must be single-use')
+
+const legacySession = await readJson(await fetch(`${baseUrl}/v1/auth/session`, {
+  headers: { authorization: `Bearer ${token}`, origin: appOrigin },
+}))
+assert.equal(legacySession.accountId, 'local-pilot-account', 'the old local smoke token remains compatible')
 
 async function beginUpload(bytes) {
   const digest = sha256(bytes)
@@ -132,4 +200,9 @@ const finalQuota = await readJson(await fetch(`${baseUrl}/v1/quota`, { headers: 
 assert.equal(finalQuota.storageBytes, quotaAfterCompletion.storageBytes)
 assert.equal(finalQuota.reservedBytes, quotaAfterCompletion.reservedBytes)
 
-console.log(`Local snapshot smoke passed: ${archive.byteLength} synthetic ZIP bytes, checksum rejection, retry, completion, listing, manifest, exact download, cancellation, and quota release.`)
+const logout = await fetch(`${baseUrl}/v1/auth/logout`, { method: 'POST', headers: authHeaders })
+assert.equal(logout.status, 204)
+const expiredSession = await fetch(`${baseUrl}/v1/auth/session`, { headers: authHeaders })
+assert.equal(expiredSession.status, 401, 'a logged-out bearer token must stop working immediately')
+
+console.log(`Local auth + snapshot smoke passed: OTP issue/login/single-use/logout, legacy test token, ${archive.byteLength} synthetic ZIP bytes, checksum rejection, retry, completion, listing, manifest, exact download, cancellation, and quota release.`)

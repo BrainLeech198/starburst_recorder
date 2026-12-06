@@ -6,10 +6,20 @@ This isolated Worker transfers complete ZIP snapshots to private object storage.
 
 - `CLOUD_SYNC_MODE` defaults to `disabled`. Every data endpoint returns `503` unless local development is explicitly enabled.
 - Browser origins are exact-matched against `APP_ALLOWED_ORIGINS`; there is no wildcard, `null`, or credentialed-cookie CORS. Preflight allows only `GET`, `POST`, `PUT`, and `DELETE` with the headers used by the client.
-- The only implemented authentication is a local bearer token from `.dev.vars`. Phone OTP, real account sessions, and device registration are not implemented. Never run local mode against remote bindings or use real diary data.
+- Phone authentication is a local mock only: no SMS is sent. The local Worker can issue one-time codes and hashed bearer sessions against its isolated D1 database; the app has transport methods but no login UI or credential persistence. The old `LOCAL_DEV_TOKEN` remains only for the existing synthetic smoke path. Never run local mode against remote bindings or use real diary data.
 - The remote config has no public route and keeps data APIs disabled. No B2 bucket or B2 credentials have been created/configured, and no user data has been uploaded.
-- The remote D1 database has only migration `0001_upload_protocol.sql` applied and contains no user records. Migration `0002_generic_object_storage.sql` has been applied only to the local synthetic smoke database; do not apply it remotely until separately reviewed.
-- The prototype does not assign/rotate the seven recovery slots, connect to the app UI, validate a downloaded archive inside the app, or restore data into the app database. It can list and stream completed snapshots from the Worker API.
+- The remote D1 database has only migration `0001_upload_protocol.sql` applied and contains no user records. Migrations `0002_generic_object_storage.sql` and `0003_phone_otp_auth.sql` have only been applied to the local synthetic smoke database; do not apply them remotely until separately reviewed.
+- The prototype does not send real SMS, assign/rotate the seven recovery slots, connect to the app UI, persist app sessions, validate a downloaded archive inside the app, or restore data into the app database. It can list and stream completed snapshots from the Worker API.
+
+## Local mock phone authentication
+
+- `POST /v1/auth/otp/request` accepts an E.164 phone number, creates a 6-digit challenge with a 5-minute TTL, 60-second resend delay, 5 requests per phone per rolling hour, and 20 requests per IP per hour. D1 triggers enforce the request limits in the same write transaction as challenge creation.
+- `POST /v1/auth/otp/verify` accepts the phone, challenge ID, code, stable device UUID, device name, and platform. It allows 5 failed code attempts and consumes a valid challenge once.
+- `GET /v1/auth/session` reports the current account/device/session expiry. `POST /v1/auth/logout` revokes an OTP session immediately.
+- D1 stores only an HMAC phone lookup key, HMAC code digest, HMAC IP rate key, and SHA-256 session-token hash. It never stores the raw phone, code, or bearer token.
+- Local HMAC keys derive from `LOCAL_DEV_TOKEN` unless explicit local values are configured. Production must use separate Wrangler Secrets named `PHONE_LOOKUP_HMAC_KEY`, `IP_RATE_LIMIT_HMAC_KEY`, and `OTP_CODE_HMAC_KEY`.
+- `LOCAL_OTP_DEBUG=true` makes the local mock response include `debugCode`, solely for the fake-data HTTP smoke. It is in `.dev.vars.example`; do not add it to `wrangler.jsonc`, deploy it, or use this endpoint for real phone numbers.
+- The app client exposes request/verify/session/logout transport calls, but leaves session persistence to a future secure platform adapter. No UI consumes these calls yet.
 
 ## Upload flow
 
@@ -51,11 +61,15 @@ $env:CLOUD_SYNC_TEST_TOKEN = '<the same local-only token from .dev.vars>'
 node worker/cloud-sync/test/local-upload-smoke.mjs
 ```
 
-The adapter unit test uses synthetic credentials and mocked Fetch responses. The HTTP smoke creates a synthetic ZIP in memory and tests CORS preflight, checksum rejection, retry idempotence, completion, account-scoped listing, manifest retrieval, exact byte-for-byte download, cancellation, and quota accounting. Neither test accesses a B2 account, remote Cloudflare resources, or app data. Stop Wrangler after the smoke check. Do not add `.dev.vars` or local runtime state to Git.
+The adapter unit test uses synthetic credentials and mocked Fetch responses. The HTTP smoke uses a synthetic phone and ZIP in memory to test the local OTP lifecycle, one-time code use, logout, legacy test token compatibility, CORS, checksum rejection, retry idempotence, completion, account-scoped listing, manifest retrieval, exact byte-for-byte download, cancellation, and quota accounting. Neither test accesses a B2 account, remote Cloudflare resources, or app data. Stop Wrangler after the smoke check. Do not add `.dev.vars` or local runtime state to Git.
 
 ## Current endpoints
 
 - `GET /health` — reports whether local mode is enabled; contains no account or user data.
+- `POST /v1/auth/otp/request` — local-only mock code challenge; `debugCode` is returned only when local `LOCAL_OTP_DEBUG=true`.
+- `POST /v1/auth/otp/verify` — consumes a valid challenge once and returns an opaque bearer token.
+- `GET /v1/auth/session` — returns the current account/device and expiry without exposing the phone or token.
+- `POST /v1/auth/logout` — revokes an OTP bearer session.
 - `GET /v1/quota` — local pilot usage and application limits.
 - `GET /v1/snapshots` — newest completed snapshots for the current account (up to 100).
 - `GET /v1/snapshots/{id}` — manifest and ordered part hashes; incomplete and unknown IDs return `404`.
@@ -68,13 +82,13 @@ The adapter unit test uses synthetic credentials and mocked Fetch responses. The
 
 The local allowlist includes Vite (`http://localhost:5173`, `http://127.0.0.1:5173`) and Android Capacitor (`https://localhost`). The remote allowlist includes the production PWA (`https://starburst-recorder.pages.dev`) and Android Capacitor. The Electron `file://` origin is intentionally not allowed; a desktop network adapter is a separate follow-up.
 
-All `/v1/*` calls require `Authorization: Bearer <LOCAL_DEV_TOKEN>` locally and remain disabled outside local mode. CORS only controls browser access; it does not authenticate a caller.
+The OTP request/verify endpoints are public only in local mode. Other `/v1/*` calls accept an OTP bearer session or the legacy `LOCAL_DEV_TOKEN` used by the existing smoke test. Every `/v1/*` route returns `503` outside local mode. CORS only controls browser access; it does not authenticate a caller.
 
 ## Service inventory and migration
 
 - The Worker is the only public API boundary. D1 stores snapshot metadata, upload/part state, and conservative quota counters; object storage contains one full ZIP per completed snapshot.
 - Object keys currently use `uploads/{accountId}/{snapshotId}.zip`. Keep this mapping and snapshot IDs when copying data between providers.
 - Provider-specific request signing and object reads/writes belong in `src/objectStorage.js`. Local R2 is only a test binding; the remote config currently selects B2 but has no endpoint, bucket, or secrets.
-- Current D1 tables are `snapshot_uploads`, `snapshot_upload_parts`, `account_storage_usage`, and `monthly_storage_operations`. There are no production account/device/primary-source/revision tables yet.
+- Snapshot D1 tables are `snapshot_uploads`, `snapshot_upload_parts`, `account_storage_usage`, and `monthly_storage_operations`. Local migration `0003` adds `cloud_accounts`, `otp_challenges`, `cloud_devices`, and `auth_sessions` for mock authentication. There are still no production device-list/primary-source/revision APIs.
 - For migration, pause writes, export D1 metadata, copy each full object by key, compare size and saved part hashes, run an isolated upload/list/manifest/download round trip, then switch the Worker. Keep the source objects and D1 until the owner verifies the destination. Never record secrets in this document.
 - The concrete resource status, configuration names, route table, and migration checklist live in [`docs/CLOUD-SYNC.md`](../../docs/CLOUD-SYNC.md#6-服务结构与迁移记录).
