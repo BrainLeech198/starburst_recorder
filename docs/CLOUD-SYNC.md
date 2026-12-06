@@ -1,6 +1,6 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 已支持 ZIP 分块上传、快照列表、校验清单和流式下载；App 传输客户端按块校验下载，ZIP 读取器现可直接消费流并校验归档 CRC/manifest，不必先拼整份 Blob。Dexie 表钩子和 SQLite 触发器会为全部结构化本地数据表的新增、更新和彻底删除写入事务内 outbox 标记，Dexie/SQLite 也能读取各类当前记录快照与删除 tombstone。备份白名单内的 localStorage 偏好、AI 模型配置和助手会话/记忆/技能现写入单独的本地 outbox；统一门面可合并读取两种队列并依 changeId 条件确认。本机 ZIP 现可按固定时间戳确定性重建；上传服务先计算 8 MiB 分块 SHA-256，再将账户/设备绑定的会话检查点持久化到 Dexie/SQLite 的本地同步状态表，之后逐块传输，断线可用同一会话幂等重传。该服务尚未连接 outbox 调度、用户启用 UI 或 Worker 槽位轮换，不能用于真实同步。偏好主要写入路径已接入；共享工作区中正在修改的助手计划组件尚未纳入本次提交。真实短信及 UI 尚未接通，因此仍不能用于真实同步。另有一个可复用的“完整本机快照成功后才调用云端写入”守卫，但尚未连接实际云恢复 UI。仅本地合成数据测试的手机号验证码/会话 API 已加入；不发送短信、不用于真实账号。远端模式仍关闭，试点 D1 只应用了 `0001_upload_protocol.sql`；`0002` 和 `0003` 仅在本地应用。B2 账户、桶和凭据尚未配置；Worker 无公开目标，本地认证也未接入 UI 或本机数据库。设备管理、主源/分支同步和 App 恢复流程均未实现。
+> 状态：本地 Worker 已支持 ZIP 分块上传、快照列表、校验清单和流式下载；App 传输客户端按块校验下载，ZIP 读取器现可直接消费流并校验归档 CRC/manifest，不必先拼整份 Blob。Dexie 表钩子和 SQLite 触发器会为全部结构化本地数据表的新增、更新和彻底删除写入事务内 outbox 标记，Dexie/SQLite 也能读取各类当前记录快照与删除 tombstone。备份白名单内的 localStorage 偏好、AI 模型配置和助手会话/记忆/技能现写入单独的本地 outbox；统一门面可合并读取两种队列并依 changeId 条件确认。完整本地 `BackupPayload` 采集器已复用数据库、助手会话与偏好导出边界。本机 ZIP 现可按固定时间戳确定性重建；上传服务先计算 8 MiB 分块 SHA-256，再将账户/设备绑定的会话检查点持久化到 Dexie/SQLite 的本地同步状态表，之后逐块传输，断线可用同一会话幂等重传。该服务尚未连接 outbox 调度、用户启用 UI 或 Worker 槽位轮换，不能用于真实同步。偏好主要写入路径已接入；共享工作区中正在修改的助手计划组件尚未纳入本次提交。真实短信及 UI 尚未接通，因此仍不能用于真实同步。另有一个可复用的“完整本机快照成功后才调用云端写入”守卫，但尚未连接实际云恢复 UI。仅本地合成数据测试的手机号验证码/会话 API 已加入；不发送短信、不用于真实账号。远端模式仍关闭，试点 D1 只应用了 `0001_upload_protocol.sql`；`0002` 和 `0003` 仅在本地应用。B2 账户、桶和凭据尚未配置；Worker 无公开目标，本地认证也未接入 UI 或本机数据库。设备管理、主源/分支同步和 App 恢复流程均未实现。
 > 更新：2026-12-06
 
 ## 1. 当前架构与文件边界
@@ -16,6 +16,7 @@
 | `src/features/cloudSync/cloudSyncClient.ts` | App 侧传输客户端；令牌由调用方临时注入，ZIP 上传分块与下载校验清单按 Worker 协议传输 |
 | `src/features/cloudSync/cloudSnapshotUpload.ts` | 对完整 ZIP 两遍流式计算分块摘要并上传；检查点由调用方持久化，失败后复用会话重传 |
 | `src/features/cloudSync/cloudSnapshotCheckpoint.ts` | 校验并持久化账户/设备绑定的活动上传检查点；不含会话令牌或记录内容 |
+| `src/features/cloudSync/cloudBackupData.ts` | 从本机数据库、偏好白名单和助手会话采集完整 `BackupPayload`，不发起网络请求 |
 | `src/features/cloudSync/cloudSyncOutbox.ts` | 合并读取 SQLite/Dexie 与 localStorage 待同步项，并按变更 ID 确认 |
 | `src/core/db/cloudOutbox.ts` | 本地待同步标记契约；每条记录最多一条标记，上传载荷读取当前本机记录 |
 | `worker/cloud-sync/src/index.js` | 精确 Origin 白名单、CORS 预检和 Worker 路由；CORS 不替代 Bearer 会话认证 |
