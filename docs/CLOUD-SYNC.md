@@ -1,6 +1,6 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 已支持 ZIP 分块上传、快照列表、校验清单和流式下载；App 传输客户端按块校验下载，ZIP 读取器现可直接消费流并校验归档 CRC/manifest，不必先拼整份 Blob。另有一个可复用的“完整本机快照成功后才调用云端写入”守卫，但尚未连接实际云恢复 UI。仅本地合成数据测试的手机号验证码/会话 API 已加入；不发送短信、不用于真实账号。远端模式仍关闭，试点 D1 只应用了 `0001_upload_protocol.sql`；`0002` 和 `0003` 仅在本地应用。B2 账户、桶和凭据尚未配置；Worker 无公开目标，本地认证也未接入 UI 或本机数据库。设备管理、主源/分支同步和 App 恢复流程均未实现。
+> 状态：本地 Worker 已支持 ZIP 分块上传、快照列表、校验清单和流式下载；App 传输客户端按块校验下载，ZIP 读取器现可直接消费流并校验归档 CRC/manifest，不必先拼整份 Blob。Dexie 和 SQLite 已为日记正文/图片保存建立事务内待同步标记，可按 changeId 安全确认；这只是 outbox 首个竖切，标签、删除、其他数据类别、偏好和助手数据尚未接入，不能用于真实同步。另有一个可复用的“完整本机快照成功后才调用云端写入”守卫，但尚未连接实际云恢复 UI。仅本地合成数据测试的手机号验证码/会话 API 已加入；不发送短信、不用于真实账号。远端模式仍关闭，试点 D1 只应用了 `0001_upload_protocol.sql`；`0002` 和 `0003` 仅在本地应用。B2 账户、桶和凭据尚未配置；Worker 无公开目标，本地认证也未接入 UI 或本机数据库。设备管理、主源/分支同步和 App 恢复流程均未实现。
 > 更新：2026-12-06
 
 ## 1. 当前架构与文件边界
@@ -14,6 +14,7 @@
 | `worker/cloud-sync/src/objectStorage.js` | B2 S3 兼容远端适配器；本地仍使用 R2 模拟器 |
 | `worker/cloud-sync/src/quota.js` | 项目级存储预留和通用读写计数 |
 | `src/features/cloudSync/cloudSyncClient.ts` | App 侧传输客户端；令牌由调用方临时注入，ZIP 上传分块与下载校验清单按 Worker 协议传输 |
+| `src/core/db/cloudOutbox.ts` | 本地待同步标记契约；每条记录最多一条标记，上传载荷读取当前本机记录 |
 | `worker/cloud-sync/src/index.js` | 精确 Origin 白名单、CORS 预检和 Worker 路由；CORS 不替代 Bearer 会话认证 |
 | `worker/cloud-sync/migrations/` | D1 正向迁移 |
 | `worker/cloud-sync/package.json` | Worker 独立依赖和适配器测试命令 |

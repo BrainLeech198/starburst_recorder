@@ -13,6 +13,9 @@ export const {
   entryByCode,
   createEntry,
   updateContent,
+  // Cloud sync reads current records with their local dirty markers and acknowledges by change id.
+  pendingCloudEntryChanges,
+  acknowledgeCloudChange,
   setEntryTags,
   removeEntry,
   removeEntries,

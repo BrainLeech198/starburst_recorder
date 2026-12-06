@@ -42,6 +42,7 @@ import { searchRows } from '@/core/search/match'
 import { newCode, newId } from '@/core/utils/id'
 import { formatClock } from '@/core/utils/dateKey'
 import { syncFoodIntakeSnapshot } from './syncFoodIntakeSnapshot'
+import { createCloudOutboxMarker } from './cloudOutbox'
 
 async function briefEntryRows(): Promise<DiaryEntryBrief[]> {
   const result: DiaryEntryBrief[] = []
@@ -132,7 +133,37 @@ export const dexieStore: DiaryStore = {
   },
 
   async updateContent(id, content, images) {
-    await db.diaryEntries.update(id, { content, images, updatedAt: Date.now() })
+    const changedAt = Date.now()
+    const marker = createCloudOutboxMarker('diaryEntry', id, changedAt)
+    await db.transaction('rw', db.diaryEntries, db.cloudOutbox, async () => {
+      const changed = await db.diaryEntries.update(id, { content, images, updatedAt: changedAt })
+      if (changed > 0) await db.cloudOutbox.put(marker)
+    })
+  },
+
+  async pendingCloudEntryChanges(limit = 100) {
+    const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)))
+    return db.transaction('r', db.diaryEntries, db.cloudOutbox, async () => {
+      const markers = await db.cloudOutbox
+        .where('entityType')
+        .equals('diaryEntry')
+        .sortBy('changedAt')
+      const result = []
+      for (const marker of markers.slice(0, safeLimit)) {
+        const record = await db.diaryEntries.get(marker.entityId)
+        if (record) result.push({ marker, record })
+      }
+      return result
+    })
+  },
+
+  async acknowledgeCloudChange(key, changeId) {
+    return db.transaction('rw', db.cloudOutbox, async () => {
+      const marker = await db.cloudOutbox.get(key)
+      if (!marker || marker.changeId !== changeId) return false
+      await db.cloudOutbox.delete(key)
+      return true
+    })
   },
 
   async setEntryTags(id, tags) {

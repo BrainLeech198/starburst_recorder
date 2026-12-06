@@ -9,6 +9,7 @@ import { desktopBridge } from '@/platform/desktop'
 import { formatClock } from '@/core/utils/dateKey'
 import { newCode, newId } from '@/core/utils/id'
 import { cleanTags } from './normalize'
+import { createCloudOutboxMarker } from './cloudOutbox'
 import type {
   DiaryEntry,
   DiaryPreset,
@@ -55,8 +56,11 @@ export const sqliteStore: DiaryStore = {
   },
 
   updateContent: async (id, content, images) => {
-    await call('updateContent', id, content, images)
+    const marker = createCloudOutboxMarker('diaryEntry', id, Date.now())
+    await call('updateContent', id, content, images, marker)
   },
+  pendingCloudEntryChanges: (limit) => call('pendingCloudEntryChanges', limit),
+  acknowledgeCloudChange: (key, changeId) => call('acknowledgeCloudChange', key, changeId),
   setEntryTags: async (id, tags) => {
     await call('setEntryTags', id, tags)
   },

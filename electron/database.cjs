@@ -22,6 +22,15 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_entries_day ON diaryEntries(dateKey, createdAt);
   CREATE INDEX IF NOT EXISTS idx_entries_trash ON diaryEntries(deletedAt);
 
+  CREATE TABLE IF NOT EXISTS cloudOutbox (
+    key TEXT PRIMARY KEY,
+    entityType TEXT NOT NULL,
+    entityId TEXT NOT NULL,
+    changeId TEXT NOT NULL,
+    changedAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_cloud_outbox_type_time ON cloudOutbox(entityType, changedAt);
+
   CREATE TABLE IF NOT EXISTS diaryDays (
     dateKey TEXT PRIMARY KEY,
     weather TEXT,
@@ -1076,6 +1085,24 @@ function createDatabase(file) {
     entryByCode: db.prepare('SELECT * FROM diaryEntries WHERE code = ? LIMIT 1'),
     updateContent: db.prepare(
       'UPDATE diaryEntries SET content = ?, images = ?, updatedAt = ? WHERE id = ?',
+    ),
+    pendingCloudEntryChanges: db.prepare(
+      `SELECT o.key AS outboxKey, o.entityType, o.entityId, o.changeId, o.changedAt,
+              e.id, e.code, e.dateKey, e.createdAt, e.updatedAt, e.content, e.images, e.tags, e.deletedAt
+       FROM cloudOutbox o JOIN diaryEntries e ON e.id = o.entityId
+       WHERE o.entityType = 'diaryEntry' ORDER BY o.changedAt ASC LIMIT ?`,
+    ),
+    upsertCloudOutbox: db.prepare(
+      `INSERT INTO cloudOutbox (key, entityType, entityId, changeId, changedAt)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         entityType = excluded.entityType,
+         entityId = excluded.entityId,
+         changeId = excluded.changeId,
+         changedAt = excluded.changedAt`,
+    ),
+    acknowledgeCloudChange: db.prepare(
+      'DELETE FROM cloudOutbox WHERE key = ? AND changeId = ?',
     ),
     removeEntry: db.prepare('UPDATE diaryEntries SET deletedAt = ? WHERE id = ?'),
     setEntryTags: db.prepare('UPDATE diaryEntries SET tags = ?, updatedAt = ? WHERE id = ?'),
@@ -2342,9 +2369,48 @@ function createDatabase(file) {
     briefEntriesOfDay: (dateKey) => q.briefEntriesOfDay.all(dateKey).map(entryBriefRow),
     entryByCode: (code) => entryRow(q.entryByCode.get(code)),
     insertEntry,
-    updateContent: (id, content, images) => {
-      q.updateContent.run(String(content ?? ''), imagesText(images), Date.now(), id)
+    updateContent: (id, content, images, marker) => {
+      const changedAt = Number(marker?.changedAt)
+      if (
+        marker?.entityType !== 'diaryEntry' ||
+        marker.entityId !== id ||
+        marker.key !== `diaryEntry:${id}` ||
+        typeof marker.changeId !== 'string' ||
+        marker.changeId === '' ||
+        !Number.isSafeInteger(changedAt)
+      ) {
+        throw new Error('invalid_cloud_outbox_marker')
+      }
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const result = q.updateContent.run(String(content ?? ''), imagesText(images), changedAt, id)
+        if (Number(result.changes) > 0) {
+          q.upsertCloudOutbox.run(
+            String(marker.key), String(marker.entityType), String(marker.entityId),
+            String(marker.changeId), changedAt,
+          )
+        }
+        db.exec('COMMIT')
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
     },
+    pendingCloudEntryChanges: (limit) => {
+      const safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limit) || 100)))
+      return q.pendingCloudEntryChanges.all(safeLimit).map((row) => ({
+        marker: {
+          key: row.outboxKey,
+          entityType: row.entityType,
+          entityId: row.entityId,
+          changeId: row.changeId,
+          changedAt: row.changedAt,
+        },
+        record: entryRow(row),
+      }))
+    },
+    acknowledgeCloudChange: (key, changeId) =>
+      Number(q.acknowledgeCloudChange.run(String(key), String(changeId)).changes) > 0,
     removeEntry: (id) => {
       q.removeEntry.run(Date.now(), id)
     },

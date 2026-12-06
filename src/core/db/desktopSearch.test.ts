@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AssistantData, BackupData } from './store'
 import type { SearchResults } from './store'
 import { searchRows } from '@/core/search/match'
+import { createCloudOutboxMarker } from './cloudOutbox'
 
 const require = createRequire(import.meta.url)
 const { createDatabase } = require('../../../electron/database.cjs') as {
@@ -290,7 +291,7 @@ describe('桌面端搜索与共享规则一致', () => {
     const image = 'data:image/png;base64,AAAA'
     call('updateContent', 'e1', '周末炖了鸡汤', [
       { id: 'img1', dataUrl: image, width: 10, height: 10 },
-    ])
+    ], createCloudOutboxMarker('diaryEntry', 'e1', T))
     call('saveHealthFood', {
       id: 'fd1', code: 'D000001', name: '鸡腿', kcal: 181, protein: 20, carbs: 0, fat: 11,
       servingName: '1 个', servingGrams: 120, photo: image, tags: [],

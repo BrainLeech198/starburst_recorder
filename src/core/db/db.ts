@@ -17,6 +17,7 @@ import type {
   HealthTraining,
   ScheduleItem,
 } from './schema'
+import type { CloudOutboxMarker } from './cloudOutbox'
 
 export const db = new Dexie('starburst') as Dexie & {
   diaryEntries: EntityTable<DiaryEntry, 'id'>
@@ -32,6 +33,7 @@ export const db = new Dexie('starburst') as Dexie & {
   healthMeasurements: EntityTable<HealthMeasurement, 'dateKey'>
   financeEntries: EntityTable<FinanceEntry, 'id'>
   schedules: EntityTable<ScheduleItem, 'id'>
+  cloudOutbox: EntityTable<CloudOutboxMarker, 'key'>
 }
 
 db.version(1).stores({
@@ -273,3 +275,8 @@ db.version(21)
       )
       .then(() => undefined),
   )
+
+// Cloud sync bookkeeping is local-only and never included in user backup payloads.
+db.version(22).stores({
+  cloudOutbox: 'key, changedAt, entityType, entityId',
+})
