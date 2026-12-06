@@ -2913,6 +2913,17 @@ export const zh = {
   'cloudSync.errorGeneral': "操作未完成，本机数据未改变。请检查连接后重试。",
   'cloudSync.deviceRevoked': "已撤销",
   'cloudSync.handoffUnavailable': "主源切换与分支处理尚未开放。要在此设备上传前，需要先从当前主源同步并处理本机分支。",
+  'cloudSync.restore': "在本机恢复",
+  'cloudSync.restoreConfirmTitle': "恢复此云端备份？",
+  'cloudSync.restoreConfirmBody': "这会替换本机所有记录和偏好设置。写入前会先导出完整本机 ZIP；未确认该副本已保存时，不会执行恢复。",
+  'cloudSync.restoreComplete': "云端恢复完成。",
+  'cloudSync.localSnapshotName': "云端恢复前本机快照",
+  'cloudSync.snapshotSaveCanceled': "已取消保存本机快照，没有修改本机数据。",
+  'cloudSync.snapshotSaveRequired': "请先确认恢复前本机 ZIP 已保存。",
+  'cloudSync.restoreUnreadable': "备份中包含无法读取的记录，未对本机进行恢复。",
+  'cloudSync.snapshotSavedTitle': "本机快照已保存？",
+  'cloudSync.snapshotSavedBody': "请确认已在下载或分享流程中保存“{name}”。确认后才会覆盖本机数据。",
+  'cloudSync.snapshotSavedConfirm': "已保存，继续恢复",
 } as const
 
 export type MessageKey = keyof typeof zh
