@@ -133,6 +133,12 @@ export default function SettingsPage() {
           </SettingBadge>
         }
       />
+      <SettingRow
+        to="/me/settings/cloud-sync"
+        emoji="☁️"
+        title={t('settings.cloudSync')}
+        hint={t('settings.cloudSyncHint')}
+      />
       {startup.available && (
         <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
           <span aria-hidden="true" className="text-lg leading-none">🪟</span>

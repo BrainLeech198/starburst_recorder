@@ -1,0 +1,335 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import PageShell from '@/shared/ui/PageShell'
+import SettingCard, { SettingGroup } from '@/shared/ui/SettingCard'
+import ConfirmDialog from '@/shared/ui/ConfirmDialog'
+import { useI18n } from '@/shared/i18n/context'
+import { useToast } from '@/app/providers/ToastProvider'
+import { store } from '@/core/db'
+import { getCloudSyncDeviceId } from '@/features/cloudSync/cloudSyncDevice'
+import { createCloudSyncRuntime } from '@/features/cloudSync/cloudSyncAuth'
+import type { CloudSyncLoginSummary } from '@/features/cloudSync/cloudSyncAuth'
+import type { CloudSyncSession, RecoverySlot, SnapshotSummary, TrashedSnapshotSummary } from '@/features/cloudSync/cloudSyncClient'
+import { CloudSyncClientError as ClientError } from '@/features/cloudSync/cloudSyncClient'
+import { createCloudSnapshotCheckpointStore } from '@/features/cloudSync/cloudSnapshotCheckpoint'
+import { createCloudBackupArchiveFactory, resumeCloudSnapshotUpload, uploadCloudSnapshot } from '@/features/cloudSync/cloudSnapshotUpload'
+import { exportCloudBackupPayload } from '@/features/cloudSync/cloudBackupData'
+import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
+import { saveBinaryStreamFile, describeSave } from '@/platform/saveFile'
+import { desktopBridge } from '@/platform/desktop'
+import type { MessageKey } from '@/shared/i18n/messages/zh'
+
+const ENABLED_KEY = 'cloud-sync-enabled-v1'
+const CLOUD_API = ((import.meta.env.VITE_CLOUD_SYNC_API as string | undefined) ?? '').trim()
+const SLOT_LABELS: Record<RecoverySlot, MessageKey> = {
+  instant: 'cloudSync.slotInstant',
+  manual: 'cloudSync.slotManual',
+  'scheduled-today-00': 'cloudSync.slotToday00',
+  'scheduled-today-12': 'cloudSync.slotToday12',
+  'scheduled-yesterday-12': 'cloudSync.slotYesterday12',
+  'scheduled-two-days-12': 'cloudSync.slotTwoDays12',
+  'scheduled-three-days-12': 'cloudSync.slotThreeDays12',
+}
+
+function devicePlatform(): 'web' | 'android' | 'desktop' | 'unknown' {
+  if (desktopBridge()?.isDesktop) return 'desktop'
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') return 'android'
+  if (typeof navigator !== 'undefined') return 'web'
+  return 'unknown'
+}
+
+function errorCode(error: unknown, translate: ReturnType<typeof useI18n>['t']) {
+  if (error instanceof ClientError && error.status === 409) return translate('cloudSync.errorConflict')
+  if (error instanceof ClientError && error.status === 429) return translate('cloudSync.errorQuota')
+  return translate('cloudSync.errorGeneral')
+}
+
+function formatTime(value: number, locale: string) {
+  try { return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(value) }
+  catch { return new Date(value).toLocaleString() }
+}
+
+export default function CloudSyncPage() {
+  const { t, locale } = useI18n()
+  const { showToast } = useToast()
+  const runtime = useMemo(() => CLOUD_API ? createCloudSyncRuntime({ baseUrl: CLOUD_API }) : null, [])
+  const checkpoints = useMemo(() => createCloudSnapshotCheckpointStore(store), [])
+  const [enabled, setEnabled] = useState(false)
+  const [enabledLoaded, setEnabledLoaded] = useState(false)
+  const [session, setSession] = useState<CloudSyncSession | CloudSyncLoginSummary | null>(null)
+  const [challenge, setChallenge] = useState<Awaited<ReturnType<NonNullable<typeof runtime>['auth']['requestOtp']>> | null>(null)
+  const [phone, setPhone] = useState('')
+  const [code, setCode] = useState('')
+  const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof runtime>['client']['getDevices']>> | null>(null)
+  const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([])
+  const [trash, setTrash] = useState<TrashedSnapshotSummary[]>([])
+  const [busy, setBusy] = useState(false)
+  const [pendingUpload, setPendingUpload] = useState<RecoverySlot | null>(null)
+  const deviceId = useMemo(() => {
+    try { return getCloudSyncDeviceId() } catch { return null }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void store.getCloudSyncState(ENABLED_KEY).then((value) => {
+      if (active) { setEnabled(value === 'true'); setEnabledLoaded(true) }
+    }).catch(() => { if (active) setEnabledLoaded(true) })
+    return () => { active = false }
+  }, [])
+
+  const refresh = useCallback(async () => {
+    if (!runtime || !enabled) return
+    const [nextDevices, nextSnapshots, nextTrash] = await Promise.all([
+      runtime.client.getDevices(), runtime.client.listSnapshots(), runtime.client.listTrashSnapshots(),
+    ])
+    setDevices(nextDevices)
+    setSnapshots(nextSnapshots)
+    setTrash(nextTrash)
+  }, [enabled, runtime])
+
+  useEffect(() => {
+    if (!runtime || !enabled) return
+    let active = true
+    void runtime.auth.resumeSession().then(async (next) => {
+      if (!active) return
+      setSession(next)
+      if (next) await refresh()
+    }).catch((error) => {
+      if (active) showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    })
+    return () => { active = false }
+  }, [enabled, refresh, runtime, showToast, t])
+
+  async function setSyncEnabled(next: boolean) {
+    setBusy(true)
+    try {
+      await store.setCloudSyncState(ENABLED_KEY, String(next))
+      setEnabled(next)
+      if (!next) { setSession(null); setDevices(null); setSnapshots([]); setTrash([]) }
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false) }
+  }
+
+  async function requestCode() {
+    if (!runtime || busy) return
+    setBusy(true)
+    try {
+      setChallenge(await runtime.auth.requestOtp(phone))
+      showToast({ message: t('cloudSync.codeRequested') })
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false) }
+  }
+
+  async function signIn() {
+    if (!runtime || !challenge || !deviceId || busy) return
+    setBusy(true)
+    try {
+      const login = await runtime.auth.verifyOtp(phone, challenge.challengeId, code, {
+        deviceId,
+        deviceName: t(devicePlatform() === 'desktop'
+          ? 'cloudSync.deviceNameDesktop'
+          : devicePlatform() === 'android'
+            ? 'cloudSync.deviceNameAndroid'
+            : 'cloudSync.deviceNameWeb'),
+        platform: devicePlatform(),
+      })
+      setSession(login)
+      setChallenge(null)
+      setCode('')
+      await refresh()
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false) }
+  }
+
+  async function signOut() {
+    if (!runtime || busy) return
+    setBusy(true)
+    try {
+      await runtime.auth.logout()
+      setSession(null); setDevices(null); setSnapshots([]); setTrash([])
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false) }
+  }
+
+  async function upload(slot: RecoverySlot) {
+    if (!runtime || !session || busy || !devices) return
+    if (devices.primaryDeviceId !== session.deviceId) {
+      showToast({ message: t('cloudSync.primaryOnly') })
+      return
+    }
+    setBusy(true)
+    try {
+      const sourceState = { sourceEpoch: devices.sourceEpoch, revision: devices.revision }
+      const owner = { accountId: session.accountId, deviceId: session.deviceId }
+      const checkpoint = await checkpoints.load()
+      const payload = await exportCloudBackupPayload()
+      const archiveTime = checkpoint?.archiveTime ?? Date.now()
+      const createArchive = createCloudBackupArchiveFactory(
+        payload,
+        t('cloudSync.archiveName'),
+        ALL_SECTIONS,
+        new Date(archiveTime),
+      )
+      if (checkpoint) {
+        if (
+          checkpoint.owner.accountId !== owner.accountId || checkpoint.owner.deviceId !== owner.deviceId ||
+          checkpoint.request.slot !== slot || checkpoint.request.sourceEpoch !== sourceState.sourceEpoch ||
+          checkpoint.request.baseRevision !== sourceState.revision
+        ) throw new ClientError('source_state_changed', 409)
+        await resumeCloudSnapshotUpload(runtime.client, owner, checkpoint, createArchive)
+      } else {
+        await uploadCloudSnapshot(runtime.client, owner, sourceState, slot, createArchive, checkpoints.save)
+      }
+      await checkpoints.clear()
+      await refresh()
+      showToast({ message: t('cloudSync.uploadComplete') })
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false); setPendingUpload(null) }
+  }
+
+  async function download(snapshotId: string) {
+    if (!runtime || busy) return
+    setBusy(true)
+    try {
+      const archive = await runtime.client.downloadSnapshot(snapshotId)
+      const outcome = await saveBinaryStreamFile({
+        filename: `starburst-cloud-${snapshotId}.zip`,
+        mime: 'application/zip',
+        chunks: archive.body,
+      })
+      showToast({ message: describeSave(outcome, t('cloudSync.archiveName'), t) })
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false) }
+  }
+
+  async function downloadFromTrash(snapshotId: string) {
+    if (!runtime || busy) return
+    setBusy(true)
+    try {
+      const archive = await runtime.client.downloadTrashedSnapshot(snapshotId)
+      const outcome = await saveBinaryStreamFile({
+        filename: `starburst-cloud-trash-${snapshotId}.zip`,
+        mime: 'application/zip',
+        chunks: archive.body,
+      })
+      showToast({ message: describeSave(outcome, t('cloudSync.archiveName'), t) })
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <PageShell title={t('cloudSync.title')} description={t('cloudSync.description')} backTo="/me/settings" backLabel={t('common.settings')}>
+      <SettingGroup label={t('cloudSync.status')}>
+        <SettingCard>
+          {!CLOUD_API ? (
+            <p className="text-sm text-muted">{t('cloudSync.endpointUnavailable')}</p>
+          ) : (
+            <>
+              <p className="text-sm text-fg">{enabled ? t('cloudSync.enabled') : t('cloudSync.disabled')}</p>
+              <p className="mt-1 text-xs text-muted">{t('cloudSync.noAutomaticSync')}</p>
+              <button type="button" disabled={busy || !enabledLoaded} onClick={() => void setSyncEnabled(!enabled)} className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                {enabled ? t('cloudSync.pause') : t('cloudSync.enable')}
+              </button>
+            </>
+          )}
+        </SettingCard>
+      </SettingGroup>
+
+      {CLOUD_API && enabled && !session && (
+        <SettingGroup label={t('cloudSync.signIn')}>
+          <SettingCard>
+            <label className="block text-sm font-medium text-fg" htmlFor="cloud-phone">{t('cloudSync.phone')}</label>
+            <input id="cloud-phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+8613800138000" className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg" />
+            {challenge && <>
+              <p className="mt-3 text-xs text-muted">{challenge.delivery === 'local-mock' ? t('cloudSync.mockOtp') : ''}</p>
+              {challenge.debugCode && <p className="mt-1 rounded-lg bg-surface-2 px-3 py-2 font-mono text-sm text-fg">{challenge.debugCode}</p>}
+              <label className="mt-3 block text-sm font-medium text-fg" htmlFor="cloud-code">{t('cloudSync.code')}</label>
+              <input id="cloud-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg" />
+            </>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" disabled={busy || !phone.trim()} onClick={() => void requestCode()} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.requestCode')}</button>
+              {challenge && <button type="button" disabled={busy || code.length !== 6} onClick={() => void signIn()} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{t('cloudSync.signIn')}</button>}
+            </div>
+          </SettingCard>
+        </SettingGroup>
+      )}
+
+      {session && devices && (
+        <>
+          <SettingGroup label={t('cloudSync.account')}>
+            <SettingCard>
+              <p className="text-sm text-fg">{session.deviceName} · {session.deviceId === devices.primaryDeviceId ? t('cloudSync.primary') : t('cloudSync.secondary')}</p>
+              <p className="mt-2 text-xs text-muted">{t('cloudSync.revision')}: {devices.revision}</p>
+              <div className="mt-3 border-t border-line pt-2">
+                <p className="mb-1 text-xs text-muted">{t('cloudSync.devices')}</p>
+                {devices.devices.map((device) => (
+                  <div key={device.deviceId} className="flex flex-wrap items-center gap-x-2 py-1.5 text-xs">
+                    <span className="min-w-0 flex-1 text-fg">{device.deviceName}</span>
+                    <span className="text-muted">{device.isPrimary ? t('cloudSync.primary') : t('cloudSync.secondary')}</span>
+                    {device.revokedAt !== null && <span className="text-danger">{t('cloudSync.deviceRevoked')}</span>}
+                    <span className="w-full text-muted">{formatTime(device.lastSeenAt, locale)}</span>
+                  </div>
+                ))}
+              </div>
+              {devices.primaryDeviceId !== session.deviceId && <p className="mt-2 text-xs text-muted">{t('cloudSync.handoffUnavailable')}</p>}
+              <button type="button" disabled={busy} onClick={() => void signOut()} className="mt-3 rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.signOut')}</button>
+            </SettingCard>
+          </SettingGroup>
+
+          <SettingGroup label={t('cloudSync.upload')}>
+            <SettingCard>
+              <p className="text-xs text-muted">{t('cloudSync.uploadDisclosure')}</p>
+              {busy && <p className="mt-2 text-xs text-brand" role="status">{t('cloudSync.working')}</p>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" disabled={busy || devices.primaryDeviceId !== session.deviceId} onClick={() => setPendingUpload('instant')} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{t('cloudSync.uploadInstant')}</button>
+                <button type="button" disabled={busy || devices.primaryDeviceId !== session.deviceId} onClick={() => setPendingUpload('manual')} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.uploadManual')}</button>
+                <button type="button" disabled={busy} onClick={() => { setBusy(true); void refresh().catch((error) => showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })).finally(() => setBusy(false)) }} className="rounded-xl border border-line px-4 py-2 text-sm text-fg disabled:opacity-50">{t('cloudSync.refresh')}</button>
+              </div>
+            </SettingCard>
+          </SettingGroup>
+
+          <SettingGroup label={t('cloudSync.snapshots')}>
+            <SettingCard>
+              <p className="mb-2 text-xs text-muted">{t('cloudSync.downloadHint')}</p>
+              {snapshots.length === 0 ? <p className="text-sm text-muted">{t('cloudSync.emptySnapshots')}</p> : snapshots.map((snapshot) => (
+                <div key={snapshot.snapshotId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
+                  <span className="min-w-0 flex-1 text-sm text-fg">{t(SLOT_LABELS[snapshot.slot])} · {formatTime(snapshot.completedAt, locale)}</span>
+                  <button type="button" disabled={busy} onClick={() => void download(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
+                </div>
+              ))}
+            </SettingCard>
+          </SettingGroup>
+
+          <SettingGroup label={t('cloudSync.trash')}>
+            <SettingCard>
+              {trash.length === 0 ? <p className="text-sm text-muted">{t('cloudSync.emptySnapshots')}</p> : trash.map((snapshot) => (
+                <div key={snapshot.snapshotId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
+                  <span className="min-w-0 flex-1 text-sm text-fg">{t(SLOT_LABELS[snapshot.slot])} · {t('cloudSync.expires', { date: formatTime(snapshot.expiresAt, locale) })}</span>
+                  <button type="button" disabled={busy} onClick={() => void downloadFromTrash(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
+                </div>
+              ))}
+            </SettingCard>
+          </SettingGroup>
+        </>
+      )}
+
+      {pendingUpload && (
+        <ConfirmDialog
+          title={t('cloudSync.confirmUploadTitle')}
+          description={t('cloudSync.confirmUploadBody')}
+          confirmLabel={busy ? t('cloudSync.working') : t('cloudSync.confirmUpload')}
+          tone="warn"
+          onConfirm={() => { const slot = pendingUpload; setPendingUpload(null); void upload(slot) }}
+          onCancel={() => setPendingUpload(null)}
+        />
+      )}
+    </PageShell>
+  )
+}

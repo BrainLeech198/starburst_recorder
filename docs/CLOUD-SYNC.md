@@ -1,6 +1,6 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 支持 OTP 模拟、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站查看/下载和过期对象清理；App 侧具备本机备份采集、上传检查点与传输客户端，但尚未接入启用 UI、登录界面、outbox 调度或恢复流程。所有云端路由仍只允许本地模式，真实短信、B2 账户与生产 Cron 尚未配置。真实用户数据不得进入当前试点。
+> 状态：本地 Worker 支持 OTP 模拟、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站查看/下载和过期对象清理；App 设置页已接入显式启用、模拟 OTP 登录、安全凭据存储、设备/恢复点列表、手动完整 ZIP 上传和校验下载。自动增量同步、主源切换 UI、分支选择和数据库恢复导入尚未完成。所有云端路由仍只允许本地模式，真实短信、B2 账户与生产 Cron 尚未配置。真实用户数据不得进入当前试点。
 > 更新：2026-12-06
 
 ## 1. 当前架构与文件边界
@@ -84,7 +84,7 @@
 
 ## 4. 本地验证码原型、账号与设备
 
-本地模式新增了手机号验证码与会话 API，但它只是**本地模拟认证**：不连接短信供应商、不建立真实用户账号、不接入 App 设置页，也不改变远端关闭状态。App 侧已有 OTP 会话协调器，但 UI 未接入，远端也没有真实短信认证。协调器不保存手机号或验证码；验证码验证成功后才持久化会话令牌，启动时验证会话，退出时尽力撤销远端会话并清除本地令牌。设备 ID 是本机随机 UUID，单独保存在 `localStorage`、不随用户备份导出；若存储不可用就停止登录，不临时生成会变化的 ID。旧 `LOCAL_DEV_TOKEN` 仍供既有本地烟测使用，不能复制到 Cloudflare 或 App。平台令牌存储现状：Android 使用 Android Keystore AES-GCM；Electron 使用系统 `safeStorage` 并只在安全后端可用时读写加密令牌；浏览器/PWA 只保存在当前页面内存。任何平台都不把云会话令牌写进 localStorage，明文回退不可用。
+本地模式新增了手机号验证码与会话 API，但它只是**本地模拟认证**：不连接短信供应商、不建立真实用户账号、已接入设置页的本地模拟 OTP 登录入口，但不发送真实短信，也不改变远端关闭状态。设置页支持显式开启、账户设备/恢复点列表、手动完整备份上传和校验下载；自动增量同步、主源切换界面与数据库恢复导入仍未接入。协调器不保存手机号或验证码；验证码验证成功后才持久化会话令牌，启动时验证会话，退出时尽力撤销远端会话并清除本地令牌。设备 ID 是本机随机 UUID，单独保存在 `localStorage`、不随用户备份导出；云同步启用开关与上传检查点保存在 `cloudSyncState` 本机状态表，也不随备份迁移；若设备 ID 存储不可用就停止登录，不临时生成会变化的 ID。旧 `LOCAL_DEV_TOKEN` 仍供既有本地烟测使用，不能复制到 Cloudflare 或 App。平台令牌存储现状：Android 使用 Android Keystore AES-GCM；Electron 使用系统 `safeStorage` 并只在安全后端可用时读写加密令牌；浏览器/PWA 只保存在当前页面内存。任何平台都不把云会话令牌写进 localStorage，明文回退不可用。
 
 | 路由 | 行为 | 限制 |
 | --- | --- | --- |
@@ -180,7 +180,7 @@
 
 下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证和本机快照安全闸已实现，但尚未连接实际恢复 UI 与数据库导入。
 
-App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；`cloudSyncRestore.ts` 现有完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认。它仍未接入云端恢复 UI、数据库导入或失败回滚；生产登录与安全会话存储也未实现。
+App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；`cloudSyncRestore.ts` 现有完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认。设置页已接入云端 ZIP 查看与保存；仍未自动写入数据库或提供失败回滚。生产手机号短信认证与公开 Worker 仍未配置。
 
 ### D1 数据与对象映射
 
@@ -210,6 +210,7 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `LOCAL_OTP_DEBUG` | 忽略的 `.dev.vars` | 仅本地显式开启时将模拟验证码回显给烟测；不能放到远端配置 |
 | `PHONE_LOOKUP_HMAC_KEY` / `IP_RATE_LIMIT_HMAC_KEY` / `OTP_CODE_HMAC_KEY` | 未来 Wrangler secrets | 本地原型缺省从 `LOCAL_DEV_TOKEN` 派生；远端正式认证必须分别配置独立密钥 |
 | `APP_ALLOWED_ORIGINS` | Wrangler vars | 远端仅 `https://starburst-recorder.pages.dev` 与 Android `https://localhost`；本地另外允许 Vite 的 `http://localhost:5173`、`http://127.0.0.1:5173` |
+| `VITE_CLOUD_SYNC_API` | 本机 `.env.local` / 构建环境 | App 云同步入口使用的 Worker HTTPS 地址；默认空值，未配置时页面明确显示不可连接；不得把 Token 或密钥放进前端变量 |
 | D1 数据库名与 ID | `worker/cloud-sync/wrangler.jsonc` | 远端试点已建；ID 不是凭据，但迁移时必须记录目标环境 |
 
 当前没有配置 Cron Trigger。Worker 里有 `scheduled()` 清理入口，但部署配置未设置触发时间，所以不能认为过期上传正在由云端定时清理；未来启用前必须按产品约定配置 Cron，并同时保留 B2 七天未完成 multipart 生命周期规则。
