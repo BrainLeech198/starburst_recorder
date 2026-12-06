@@ -7,13 +7,16 @@ import type { ReactNode } from 'react'
 import { applyCareState, CARE_KEY, parseCareState } from './careMode'
 import type { CareState } from './careMode'
 import { CareContext } from './careContext'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 
 export function CareModeProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<CareState>(() => parseCareState(localStorage.getItem(CARE_KEY)))
 
   useEffect(() => {
     applyCareState(state)
-    localStorage.setItem(CARE_KEY, JSON.stringify(state))
+    const value = JSON.stringify(state)
+    if (localStorage.getItem(CARE_KEY) !== value) markLocalCloudChange(CARE_KEY)
+    localStorage.setItem(CARE_KEY, value)
   }, [state])
 
   return (

@@ -12,6 +12,7 @@ import { chat, pickReply } from '@/features/ai/aiClient'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
 import { translate } from '@/shared/i18n/context'
 import { normalizeWeather } from './weather'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 
 const PLACE_KEY = 'sb_weather_place'
 /** 预报接口能回查最近 92 天；更早的日期走历史存档接口 */
@@ -69,6 +70,7 @@ export function loadWeatherPlace(): string {
 }
 
 export function saveWeatherPlace(place: string) {
+  markLocalCloudChange(PLACE_KEY)
   localStorage.setItem(PLACE_KEY, place.trim())
 }
 

@@ -9,6 +9,7 @@
  * 用户不用重新填一遍。
  */
 
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 
 export interface AiProvider {
@@ -229,7 +230,9 @@ export function loadModels(): AiModel[] {
 
     const legacy = loadLegacy()
     if (!legacy) return []
+    markLocalCloudChange(MODELS_KEY)
     localStorage.setItem(MODELS_KEY, JSON.stringify([legacy]))
+    markLocalCloudChange(ACTIVE_KEY)
     localStorage.setItem(ACTIVE_KEY, legacy.id)
     localStorage.removeItem(LEGACY_KEY)
     return [legacy]
@@ -239,6 +242,7 @@ export function loadModels(): AiModel[] {
 }
 
 export function saveModels(models: AiModel[]) {
+  markLocalCloudChange(MODELS_KEY)
   localStorage.setItem(MODELS_KEY, JSON.stringify(models))
 }
 
@@ -258,6 +262,7 @@ export function loadActiveId(models: AiModel[] = loadModels()): string {
 }
 
 export function saveActiveId(id: string) {
+  markLocalCloudChange(ACTIVE_KEY)
   localStorage.setItem(ACTIVE_KEY, id)
 }
 

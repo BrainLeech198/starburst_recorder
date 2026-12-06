@@ -1,3 +1,5 @@
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
+
 /**
  * 助手能对记录做什么：只读、改前确认、新增自动保存。
  *
@@ -20,7 +22,10 @@ export function loadPermission(): AssistantPermission {
 
 export function savePermission(permission: AssistantPermission) {
   try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, permission)
+    if (typeof localStorage !== 'undefined') {
+      if (localStorage.getItem(KEY) !== permission) markLocalCloudChange(KEY)
+      localStorage.setItem(KEY, permission)
+    }
   } catch {
     // 存不了就只在本次生效
   }

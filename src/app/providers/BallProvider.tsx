@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 
 export type MascotShape = 'star4' | 'star8' | 'dot' | 'ring'
 export type MascotSize = 'sm' | 'md' | 'lg'
@@ -55,7 +56,9 @@ export function BallProvider({ children }: { children: ReactNode }) {
   const [prefs, setState] = useState<BallPrefs>(readPrefs)
 
   useEffect(() => {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
+    const value = JSON.stringify(prefs)
+    if (localStorage.getItem(PREFS_KEY) !== value) markLocalCloudChange(PREFS_KEY)
+    localStorage.setItem(PREFS_KEY, value)
   }, [prefs])
 
   const setPrefs = (patch: Partial<BallPrefs>) => setState((prev) => ({ ...prev, ...patch }))

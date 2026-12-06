@@ -23,6 +23,7 @@ import {
 import { translate } from '@/shared/i18n/context'
 import { logInfo } from '@/shared/log/log'
 import { desktopBridge } from '@/platform/desktop'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 
 export interface UpdateInfo {
   version: string
@@ -57,6 +58,7 @@ export function getUpdateChannel(): UpdateChannel {
 
 export function setUpdateChannel(channel: UpdateChannel) {
   try {
+    markLocalCloudChange(CHANNEL_KEY)
     localStorage.setItem(CHANNEL_KEY, channel === 'beta' ? 'beta' : 'stable')
   } catch {
     // 存不了就只在本次会话生效
@@ -76,6 +78,7 @@ export function getDownloadSource(): DownloadSource {
 
 export function setDownloadSource(source: DownloadSource) {
   try {
+    markLocalCloudChange(SOURCE_KEY)
     localStorage.setItem(SOURCE_KEY, source)
   } catch {
     // 存不了就只在本次会话生效

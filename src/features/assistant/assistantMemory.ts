@@ -10,6 +10,7 @@
  *   3. 最多 200 条、每条 300 字，防止模型把整篇日记塞成记忆
  */
 import { newId } from '@/core/utils/id'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 
 export type AssistantMemoryKind = 'preference' | 'goal' | 'habit' | 'fact'
 
@@ -105,6 +106,7 @@ function persist(list: AssistantMemory[]) {
   const store = storage()
   if (!store) return
   try {
+    markLocalCloudChange(KEY, 'upsert', store)
     store.setItem(KEY, JSON.stringify(list))
   } catch {
     // 配额满了：这轮记忆写不进去，但不该让对话崩掉

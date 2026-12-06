@@ -1,3 +1,5 @@
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
+
 /**
  * 助手技能包。
  *
@@ -173,6 +175,7 @@ function writeStore(store: SkillStore) {
   const target = storage()
   if (!target) return
   try {
+    markLocalCloudChange(KEY, 'upsert', target)
     target.setItem(KEY, JSON.stringify(store))
   } catch {
     // 配额满或隐私模式：这次装不上，不拦着用户继续用

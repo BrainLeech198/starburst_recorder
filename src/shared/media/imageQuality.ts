@@ -7,6 +7,7 @@
  * 键都放在 localStorage；`sb_image_quality` 是历史键，继续当「全体」用，旧用户设置不丢。
  */
 import { translate } from '@/shared/i18n/context'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 
 export type ImageQuality = 'compressed' | 'original'
 
@@ -49,7 +50,10 @@ function read(key: string): string | null {
 
 function write(key: string, value: string) {
   try {
-    storage()?.setItem(key, value)
+    const store = storage()
+    if (!store) return
+    markLocalCloudChange(key, 'upsert', store)
+    store.setItem(key, value)
   } catch {
     // 隐私模式写不进去就算了，下次还是默认压缩
   }
@@ -72,7 +76,11 @@ export function saveModuleImageQuality(module: ImageModule, value: ModuleImageQu
   // 「跟随全体」就不留键：以后全体再改，这块也跟着变
   if (value === 'inherit') {
     try {
-      storage()?.removeItem(IMAGE_MODULE_KEYS[module])
+      const store = storage()
+      if (store?.getItem(IMAGE_MODULE_KEYS[module]) !== null && store) {
+        markLocalCloudChange(IMAGE_MODULE_KEYS[module], 'delete', store)
+        store.removeItem(IMAGE_MODULE_KEYS[module])
+      }
     } catch {
       // 同 write：写不进去就下次再清
     }

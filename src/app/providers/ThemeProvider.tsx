@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ACCENT_KEY, readAccent, readTheme, THEME_KEY, THEMES } from '@/app/theme'
 import type { ThemeId } from '@/app/theme'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 
 interface ThemeValue {
   theme: ThemeId
@@ -71,7 +72,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement
     const previous = root.dataset.theme
     root.dataset.theme = theme
-    localStorage.setItem(THEME_KEY, theme)
+    const themeValue = String(theme)
+    if (localStorage.getItem(THEME_KEY) !== themeValue) markLocalCloudChange(THEME_KEY)
+    localStorage.setItem(THEME_KEY, themeValue)
     // 换主题时先同步状态栏配色，再决定要不要加过渡：过渡期间读到的是中间色
     syncThemeColor()
 
@@ -90,6 +93,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.style.setProperty('--sb-accent', accent)
+    if (localStorage.getItem(ACCENT_KEY) !== accent) markLocalCloudChange(ACCENT_KEY)
     localStorage.setItem(ACCENT_KEY, accent)
     // 强调色会混进 --color-bg（见 index.css 的 color-mix），背景变了状态栏也得跟着变
     syncThemeColor()

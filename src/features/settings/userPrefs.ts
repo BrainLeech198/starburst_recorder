@@ -1,3 +1,5 @@
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
+
 /**
  * 用户偏好与助手设置：把所有散在 localStorage 里的「用户数据」收成一份可备份的快照。
  *
@@ -140,6 +142,11 @@ export function applyPrefs(
   const keys = keysForScope(scope)
   const entries = Object.entries(readPrefs(snapshot, scope))
   try {
+    const changes = [
+      ...(mode === 'replace' ? keys.filter((key) => store.getItem(key) !== null).map((key) => [key, 'delete'] as const) : []),
+      ...entries.map(([key]) => [key, 'upsert'] as const),
+    ]
+    for (const [key, operation] of changes) markLocalCloudChange(key, operation, store)
     if (mode === 'replace') {
       for (const key of keys) store.removeItem(key)
     }

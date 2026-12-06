@@ -1,3 +1,5 @@
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
+
 /**
  * 「深度思考」开关。
  *
@@ -20,8 +22,14 @@ export function loadReasoning(): boolean {
 
 export function saveReasoning(enabled: boolean) {
   try {
-    if (enabled) localStorage.setItem(KEY, '1')
-    else localStorage.removeItem(KEY)
+    const current = localStorage.getItem(KEY)
+    if (enabled) {
+      if (current !== '1') markLocalCloudChange(KEY)
+      localStorage.setItem(KEY, '1')
+    } else if (current !== null) {
+      markLocalCloudChange(KEY, 'delete')
+      localStorage.removeItem(KEY)
+    }
   } catch {
     // localStorage 不可用时只影响下一次打开，不影响本次
   }

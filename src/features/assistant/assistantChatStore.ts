@@ -12,6 +12,7 @@
  * 另一边立刻看到。每段会话最多留 60 条，不会把 localStorage 撑爆。
  */
 import type { AssistantQuestion, AssistantStep } from './assistantAgent'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 import { describeAction, type AssistantAction } from './assistantActionBuild'
 import type { TokenUsage } from './assistantContext'
 import { translate } from '@/shared/i18n/context'
@@ -503,6 +504,7 @@ function persist() {
   const store = storage()
   if (!store) return
   try {
+    markLocalCloudChange(SESSIONS_KEY, 'upsert', store)
     store.setItem(SESSIONS_KEY, JSON.stringify({ current: currentId, sessions }))
   } catch {
     // 配额满或隐私模式：对话不存档，但这一轮照常能用

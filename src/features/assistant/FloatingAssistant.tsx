@@ -7,6 +7,7 @@ import { useTheme } from '@/app/providers/ThemeProvider'
 import { useI18n } from '@/shared/i18n/context'
 import { useScrollLock } from '@/shared/ui/useScrollLock'
 import { useOverlayEntry } from '@/shared/ui/useOverlayEntry'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 import { useBackdropClose } from '@/shared/ui/useBackdropClose'
 import { findSafePosition, hasPlacementOverlap } from './assistantPlacement'
 import { Mascot } from './Mascot'
@@ -268,7 +269,9 @@ export default function FloatingAssistant() {
     dragStart.current = null
     setDragging(false)
     if (dragged.current) {
-      localStorage.setItem(POS_KEY, JSON.stringify(shown))
+      const value = JSON.stringify(shown)
+      if (localStorage.getItem(POS_KEY) !== value) markLocalCloudChange(POS_KEY)
+      localStorage.setItem(POS_KEY, value)
       setPlacement(null)
       setTick((value) => value + 1)
     }

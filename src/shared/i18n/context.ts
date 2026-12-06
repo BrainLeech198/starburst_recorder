@@ -13,6 +13,7 @@ import { de } from './messages/de'
 import { fr } from './messages/fr'
 import { ru } from './messages/ru'
 import { es } from './messages/es'
+import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
 
 const LOCALE_KEY = 'sb_locale'
 
@@ -82,6 +83,7 @@ export function readLocale(): Locale {
 
 export function saveLocale(locale: Locale) {
   try {
+    markLocalCloudChange(LOCALE_KEY)
     localStorage.setItem(LOCALE_KEY, locale)
   } catch {
     // 存不了就只在本次会话生效

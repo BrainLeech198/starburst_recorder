@@ -22,7 +22,9 @@ function fakeStorage(initial: Record<string, string> = {}) {
     clear: () => map.clear(),
     key: (index: number) => [...map.keys()][index] ?? null,
     /** 测试里直接看结果用 */
-    dump: () => Object.fromEntries(map),
+    dump: () => Object.fromEntries(
+      [...map].filter(([key]) => !key.startsWith('sb_cloud_outbox_local_v1:')),
+    ),
   } as Storage & { dump: () => Record<string, string> }
 }
 
