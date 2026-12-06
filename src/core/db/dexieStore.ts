@@ -42,7 +42,6 @@ import { searchRows } from '@/core/search/match'
 import { newCode, newId } from '@/core/utils/id'
 import { formatClock } from '@/core/utils/dateKey'
 import { syncFoodIntakeSnapshot } from './syncFoodIntakeSnapshot'
-import { createCloudOutboxMarker } from './cloudOutbox'
 
 async function briefEntryRows(): Promise<DiaryEntryBrief[]> {
   const result: DiaryEntryBrief[] = []
@@ -133,11 +132,37 @@ export const dexieStore: DiaryStore = {
   },
 
   async updateContent(id, content, images) {
-    const changedAt = Date.now()
-    const marker = createCloudOutboxMarker('diaryEntry', id, changedAt)
-    await db.transaction('rw', db.diaryEntries, db.cloudOutbox, async () => {
-      const changed = await db.diaryEntries.update(id, { content, images, updatedAt: changedAt })
-      if (changed > 0) await db.cloudOutbox.put(marker)
+    await db.diaryEntries.update(id, { content, images, updatedAt: Date.now() })
+  },
+
+  async pendingCloudChanges(limit = 100) {
+    const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)))
+    const tableByEntityType = {
+      diaryEntry: 'diaryEntries',
+      diaryDay: 'diaryDays',
+      diaryStamp: 'diaryStamps',
+      diaryPreset: 'diaryPresets',
+      healthProfile: 'healthProfile',
+      healthFood: 'healthFoods',
+      healthIntake: 'healthIntakes',
+      healthMeal: 'healthMeals',
+      healthSleep: 'healthSleeps',
+      healthTraining: 'healthTrainings',
+      healthMeasurement: 'healthMeasurements',
+      financeEntry: 'financeEntries',
+      schedule: 'schedules',
+    } as const
+    return db.transaction('r', db.tables, async () => {
+      const markers = await db.cloudOutbox.orderBy('changedAt').limit(safeLimit).toArray()
+      const changes = []
+      for (const marker of markers) {
+        const tableName = tableByEntityType[marker.entityType]
+        const record = marker.operation === 'delete'
+          ? null
+          : await db.table(tableName).get(marker.entityId) ?? null
+        changes.push({ marker, record })
+      }
+      return changes
     })
   },
 
@@ -151,7 +176,7 @@ export const dexieStore: DiaryStore = {
       const result = []
       for (const marker of markers.slice(0, safeLimit)) {
         const record = await db.diaryEntries.get(marker.entityId)
-        if (record) result.push({ marker, record })
+        result.push({ marker, record: record ?? null })
       }
       return result
     })

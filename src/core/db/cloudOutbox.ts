@@ -1,7 +1,21 @@
 import { newId } from '@/core/utils/id'
 import type { DiaryEntry } from './schema'
 
-export type CloudOutboxEntityType = 'diaryEntry'
+export type CloudOutboxEntityType =
+  | 'diaryEntry'
+  | 'diaryDay'
+  | 'diaryStamp'
+  | 'diaryPreset'
+  | 'healthProfile'
+  | 'healthFood'
+  | 'healthIntake'
+  | 'healthMeal'
+  | 'healthSleep'
+  | 'healthTraining'
+  | 'healthMeasurement'
+  | 'financeEntry'
+  | 'schedule'
+export type CloudOutboxOperation = 'upsert' | 'delete'
 
 export interface CloudOutboxMarker {
   /** Stable row key: one pending marker per entity, so repeated edits coalesce. */
@@ -10,17 +24,23 @@ export interface CloudOutboxMarker {
   entityId: string
   changeId: string
   changedAt: number
+  operation: CloudOutboxOperation
 }
 
-export interface PendingCloudEntryChange {
+export interface PendingCloudChange {
   marker: CloudOutboxMarker
-  record: DiaryEntry
+  record: unknown | null
+}
+
+export interface PendingCloudEntryChange extends PendingCloudChange {
+  record: DiaryEntry | null
 }
 
 export function createCloudOutboxMarker(
   entityType: CloudOutboxEntityType,
   entityId: string,
   changedAt: number,
+  operation: CloudOutboxOperation = 'upsert',
 ): CloudOutboxMarker {
   return {
     key: `${entityType}:${entityId}`,
@@ -28,5 +48,6 @@ export function createCloudOutboxMarker(
     entityId,
     changeId: newId(),
     changedAt,
+    operation,
   }
 }

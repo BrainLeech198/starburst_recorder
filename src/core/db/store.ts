@@ -24,7 +24,7 @@ import type {
   HealthTraining,
   ScheduleItem,
 } from './schema'
-import type { PendingCloudEntryChange } from './cloudOutbox'
+import type { PendingCloudChange, PendingCloudEntryChange } from './cloudOutbox'
 
 /** 一块数据的导入结果：一共多少条、其中多少条覆盖了库里已有的 */
 export interface SectionCount {
@@ -240,6 +240,8 @@ export interface DiaryStore {
   entryByCode(code: string): Promise<DiaryEntry | undefined>
   createEntry(dateKey: string): Promise<DiaryEntry>
   updateContent(id: string, content: string, images: DiaryImage[]): Promise<void>
+  /** Pending local entities across all structured database tables. */
+  pendingCloudChanges(limit?: number): Promise<PendingCloudChange[]>
   /** Pending diary content writes; one latest snapshot per record, loaded consistently with its marker. */
   pendingCloudEntryChanges(limit?: number): Promise<PendingCloudEntryChange[]>
   /** Removes a marker only if it still represents the acknowledged change. */

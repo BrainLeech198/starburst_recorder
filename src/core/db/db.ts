@@ -1,5 +1,5 @@
 import Dexie from 'dexie'
-import type { EntityTable } from 'dexie'
+import type { DBCore, DBCoreMutateRequest, EntityTable, Middleware } from 'dexie'
 import { newCode } from '@/core/utils/id'
 import { migrateScheduleCheckIns } from './migrateScheduleCheckIns'
 import type {
@@ -18,6 +18,7 @@ import type {
   ScheduleItem,
 } from './schema'
 import type { CloudOutboxMarker } from './cloudOutbox'
+import { createCloudOutboxMarker, type CloudOutboxEntityType } from './cloudOutbox'
 
 export const db = new Dexie('starburst') as Dexie & {
   diaryEntries: EntityTable<DiaryEntry, 'id'>
@@ -280,3 +281,88 @@ db.version(21)
 db.version(22).stores({
   cloudOutbox: 'key, changedAt, entityType, entityId',
 })
+
+const CLOUD_TRACKED_TABLES: Array<{
+  table: string
+  entityType: CloudOutboxEntityType
+  keyField: string
+}> = [
+  { table: 'diaryEntries', entityType: 'diaryEntry', keyField: 'id' },
+  { table: 'diaryDays', entityType: 'diaryDay', keyField: 'dateKey' },
+  { table: 'diaryStamps', entityType: 'diaryStamp', keyField: 'id' },
+  { table: 'diaryPresets', entityType: 'diaryPreset', keyField: 'id' },
+  { table: 'healthProfile', entityType: 'healthProfile', keyField: 'id' },
+  { table: 'healthFoods', entityType: 'healthFood', keyField: 'id' },
+  { table: 'healthIntakes', entityType: 'healthIntake', keyField: 'id' },
+  { table: 'healthMeals', entityType: 'healthMeal', keyField: 'id' },
+  { table: 'healthSleeps', entityType: 'healthSleep', keyField: 'id' },
+  { table: 'healthTrainings', entityType: 'healthTraining', keyField: 'id' },
+  { table: 'healthMeasurements', entityType: 'healthMeasurement', keyField: 'dateKey' },
+  { table: 'financeEntries', entityType: 'financeEntry', keyField: 'id' },
+  { table: 'schedules', entityType: 'schedule', keyField: 'id' },
+]
+
+db.use({
+  stack: 'dbcore',
+  name: 'cloud-outbox-transaction-scope',
+  create(downlevelDatabase) {
+    return {
+      ...downlevelDatabase,
+      transaction(stores, mode, options) {
+        const tracksUserData = stores.some((name) => CLOUD_TRACKED_TABLES.some((item) => item.table === name))
+        if (mode !== 'readwrite' || !tracksUserData || stores.includes('cloudOutbox')) {
+          return downlevelDatabase.transaction(stores, mode, options)
+        }
+        return downlevelDatabase.transaction([...stores, 'cloudOutbox'], mode, options)
+      },
+      table(name) {
+        const table = downlevelDatabase.table(name)
+        const tracked = CLOUD_TRACKED_TABLES.find((item) => item.table === name)
+        if (!tracked) return table
+
+        return {
+          ...table,
+          async mutate(request: DBCoreMutateRequest) {
+            let keys: unknown[]
+            let operation: 'upsert' | 'delete' = 'upsert'
+            if (request.type === 'delete') {
+              keys = request.keys
+              operation = 'delete'
+            } else if (request.type === 'deleteRange') {
+              const rows = await table.query({
+                trans: request.trans,
+                values: true,
+                query: { index: table.schema.primaryKey, range: request.range },
+              })
+              keys = rows.result.map((row) => table.schema.primaryKey.extractKey?.(row))
+              operation = 'delete'
+            } else if (request.type === 'put' && request.updates?.keys) {
+              keys = request.updates.keys
+            } else {
+              const explicitKeys = request.keys ?? []
+              keys = request.values.map((value, index) =>
+                explicitKeys[index] ?? table.schema.primaryKey.extractKey?.(value),
+              )
+            }
+
+            const response = await table.mutate(request)
+            const failed = new Set(Object.keys(response.failures ?? {}).map(Number))
+            const markers = [...new Set(keys
+              .filter((key, index) => key !== undefined && !failed.has(index))
+              .map((key) => String(key)))].map((entityId) =>
+              createCloudOutboxMarker(tracked.entityType, entityId, Date.now(), operation),
+            )
+            if (markers.length > 0) {
+              await downlevelDatabase.table('cloudOutbox').mutate({
+                type: 'put',
+                trans: request.trans,
+                values: markers,
+              })
+            }
+            return response
+          },
+        }
+      },
+    }
+  },
+} satisfies Middleware<DBCore>)

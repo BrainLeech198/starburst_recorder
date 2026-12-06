@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createCloudOutboxMarker } from './cloudOutbox'
 import type { DiaryEntry } from './schema'
 
 const require = createRequire(import.meta.url)
@@ -39,6 +38,8 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'starburst-outbox-'))
   database = createDatabase(join(dir, 'test.sqlite'))
   call('insertEntry', entry)
+  const initial = call<Array<{ marker: { key: string; changeId: string } }>>('pendingCloudEntryChanges', 100)
+  for (const change of initial) call('acknowledgeCloudChange', change.marker.key, change.marker.changeId)
 })
 
 afterEach(() => {
@@ -48,14 +49,12 @@ afterEach(() => {
 
 describe('SQLite cloud outbox', () => {
   it('coalesces edits and only acknowledges the current change id', () => {
-    const firstMarker = createCloudOutboxMarker('diaryEntry', entry.id, 10)
-    call('updateContent', entry.id, 'first edit', [], firstMarker)
+    call('updateContent', entry.id, 'first edit', [])
     const first = call<Array<{ marker: { key: string; changeId: string }; record: DiaryEntry }>>(
       'pendingCloudEntryChanges', 100,
     )[0]
 
-    const latestMarker = createCloudOutboxMarker('diaryEntry', entry.id, 20)
-    call('updateContent', entry.id, 'latest edit', [], latestMarker)
+    call('updateContent', entry.id, 'latest edit', [])
     const pending = call<Array<{ marker: { key: string; changeId: string }; record: DiaryEntry }>>(
       'pendingCloudEntryChanges', 100,
     )
@@ -63,23 +62,45 @@ describe('SQLite cloud outbox', () => {
     expect(pending).toHaveLength(1)
     expect(pending[0].record.content).toBe('latest edit')
     expect(call<boolean>('acknowledgeCloudChange', first.marker.key, first.marker.changeId)).toBe(false)
-    expect(call<boolean>('acknowledgeCloudChange', latestMarker.key, latestMarker.changeId)).toBe(true)
+    expect(call<boolean>('acknowledgeCloudChange', pending[0].marker.key, pending[0].marker.changeId)).toBe(true)
     expect(call('pendingCloudEntryChanges', 100)).toEqual([])
   })
 
   it('rolls back the diary edit if inserting the outbox marker fails', () => {
-    const marker = createCloudOutboxMarker('diaryEntry', entry.id, 10)
     const direct = new DatabaseSync(database.file)
     direct.exec(`CREATE TRIGGER reject_outbox BEFORE INSERT ON cloudOutbox
       BEGIN SELECT RAISE(ABORT, 'queue write failed'); END`)
 
     try {
-      expect(() => call('updateContent', entry.id, 'must roll back', [], marker))
+      expect(() => call('updateContent', entry.id, 'must roll back', []))
         .toThrow('queue write failed')
       expect(call<DiaryEntry>('entryByCode', entry.code).content).toBe('old content')
       expect(call('pendingCloudEntryChanges', 100)).toEqual([])
     } finally {
       direct.close()
     }
+  })
+
+  it('preserves a hard-delete marker after the record has been purged', () => {
+    call('purgeEntry', entry.id)
+    const pending = call<Array<{ marker: { operation: string }; record: DiaryEntry | null }>>(
+      'pendingCloudEntryChanges', 100,
+    )
+    expect(pending).toHaveLength(1)
+    expect(pending[0].marker.operation).toBe('delete')
+    expect(pending[0].record).toBeNull()
+  })
+
+  it('reads the current snapshot of non-diary entities', () => {
+    call('setWeather', '2026-12-05', 'rain')
+    const pending = call<Array<{ marker: { entityType: string }; record: { dateKey: string; weather: string } }>>(
+      'pendingCloudChanges', 100,
+    )
+
+    expect(pending).toHaveLength(1)
+    expect(pending[0]).toMatchObject({
+      marker: { entityType: 'diaryDay', entityId: '2026-12-05', operation: 'upsert' },
+      record: { dateKey: '2026-12-05', weather: 'rain' },
+    })
   })
 })

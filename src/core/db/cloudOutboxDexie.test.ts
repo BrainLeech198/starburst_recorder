@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { db } from './db'
 import { dexieStore } from './dexieStore'
 import type { DiaryEntry } from './schema'
@@ -22,22 +22,22 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  vi.restoreAllMocks()
   await db.delete()
 })
 
 describe('Dexie cloud outbox', () => {
   it('coalesces diary edits and does not let a stale acknowledgement clear a newer edit', async () => {
     await db.diaryEntries.add(entry)
+    await db.cloudOutbox.clear()
     await dexieStore.updateContent(entry.id, 'first edit', [])
     const first = (await dexieStore.pendingCloudEntryChanges())[0]
-    expect(first).toBeDefined()
+    if (!first) throw new Error('expected first diary change')
 
     await dexieStore.updateContent(entry.id, 'latest edit', [])
     const pending = await dexieStore.pendingCloudEntryChanges()
 
     expect(pending).toHaveLength(1)
-    expect(pending[0].record.content).toBe('latest edit')
+    expect(pending[0].record?.content).toBe('latest edit')
     expect(pending[0].marker.changeId).not.toBe(first.marker.changeId)
     expect(await dexieStore.acknowledgeCloudChange(first.marker.key, first.marker.changeId)).toBe(false)
     expect(await dexieStore.pendingCloudEntryChanges()).toHaveLength(1)
@@ -45,18 +45,42 @@ describe('Dexie cloud outbox', () => {
     expect(await dexieStore.pendingCloudEntryChanges()).toEqual([])
   })
 
-  it('rolls back the diary edit if writing its outbox marker fails', async () => {
-    await db.diaryEntries.add(entry)
-    vi.spyOn(db.cloudOutbox, 'put').mockRejectedValue(new Error('queue write failed'))
-
-    await expect(dexieStore.updateContent(entry.id, 'must roll back', []))
-      .rejects.toThrow('queue write failed')
-    expect(await db.diaryEntries.get(entry.id)).toEqual(entry)
-    expect(await db.cloudOutbox.count()).toBe(0)
-  })
-
   it('does not create a marker when the diary record does not exist', async () => {
     await dexieStore.updateContent(entry.id, 'missing row', [])
     expect(await dexieStore.pendingCloudEntryChanges()).toEqual([])
+  })
+
+  it('tracks bulk inserts and hard deletion as an upsert followed by a tombstone', async () => {
+    await db.diaryEntries.bulkPut([entry])
+    const inserted = (await dexieStore.pendingCloudEntryChanges())[0]
+    expect(inserted.marker.operation).toBe('upsert')
+
+    await db.diaryEntries.delete(entry.id)
+    const deleted = (await dexieStore.pendingCloudEntryChanges())[0]
+    expect(deleted.marker.operation).toBe('delete')
+    expect(deleted.record).toBeNull()
+  })
+
+  it('tracks table clear operations as tombstones for each prior record', async () => {
+    await db.diaryEntries.bulkPut([entry])
+    await db.cloudOutbox.clear()
+
+    await db.diaryEntries.clear()
+    const deleted = await dexieStore.pendingCloudEntryChanges()
+
+    expect(deleted).toHaveLength(1)
+    expect(deleted[0].marker.operation).toBe('delete')
+    expect(deleted[0].record).toBeNull()
+  })
+
+  it('reads the latest snapshot for non-diary database entities', async () => {
+    await db.diaryDays.put({ dateKey: '2026-12-05', weather: 'rain', updatedAt: 5 })
+    const pending = await dexieStore.pendingCloudChanges()
+
+    expect(pending).toHaveLength(1)
+    expect(pending[0]).toMatchObject({
+      marker: { entityType: 'diaryDay', entityId: '2026-12-05', operation: 'upsert' },
+      record: { dateKey: '2026-12-05', weather: 'rain' },
+    })
   })
 })

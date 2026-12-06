@@ -27,7 +27,8 @@ const SCHEMA = `
     entityType TEXT NOT NULL,
     entityId TEXT NOT NULL,
     changeId TEXT NOT NULL,
-    changedAt INTEGER NOT NULL
+    changedAt INTEGER NOT NULL,
+    operation TEXT NOT NULL DEFAULT 'upsert'
   );
   CREATE INDEX IF NOT EXISTS idx_cloud_outbox_type_time ON cloudOutbox(entityType, changedAt);
 
@@ -1065,13 +1066,73 @@ function createDatabase(file) {
   if (!financeColumns.has('time'))
     db.exec("ALTER TABLE financeEntries ADD COLUMN time TEXT NOT NULL DEFAULT '00:00:00'")
   if (!financeColumns.has('photo')) db.exec('ALTER TABLE financeEntries ADD COLUMN photo TEXT')
+  const outboxColumns = new Set(db.prepare('PRAGMA table_info(cloudOutbox)').all().map((row) => row.name))
+  if (!outboxColumns.has('operation')) {
+    db.exec("ALTER TABLE cloudOutbox ADD COLUMN operation TEXT NOT NULL DEFAULT 'upsert'")
+  }
   // 旧记录补上 7 位短编号；新记录写入时自己带
   const fillCode = "substr(lower(hex(randomblob(4))), 1, 7)"
   db.exec(`UPDATE healthFoods SET code = ${fillCode} WHERE code IS NULL OR code = ''`)
   db.exec(`UPDATE healthIntakes SET code = ${fillCode} WHERE code IS NULL OR code = ''`)
   db.exec(`UPDATE diaryStamps SET code = ${fillCode} WHERE code IS NULL OR code = ''`)
   db.exec(`UPDATE financeEntries SET code = ${fillCode} WHERE code IS NULL OR code = ''`)
+
+  const trackedTables = [
+    ['diaryEntries', 'diaryEntry', 'id'],
+    ['diaryDays', 'diaryDay', 'dateKey'],
+    ['diaryStamps', 'diaryStamp', 'id'],
+    ['diaryPresets', 'diaryPreset', 'id'],
+    ['healthProfile', 'healthProfile', 'id'],
+    ['healthFoods', 'healthFood', 'id'],
+    ['healthIntakes', 'healthIntake', 'id'],
+    ['healthMeals', 'healthMeal', 'id'],
+    ['healthSleeps', 'healthSleep', 'id'],
+    ['healthTrainings', 'healthTraining', 'id'],
+    ['healthMeasurements', 'healthMeasurement', 'dateKey'],
+    ['financeEntries', 'financeEntry', 'id'],
+    ['schedules', 'schedule', 'id'],
+  ]
+  for (const [table, entityType, keyColumn] of trackedTables) {
+    const key = (row) => `'${entityType}:' || CAST(${row}.${keyColumn} AS TEXT)`
+    const entityId = (row) => `CAST(${row}.${keyColumn} AS TEXT)`
+    for (const action of ['INSERT', 'UPDATE', 'DELETE']) {
+      const row = action === 'DELETE' ? 'OLD' : 'NEW'
+      const operation = action === 'DELETE' ? 'delete' : 'upsert'
+      const changedAt = `COALESCE(${row}.updatedAt, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER))`
+      const trigger = `cloud_outbox_${table}_${action.toLowerCase()}`
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS ${trigger}
+        AFTER ${action} ON ${table}
+        BEGIN
+          INSERT INTO cloudOutbox (key, entityType, entityId, changeId, changedAt, operation)
+          VALUES (${key(row)}, '${entityType}', ${entityId(row)}, lower(hex(randomblob(16))), ${changedAt}, '${operation}')
+          ON CONFLICT(key) DO UPDATE SET
+            entityType = excluded.entityType,
+            entityId = excluded.entityId,
+            changeId = excluded.changeId,
+            changedAt = excluded.changedAt,
+            operation = excluded.operation;
+        END;
+      `)
+    }
+  }
   db.exec('PRAGMA user_version = 9')
+
+  const cloudRecordReaders = {
+    diaryEntry: [db.prepare('SELECT * FROM diaryEntries WHERE id = ?'), entryRow],
+    diaryDay: [db.prepare('SELECT * FROM diaryDays WHERE dateKey = ?'), dayRow],
+    diaryStamp: [db.prepare('SELECT * FROM diaryStamps WHERE id = ?'), stampRow],
+    diaryPreset: [db.prepare('SELECT * FROM diaryPresets WHERE id = ?'), presetRow],
+    healthProfile: [db.prepare('SELECT * FROM healthProfile WHERE id = ?'), profileRow],
+    healthFood: [db.prepare('SELECT * FROM healthFoods WHERE id = ?'), foodRow],
+    healthIntake: [db.prepare('SELECT * FROM healthIntakes WHERE id = ?'), intakeRow],
+    healthMeal: [db.prepare('SELECT * FROM healthMeals WHERE id = ?'), mealRow],
+    healthSleep: [db.prepare('SELECT * FROM healthSleeps WHERE id = ?'), sleepRow],
+    healthTraining: [db.prepare('SELECT * FROM healthTrainings WHERE id = ?'), trainingRow],
+    healthMeasurement: [db.prepare('SELECT * FROM healthMeasurements WHERE dateKey = ?'), measurementRow],
+    financeEntry: [db.prepare('SELECT * FROM financeEntries WHERE id = ?'), financeRow],
+    schedule: [db.prepare('SELECT * FROM schedules WHERE id = ?'), scheduleRow],
+  }
 
   const q = {
     entriesOfDay: db.prepare(
@@ -1087,19 +1148,13 @@ function createDatabase(file) {
       'UPDATE diaryEntries SET content = ?, images = ?, updatedAt = ? WHERE id = ?',
     ),
     pendingCloudEntryChanges: db.prepare(
-      `SELECT o.key AS outboxKey, o.entityType, o.entityId, o.changeId, o.changedAt,
+      `SELECT o.key AS outboxKey, o.entityType, o.entityId, o.changeId, o.changedAt, o.operation,
               e.id, e.code, e.dateKey, e.createdAt, e.updatedAt, e.content, e.images, e.tags, e.deletedAt
-       FROM cloudOutbox o JOIN diaryEntries e ON e.id = o.entityId
+       FROM cloudOutbox o LEFT JOIN diaryEntries e ON e.id = o.entityId
        WHERE o.entityType = 'diaryEntry' ORDER BY o.changedAt ASC LIMIT ?`,
     ),
-    upsertCloudOutbox: db.prepare(
-      `INSERT INTO cloudOutbox (key, entityType, entityId, changeId, changedAt)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET
-         entityType = excluded.entityType,
-         entityId = excluded.entityId,
-         changeId = excluded.changeId,
-         changedAt = excluded.changedAt`,
+    pendingCloudChanges: db.prepare(
+      'SELECT key, entityType, entityId, changeId, changedAt, operation FROM cloudOutbox ORDER BY changedAt ASC LIMIT ?',
     ),
     acknowledgeCloudChange: db.prepare(
       'DELETE FROM cloudOutbox WHERE key = ? AND changeId = ?',
@@ -2369,32 +2424,19 @@ function createDatabase(file) {
     briefEntriesOfDay: (dateKey) => q.briefEntriesOfDay.all(dateKey).map(entryBriefRow),
     entryByCode: (code) => entryRow(q.entryByCode.get(code)),
     insertEntry,
-    updateContent: (id, content, images, marker) => {
-      const changedAt = Number(marker?.changedAt)
-      if (
-        marker?.entityType !== 'diaryEntry' ||
-        marker.entityId !== id ||
-        marker.key !== `diaryEntry:${id}` ||
-        typeof marker.changeId !== 'string' ||
-        marker.changeId === '' ||
-        !Number.isSafeInteger(changedAt)
-      ) {
-        throw new Error('invalid_cloud_outbox_marker')
-      }
-      db.exec('BEGIN IMMEDIATE')
-      try {
-        const result = q.updateContent.run(String(content ?? ''), imagesText(images), changedAt, id)
-        if (Number(result.changes) > 0) {
-          q.upsertCloudOutbox.run(
-            String(marker.key), String(marker.entityType), String(marker.entityId),
-            String(marker.changeId), changedAt,
-          )
+    updateContent: (id, content, images) => {
+      q.updateContent.run(String(content ?? ''), imagesText(images), Date.now(), id)
+    },
+    pendingCloudChanges: (limit) => {
+      const safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limit) || 100)))
+      return q.pendingCloudChanges.all(safeLimit).map((marker) => {
+        const reader = cloudRecordReaders[marker.entityType]
+        const row = marker.operation === 'delete' || !reader ? null : reader[0].get(marker.entityId)
+        return {
+          marker,
+          record: row ? reader[1](row) : null,
         }
-        db.exec('COMMIT')
-      } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
-      }
+      })
     },
     pendingCloudEntryChanges: (limit) => {
       const safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limit) || 100)))
@@ -2405,8 +2447,9 @@ function createDatabase(file) {
           entityId: row.entityId,
           changeId: row.changeId,
           changedAt: row.changedAt,
+          operation: row.operation,
         },
-        record: entryRow(row),
+        record: row.id == null ? null : entryRow(row),
       }))
     },
     acknowledgeCloudChange: (key, changeId) =>
