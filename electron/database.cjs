@@ -2205,7 +2205,7 @@ function createDatabase(file) {
    * 覆盖数按导入前这个 id（或这一天）在不在库里算。
    * replace 为 true 时先清空本次涉及的块，再写回（快照替换）。
    */
-  function writeSections(data, replace = false) {
+  function writeSections(data, replace = false, cloudApply = null) {
     const diary = data && typeof data === 'object' ? data.diary : null
     const schedule = data && typeof data === 'object' ? data.schedule : null
     const health = data && typeof data === 'object' ? data.health : null
@@ -2338,6 +2338,51 @@ function createDatabase(file) {
             item.updatedAt,
             item.deletedAt ?? null,
           )
+        }
+      }
+      if (cloudApply) {
+        const deleteTargets = {
+          diaryEntry: ['diaryEntries', 'id'],
+          diaryDay: ['diaryDays', 'dateKey'],
+          diaryStamp: ['diaryStamps', 'id'],
+          diaryPreset: ['diaryPresets', 'id'],
+          healthProfile: ['healthProfile', 'id'],
+          healthFood: ['healthFoods', 'id'],
+          healthIntake: ['healthIntakes', 'id'],
+          healthMeal: ['healthMeals', 'id'],
+          healthSleep: ['healthSleeps', 'id'],
+          healthTraining: ['healthTrainings', 'id'],
+          healthMeasurement: ['healthMeasurements', 'dateKey'],
+          financeEntry: ['financeEntries', 'id'],
+          schedule: ['schedules', 'id'],
+        }
+        const remove = new Map()
+        for (const item of cloudApply.deletes) {
+          if (!item || typeof item.entityId !== 'string' || item.entityId.length === 0) {
+            throw new Error('invalid cloud sync delete')
+          }
+          const target = deleteTargets[item.entityType]
+          if (!target) throw new Error('invalid cloud sync entity type')
+          const [table] = target
+          if (!remove.has(table)) remove.set(table, [])
+          remove.get(table).push(item.entityId)
+        }
+        for (const [table, ids] of remove) {
+          const target = Object.values(deleteTargets).find(([name]) => name === table)
+          const column = target[1]
+          const statement = db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`)
+          for (const id of ids) statement.run(id)
+        }
+        const clearOutbox = db.prepare('DELETE FROM cloudOutbox WHERE key = ?')
+        if (cloudApply.clearAll) {
+          db.exec('DELETE FROM cloudOutbox')
+        } else {
+          for (const key of new Set(cloudApply.outboxKeysToClear)) {
+            if (typeof key !== 'string' || key.length === 0 || key.length > 512) {
+              throw new Error('invalid cloud sync outbox key')
+            }
+            clearOutbox.run(key)
+          }
         }
       }
       db.exec('COMMIT')
@@ -2656,6 +2701,13 @@ function createDatabase(file) {
       return [...map.values()].sort((a, b) => a.dateKey.localeCompare(b.dateKey))
     },
     importSections: (data) => writeSections(data),
+    applyCloudSyncChanges: (data, deletes, outboxKeysToClear) => writeSections(data, false, {
+      deletes: Array.isArray(deletes) ? deletes : [],
+      outboxKeysToClear: Array.isArray(outboxKeysToClear) ? outboxKeysToClear : [],
+    }),
+    replaceCloudSyncSections: (data) => writeSections(data, true, {
+      deletes: [], outboxKeysToClear: [], clearAll: true,
+    }),
     replaceSections: (data) => writeSections(data, true),
     importBackup: (data) => writeSections({ diary: data }),
     clearDiaryData: () =>

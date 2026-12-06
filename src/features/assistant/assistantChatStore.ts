@@ -12,7 +12,7 @@
  * 另一边立刻看到。每段会话最多留 60 条，不会把 localStorage 撑爆。
  */
 import type { AssistantQuestion, AssistantStep } from './assistantAgent'
-import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
+import { clearLocalCloudChange, markLocalCloudChange } from '@/core/db/localCloudOutbox'
 import { describeAction, type AssistantAction } from './assistantActionBuild'
 import type { TokenUsage } from './assistantContext'
 import { translate } from '@/shared/i18n/context'
@@ -501,14 +501,17 @@ function trimSessions(extraKeep: string[] = []) {
   sessions = kept
 }
 
-function persist() {
+function persist(trackCloudChanges = true) {
   const store = storage()
-  if (!store) return
+  if (!store) return false
   try {
-    markLocalCloudChange(SESSIONS_KEY, 'upsert', store)
+    if (trackCloudChanges) markLocalCloudChange(SESSIONS_KEY, 'upsert', store)
     store.setItem(SESSIONS_KEY, JSON.stringify({ current: currentId, sessions }))
+    if (!trackCloudChanges) clearLocalCloudChange(SESSIONS_KEY, store)
+    return true
   } catch {
     // 配额满或隐私模式：对话不存档，但这一轮照常能用
+    return false
   }
 }
 
@@ -556,14 +559,16 @@ export interface ChatImportStats {
 export function importChatSessions(
   incoming: ChatSession[],
   mode: 'merge' | 'replace',
+  options: { trackCloudChanges?: boolean } = {},
 ): ChatImportStats {
+  const trackCloudChanges = options.trackCloudChanges !== false
   const list = incoming.slice(0, MAX_SESSIONS)
   if (mode === 'replace') {
     stopAllAssistantRuns()
     sessions = list
     currentId = list[0]?.id ?? ''
     ensureCurrent()
-    persist()
+    if (!persist(trackCloudChanges) && !trackCloudChanges) throw new Error('assistant_storage_unavailable')
     notify()
     return { added: list.length, updated: 0, skipped: 0 }
   }
@@ -590,7 +595,7 @@ export function importChatSessions(
   if (!sessions.some((session) => session.id === currentId)) currentId = sessions[0]?.id ?? ''
   ensureCurrent()
   trimSessions()
-  persist()
+  if (!persist(trackCloudChanges) && !trackCloudChanges) throw new Error('assistant_storage_unavailable')
   notify()
   return { added, updated, skipped }
 }

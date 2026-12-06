@@ -60,6 +60,8 @@ export const WRITE_METHODS = new Set([
   'importBackup',
   'importSections',
   'replaceSections',
+  'replaceCloudSyncSections',
+  'applyCloudSyncChanges',
   'clearDiaryData',
   'clearHealthData',
   'clearFinanceData',

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   PREF_KEYS,
+  applyCloudPrefs,
   applyPrefs,
   exportPrefs,
   prefsContainSecrets,
@@ -8,6 +9,7 @@ import {
   readPrefs,
   splitPrefs,
 } from './userPrefs'
+import { markLocalCloudChange, pendingLocalCloudChanges } from '@/core/db/localCloudOutbox'
 
 /** 最小可用的 Storage 替身：Node 环境没有 localStorage，行为够测就够了 */
 function fakeStorage(initial: Record<string, string> = {}) {
@@ -73,6 +75,19 @@ describe('exportPrefs', () => {
     store.clear()
     expect(applyPrefs(snapshot, 'merge')).toBe(1)
     expect(store.dump()).toEqual({ sb_home_brand_hidden: '1' })
+  })
+
+  it('应用云端偏好时不留下需要反向上传的 outbox 标记', () => {
+    const store = fakeStorage({ sb_locale: 'zh' })
+    install(store)
+    markLocalCloudChange('sb_locale', 'upsert', store)
+    expect(pendingLocalCloudChanges(PREF_KEYS, store)).toHaveLength(1)
+
+    expect(applyCloudPrefs({ sb_locale: 'ja', sb_home_brand_hidden: null })).toBe(2)
+    expect(store.getItem('sb_locale')).toBe('ja')
+    expect(store.getItem('sb_home_brand_hidden')).toBeNull()
+    expect(pendingLocalCloudChanges(PREF_KEYS, store)).toEqual([])
+    expect(() => applyCloudPrefs({ private_token: 'nope' })).toThrow('not_allowed')
   })
 })
 

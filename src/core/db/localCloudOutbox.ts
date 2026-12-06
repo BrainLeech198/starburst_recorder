@@ -75,3 +75,9 @@ export function acknowledgeLocalCloudChange(
     return false
   }
 }
+
+/** Clear an inbound remote change marker before it can be echoed back as a local edit. */
+export function clearLocalCloudChange(key: string, storage = getStorage()): void {
+  if (!storage) return
+  storage.removeItem(`${MARKER_PREFIX}${encodeURIComponent(key)}`)
+}

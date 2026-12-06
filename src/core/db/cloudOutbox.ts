@@ -17,6 +17,12 @@ export type CloudOutboxEntityType =
   | 'schedule'
 export type CloudOutboxOperation = 'upsert' | 'delete'
 
+/** A remotely confirmed hard delete to apply in the local database transaction. */
+export interface CloudOutboxDelete {
+  entityType: CloudOutboxEntityType
+  entityId: string
+}
+
 export interface CloudOutboxMarker {
   /** Stable row key: one pending marker per entity, so repeated edits coalesce. */
   key: string

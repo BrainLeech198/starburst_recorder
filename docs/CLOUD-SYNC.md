@@ -1,6 +1,6 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 支持 OTP 模拟、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。App 设置页已接入显式启用、模拟 OTP 登录、安全凭据存储、设备/恢复点列表、手动完整 ZIP 上传与校验下载及安全恢复。自动同步协调器、主源切换 UI 与分支选择尚未完成。所有云端路由仍只允许本地模式，真实短信、B2 账户与生产 Cron 尚未配置。真实用户数据不得进入当前试点。
+> 状态：本地 Worker 支持 OTP 模拟、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。App 主设备可自动推送，副设备已有有界下载、ZIP 校验、分支合并规划、应用前导出本机 ZIP，以及 SQLite/IndexedDB 事务写入能力；设置页的副设备检查、分支选择、保存确认与应用入口尚未接入。所有云端路由仍只允许本地模式，真实短信、B2 账户与生产 Cron 尚未配置。真实用户数据不得进入当前试点。
 > 更新：2026-12-06
 
 ## 1. 当前架构与文件边界
@@ -19,6 +19,11 @@
 | `src/features/cloudSync/cloudBackupData.ts` | 从本机数据库、偏好白名单和助手会话采集完整 `BackupPayload`，不发起网络请求 |
 | `src/features/cloudSync/cloudSyncOutbox.ts` | 合并读取 SQLite/Dexie 与 localStorage 待同步项，并按变更 ID 确认 |
 | `src/features/cloudSync/cloudSyncChangeArchive.ts` | 将 outbox 批次编码为带版本信封的 ZIP；图片沿用 ZIP 媒体文件，不内联到请求 JSON |
+| `src/features/cloudSync/cloudSyncPush.ts` | 校验主设备、代次和 revision，按批上传并只确认服务器完成的变化 |
+| `src/features/cloudSync/cloudSyncPull.ts` | 有界下载连续批次并校验 ZIP、分块与 revision 信封；识别本机同记录待同步分支 |
+| `src/features/cloudSync/cloudSyncMerge.ts` | 生成纯数据合并计划；重复记录要求选择本机或云端，支持数据、删除、偏好和助手会话 |
+| `src/features/cloudSync/cloudSyncApply.ts` | 导出完整本机 ZIP 并等待保存确认后，才允许进入应用回调 |
+| `src/features/cloudSync/cloudSyncLocalApply.ts` | 在数据库事务中应用云端改动并清理回声 outbox；偏好和助手数据走本机存储适配器 |
 | `src/core/db/cloudOutbox.ts` | 本地待同步标记契约；每条记录最多一条标记，上传载荷读取当前本机记录 |
 | `worker/cloud-sync/src/index.js` | 精确 Origin 白名单、CORS 预检和 Worker 路由；CORS 不替代 Bearer 会话认证 |
 | `worker/cloud-sync/migrations/` | D1 正向迁移 |
@@ -37,7 +42,7 @@
 后续目标：App 本机数据库 → 持久化 outbox / ZIP → CloudSyncProvider → Cloudflare Worker → D1 元数据 + 私有 B2 完整 ZIP 对象
 ```
 
-当前 Worker 支持完整 ZIP 恢复点，以及独立增量 ZIP 批次的上传、账户范围索引、版本连续性检查、清单读取和对象流式下载。增量对象不会进入七个恢复槽或回收站；批次断档或遇到完整快照造成的版本跳跃时，接口要求客户端先比较完整恢复点。App 侧 ZIP 格式及图片封装已定义，自动协调器仍待接入。App 传输客户端负责 HTTP 协议和分块校验，ZIP 读取器从 `ReadableStream` 解析并校验 CRC/manifest；`cloudSyncRestore.ts` 会先生成包含全部分区的本机 ZIP，再运行写入回调。云同步设置页已连接此安全闸、全分区替换导入和回收站恢复：安卓 SAF 明确报告写入完成时可继续；浏览器仅启动下载、iOS 仅完成分享时，用户必须确认已保存本机快照；用户取消、ZIP 无法校验或包含无法读取记录时都不写入。数据库结构化分区使用同一事务替换，助手会话和偏好在随后独立写入，因跨 SQLite/IndexedDB 与 localStorage 无法组成一个事务；本机全量 ZIP 是恢复前的回滚副本。
+当前 Worker 支持完整 ZIP 恢复点，以及独立增量 ZIP 批次的上传、账户范围索引、版本连续性检查、清单读取和对象流式下载。增量对象不会进入七个恢复槽或回收站；批次断档或遇到完整快照造成的版本跳跃时，接口要求客户端先比较完整恢复点。App 侧主设备自动推送、有限批次下载/校验、同键分支规划和安全应用构件已实现。副设备在写入前必须把完整本机 ZIP 导出到文件；浏览器或分享平台仅启动保存时仍要求用户确认。数据库增量应用会在同一事务内写入记录、硬删除和清理对应 outbox；偏好与助手会话随后写入，不在云端应用时制造反向 outbox。跨 SQLite/IndexedDB 与 localStorage 无法组成同一事务；任何中途失败都不推进同步游标，可从已导出的本机 ZIP 恢复。设置页的副设备工作流尚未接线。
 
 ## 2. 不可破坏的数据安全规则
 

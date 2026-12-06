@@ -1,0 +1,44 @@
+import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
+import { buildBackupZip } from '@/features/diary/diaryBackupArchive'
+import type { BackupZipFile } from '@/features/diary/diaryBackupArchive'
+import type { BackupPayload } from '@/features/diary/diaryBackup'
+import type { SaveOutcome } from '@/platform/saveFile'
+import type { CloudSyncMergePlan } from './cloudSyncMerge'
+
+type ExternalSnapshotOutcome = Extract<SaveOutcome, { kind: 'downloaded' | 'shared' }>
+
+export class CloudSyncApplyGuardError extends Error {
+  constructor(readonly code: 'unresolved_conflicts' | 'snapshot_canceled' | 'snapshot_unconfirmed') {
+    super(code)
+    this.name = 'CloudSyncApplyGuardError'
+  }
+}
+
+export interface CloudSyncApplyDependencies {
+  snapshotName: string
+  exportLocalData: () => Promise<BackupPayload>
+  saveSnapshot: (file: BackupZipFile) => Promise<SaveOutcome>
+  confirmExternalSnapshot?: (outcome: ExternalSnapshotOutcome, filename: string) => Promise<boolean>
+  applyDatabase: (plan: Extract<CloudSyncMergePlan, { status: 'ready' }>) => Promise<unknown>
+  applyLocalStorage: (plan: Extract<CloudSyncMergePlan, { status: 'ready' }>) => Promise<unknown>
+}
+
+/** Save a complete external pre-sync ZIP and require confirmation before mutating local data. */
+export async function applyCloudSyncMergeSafely(
+  plan: CloudSyncMergePlan,
+  dependencies: CloudSyncApplyDependencies,
+) {
+  if (plan.status !== 'ready') throw new CloudSyncApplyGuardError('unresolved_conflicts')
+  const localPayload = await dependencies.exportLocalData()
+  const snapshot = buildBackupZip(localPayload, dependencies.snapshotName, ALL_SECTIONS)
+  const outcome = await dependencies.saveSnapshot(snapshot)
+  if (outcome.kind === 'canceled') throw new CloudSyncApplyGuardError('snapshot_canceled')
+  if (
+    outcome.kind !== 'saved' &&
+    !(await dependencies.confirmExternalSnapshot?.(outcome, snapshot.filename))
+  ) throw new CloudSyncApplyGuardError('snapshot_unconfirmed')
+
+  const database = await dependencies.applyDatabase(plan)
+  const localStorage = await dependencies.applyLocalStorage(plan)
+  return { snapshotFilename: snapshot.filename, snapshotOutcome: outcome, database, localStorage }
+}

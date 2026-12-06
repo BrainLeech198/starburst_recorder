@@ -80,6 +80,23 @@ describe('Dexie cloud outbox', () => {
     expect(deleted[0].record).toBeNull()
   })
 
+  it('applies remote upserts and hard deletes with outbox cleanup in the same transaction', async () => {
+    const removed = { ...entry, id: '01JTESTDIARYENTRY0000000002', code: 'd4e5f6g', content: 'remove' }
+    await db.diaryEntries.bulkPut([entry, removed])
+    await db.cloudOutbox.clear()
+
+    await dexieStore.applyCloudSyncChanges({
+      diary: {
+        entries: [{ ...entry, content: 'remote version', updatedAt: 3 }],
+        stamps: [], days: [], presets: [],
+      },
+    }, [{ entityType: 'diaryEntry', entityId: removed.id }], ['diaryEntry:' + entry.id, 'diaryEntry:' + removed.id])
+
+    expect((await db.diaryEntries.get(entry.id))?.content).toBe('remote version')
+    expect(await db.diaryEntries.get(removed.id)).toBeUndefined()
+    expect(await dexieStore.pendingCloudChanges()).toEqual([])
+  })
+
   it('reads the latest snapshot for non-diary database entities', async () => {
     await db.diaryDays.put({ dateKey: '2026-12-05', weather: 'rain', updatedAt: 5 })
     const pending = await dexieStore.pendingCloudChanges()

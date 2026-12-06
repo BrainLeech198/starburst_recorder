@@ -42,6 +42,7 @@ import { searchRows } from '@/core/search/match'
 import { newCode, newId } from '@/core/utils/id'
 import { formatClock } from '@/core/utils/dateKey'
 import { syncFoodIntakeSnapshot } from './syncFoodIntakeSnapshot'
+import type { CloudOutboxDelete } from './cloudOutbox'
 
 async function briefEntryRows(): Promise<DiaryEntryBrief[]> {
   const result: DiaryEntryBrief[] = []
@@ -646,6 +647,12 @@ export const dexieStore: DiaryStore = {
 
   importSections(data): Promise<ImportStats> {
     return applySections(data)
+  },
+  applyCloudSyncChanges(data, deletes, outboxKeysToClear): Promise<ImportStats> {
+    return applySections(data, false, { deletes, outboxKeysToClear })
+  },
+  replaceCloudSyncSections(data): Promise<ImportStats> {
+    return applySections(data, true, { deletes: [], outboxKeysToClear: [], clearAll: true })
   },
   replaceSections(data): Promise<ImportStats> {
     return applySections(data, true)
@@ -1335,7 +1342,11 @@ function sumParts(parts: Pick<IntakeComponent, 'kcal' | 'protein' | 'carbs' | 'f
  * 覆盖数按「导入前这个 id / 这一天在不在库里」算，和 SQLite 那边保持一致。
  * replace 为 true 时先清空本次涉及的块，再按备份完整恢复（快照替换）。
  */
-async function applySections(data: BackupSections, replace = false): Promise<ImportStats> {
+async function applySections(
+  data: BackupSections,
+  replace = false,
+  remoteApply?: { deletes: CloudOutboxDelete[]; outboxKeysToClear: string[]; clearAll?: boolean },
+): Promise<ImportStats> {
   const stats = zeroStats()
   const entries = data.diary?.entries ?? []
   const stamps = data.diary?.stamps ?? []
@@ -1388,6 +1399,7 @@ async function applySections(data: BackupSections, replace = false): Promise<Imp
       db.financeEntries,
       db.diaryPresets,
       db.schedules,
+      db.cloudOutbox,
     ],
     async () => {
       if (replace) {
@@ -1430,6 +1442,28 @@ async function applySections(data: BackupSections, replace = false): Promise<Imp
       }
       if (hasTrainings) await db.healthTrainings.bulkPut(trainings)
       if (data.finance) await db.financeEntries.bulkPut(finance)
+
+      if (remoteApply) {
+        for (const item of remoteApply.deletes) {
+          switch (item.entityType) {
+            case 'diaryEntry': await db.diaryEntries.delete(item.entityId); break
+            case 'diaryDay': await db.diaryDays.delete(item.entityId); break
+            case 'diaryStamp': await db.diaryStamps.delete(item.entityId); break
+            case 'diaryPreset': await db.diaryPresets.delete(item.entityId); break
+            case 'healthProfile': await db.healthProfile.delete('me'); break
+            case 'healthFood': await db.healthFoods.delete(item.entityId); break
+            case 'healthIntake': await db.healthIntakes.delete(item.entityId); break
+            case 'healthMeal': await db.healthMeals.delete(item.entityId); break
+            case 'healthSleep': await db.healthSleeps.delete(item.entityId); break
+            case 'healthTraining': await db.healthTrainings.delete(item.entityId); break
+            case 'healthMeasurement': await db.healthMeasurements.delete(item.entityId); break
+            case 'financeEntry': await db.financeEntries.delete(item.entityId); break
+            case 'schedule': await db.schedules.delete(item.entityId); break
+          }
+        }
+        if (remoteApply.clearAll) await db.cloudOutbox.clear()
+        else await db.cloudOutbox.bulkDelete([...new Set(remoteApply.outboxKeysToClear)])
+      }
     },
   )
 

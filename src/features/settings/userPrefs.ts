@@ -1,4 +1,4 @@
-import { markLocalCloudChange } from '@/core/db/localCloudOutbox'
+import { clearLocalCloudChange, markLocalCloudChange } from '@/core/db/localCloudOutbox'
 
 /**
  * 用户偏好与助手设置：把所有散在 localStorage 里的「用户数据」收成一份可备份的快照。
@@ -136,6 +136,7 @@ export function applyPrefs(
   snapshot: PrefSnapshot,
   mode: 'merge' | 'replace',
   scope: PrefScope = 'all',
+  trackCloudChanges = true,
 ): number {
   const store = storage()
   if (!store) return 0
@@ -146,16 +147,38 @@ export function applyPrefs(
       ...(mode === 'replace' ? keys.filter((key) => store.getItem(key) !== null).map((key) => [key, 'delete'] as const) : []),
       ...entries.map(([key]) => [key, 'upsert'] as const),
     ]
-    for (const [key, operation] of changes) markLocalCloudChange(key, operation, store)
+    if (trackCloudChanges) {
+      for (const [key, operation] of changes) markLocalCloudChange(key, operation, store)
+    }
     if (mode === 'replace') {
       for (const key of keys) store.removeItem(key)
     }
     for (const [key, value] of entries) store.setItem(key, value)
+    if (!trackCloudChanges) for (const key of keys) clearLocalCloudChange(key, store)
   } catch {
+    if (!trackCloudChanges) throw new Error('preference_storage_write_failed')
     // 配额满了：能写进去几项算几项，别让整个导入流程失败
     return entries.filter(([key]) => store.getItem(key) !== null).length
   }
   return entries.length
+}
+
+/** Apply individually approved cloud preference keys without creating outbound local markers. */
+export function applyCloudPrefs(changes: Record<string, string | null>): number {
+  const store = storage()
+  if (!store) throw new Error('preference_storage_unavailable')
+  let applied = 0
+  for (const [key, value] of Object.entries(changes)) {
+    if (!PREF_KEYS.includes(key as (typeof PREF_KEYS)[number])) throw new TypeError('cloud_preference_key_not_allowed')
+    if (value !== null && !Object.prototype.hasOwnProperty.call(readPrefs({ [key]: value }), key)) {
+      throw new TypeError('cloud_preference_value_invalid')
+    }
+    if (value === null) store.removeItem(key)
+    else store.setItem(key, value)
+    clearLocalCloudChange(key, store)
+    applied += 1
+  }
+  return applied
 }
 
 /**

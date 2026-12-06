@@ -175,6 +175,9 @@ export const sqliteStore: DiaryStore = {
   searchRecords: (keyword, categoryIds) => call('searchRecords', keyword, categoryIds ?? []),
   activityBetween: (from, to) => call('activityBetween', from, to),
   importSections: (data) => call('importSections', data),
+  applyCloudSyncChanges: (data, deletes, outboxKeysToClear) =>
+    call('applyCloudSyncChanges', data, deletes, outboxKeysToClear),
+  replaceCloudSyncSections: (data) => call('replaceCloudSyncSections', data),
   replaceSections: (data) => call('replaceSections', data),
   importBackup: (data) => call('importBackup', data),
   clearDiaryData: () => call('clearDiaryData'),

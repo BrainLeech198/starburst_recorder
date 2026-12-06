@@ -24,7 +24,7 @@ import type {
   HealthTraining,
   ScheduleItem,
 } from './schema'
-import type { PendingCloudChange, PendingCloudEntryChange } from './cloudOutbox'
+import type { CloudOutboxDelete, PendingCloudChange, PendingCloudEntryChange } from './cloudOutbox'
 
 /** 一块数据的导入结果：一共多少条、其中多少条覆盖了库里已有的 */
 export interface SectionCount {
@@ -246,6 +246,10 @@ export interface DiaryStore {
   pendingCloudEntryChanges(limit?: number): Promise<PendingCloudEntryChange[]>
   /** Removes a marker only if it still represents the acknowledged change. */
   acknowledgeCloudChange(key: string, changeId: string): Promise<boolean>
+  /** Apply remote row changes atomically and clear only the corresponding generated outbox keys. */
+  applyCloudSyncChanges(data: BackupSections, deletes: CloudOutboxDelete[], outboxKeysToClear: string[]): Promise<ImportStats>
+  /** Replace complete sections with a verified remote snapshot and clear the remote-apply outbox. */
+  replaceCloudSyncSections(data: BackupSections): Promise<ImportStats>
   /** Local-only cloud transport state; excluded from user backup payloads. */
   getCloudSyncState(key: string): Promise<string | null>
   setCloudSyncState(key: string, value: string): Promise<void>

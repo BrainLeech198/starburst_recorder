@@ -359,10 +359,10 @@ export default function CloudSyncPage() {
               training: { entries: payload.trainings },
               finance: { entries: payload.finance },
             }
-            const stats = await store.replaceSections(sections)
-            const chats = importChatSessions(payload.chats ?? [], 'replace')
-            const prefs = applyPrefs(payload.prefs ?? {}, 'replace', 'general')
-            const aiModels = applyPrefs(payload.aiModels ?? {}, 'replace', 'aiModels')
+            const stats = await store.replaceCloudSyncSections(sections)
+            const chats = importChatSessions(payload.chats ?? [], 'replace', { trackCloudChanges: false })
+            const prefs = applyPrefs(payload.prefs ?? {}, 'replace', 'general', false)
+            const aiModels = applyPrefs(payload.aiModels ?? {}, 'replace', 'aiModels', false)
             return { stats, chats, prefs, aiModels, skipped: incoming.skipped }
           },
         },

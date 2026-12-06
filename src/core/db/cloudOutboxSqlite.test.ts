@@ -98,6 +98,22 @@ describe('SQLite cloud outbox', () => {
     expect(pending[0].record).toBeNull()
   })
 
+  it('applies remote upserts and hard deletes with outbox cleanup in one transaction', () => {
+    const removed = { ...entry, id: 'e2', code: 'd4e5f6g', content: 'remove' }
+    call('insertEntry', removed)
+    call('acknowledgeCloudChange', 'diaryEntry:e2', call<Array<{ marker: { key: string; changeId: string } }>>(
+      'pendingCloudChanges', 100,
+    ).find((item) => item.marker.key === 'diaryEntry:e2')!.marker.changeId)
+
+    call('applyCloudSyncChanges', {
+      diary: { entries: [{ ...entry, content: 'remote version', updatedAt: 3 }], stamps: [], days: [], presets: [] },
+    }, [{ entityType: 'diaryEntry', entityId: 'e2' }], ['diaryEntry:e1', 'diaryEntry:e2'])
+
+    expect(call<DiaryEntry>('entryByCode', entry.code).content).toBe('remote version')
+    expect(call<DiaryEntry | undefined>('entryByCode', removed.code)).toBeUndefined()
+    expect(call('pendingCloudChanges', 100)).toEqual([])
+  })
+
   it('reads the current snapshot of non-diary entities', () => {
     call('setWeather', '2026-12-05', 'rain')
     const pending = call<Array<{ marker: { entityType: string }; record: { dateKey: string; weather: string } }>>(
