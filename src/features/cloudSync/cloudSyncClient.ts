@@ -1,0 +1,519 @@
+/**
+ * Typed HTTP transport for the Cloud Sync Worker.
+ *
+ * This module deliberately knows nothing about the local database, login UI, or backup creation.
+ * The caller supplies a short-lived session token and already-prepared ZIP parts. Downloaded bytes
+ * are exposed only as a back-pressured stream whose 8 MiB parts are checked before being emitted.
+ */
+
+export const CLOUD_SYNC_PART_SIZE_BYTES = 8 * 1024 * 1024
+
+export type RecoverySlot =
+  | 'instant'
+  | 'manual'
+  | 'scheduled-today-00'
+  | 'scheduled-today-12'
+  | 'scheduled-yesterday-12'
+  | 'scheduled-two-days-12'
+  | 'scheduled-three-days-12'
+
+export interface SnapshotSummary {
+  snapshotId: string
+  slot: RecoverySlot
+  byteLength: number
+  manifestSha256: string
+  createdAt: number
+  completedAt: number
+}
+
+export interface SnapshotManifest extends SnapshotSummary {
+  partSize: number
+  partCount: number
+  partSha256: string[]
+  etag: string
+}
+
+export interface UploadRequest {
+  slot: RecoverySlot
+  byteLength: number
+  partSha256: string[]
+}
+
+export interface UploadSession {
+  uploadId: string
+  slot: RecoverySlot
+  byteLength: number
+  partSize: number
+  partCount: number
+  manifestSha256: string
+  expiresAt: number
+}
+
+export interface CompletedUpload {
+  snapshotId: string
+  slot: RecoverySlot
+  byteLength: number
+  manifestSha256: string
+  etag: string
+  completedAt: number
+  alreadyCompleted?: boolean
+}
+
+export interface UploadState {
+  uploadId: string
+  slot: RecoverySlot
+  status: 'starting' | 'uploading' | 'finalizing' | 'completed' | 'aborting' | 'aborted' | 'failed'
+  byteLength: number
+  partSize: number
+  partCount: number
+  expiresAt: number
+}
+
+export interface UploadedPart {
+  uploadId: string
+  partNumber: number
+  etag: string
+  alreadyUploaded?: boolean
+}
+
+export interface VerifiedSnapshotDownload {
+  snapshotId: string
+  byteLength: number
+  manifestSha256: string
+  etag: string
+  /** Each emitted chunk is a verified archive part; await stream completion before restoring it. */
+  body: ReadableStream<Uint8Array>
+}
+
+export interface CloudSyncClientOptions {
+  /** HTTPS Worker origin. Plain HTTP is accepted only for loopback development URLs. */
+  baseUrl: string
+  /** Supplies the current session token; this client never persists credentials. */
+  getAccessToken: () => string | null | undefined | Promise<string | null | undefined>
+  fetchImpl?: typeof fetch
+}
+
+export class CloudSyncClientError extends Error {
+  constructor(
+    readonly code: string,
+    readonly status?: number,
+  ) {
+    super(code)
+    this.name = 'CloudSyncClientError'
+  }
+}
+
+const SHA256_PATTERN = /^[a-f0-9]{64}$/
+const RECOVERY_SLOTS = new Set<RecoverySlot>([
+  'instant',
+  'manual',
+  'scheduled-today-00',
+  'scheduled-today-12',
+  'scheduled-yesterday-12',
+  'scheduled-two-days-12',
+  'scheduled-three-days-12',
+])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isSlot(value: unknown): value is RecoverySlot {
+  return typeof value === 'string' && RECOVERY_SLOTS.has(value as RecoverySlot)
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) > 0
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0
+}
+
+function validateBaseUrl(value: string): string {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new CloudSyncClientError('invalid_base_url')
+  }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (
+    (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (url.pathname !== '/' && url.pathname !== '')
+  ) {
+    throw new CloudSyncClientError('insecure_base_url')
+  }
+  return url.origin
+}
+
+async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, '0')).join('')
+}
+
+async function verifyManifest(manifest: SnapshotManifest) {
+  const manifestJson = JSON.stringify({
+    version: 1,
+    byteLength: manifest.byteLength,
+    partSize: manifest.partSize,
+    partHashes: manifest.partSha256,
+  })
+  if ((await sha256Hex(new TextEncoder().encode(manifestJson))) !== manifest.manifestSha256) {
+    throw new CloudSyncClientError('manifest_checksum_mismatch')
+  }
+}
+
+function parseSummary(value: unknown): SnapshotSummary {
+  if (
+    !isRecord(value) ||
+    typeof value.snapshotId !== 'string' ||
+    !value.snapshotId ||
+    !isSlot(value.slot) ||
+    !isPositiveInteger(value.byteLength) ||
+    typeof value.manifestSha256 !== 'string' ||
+    !SHA256_PATTERN.test(value.manifestSha256) ||
+    !isNonNegativeInteger(value.createdAt) ||
+    !isNonNegativeInteger(value.completedAt)
+  ) {
+    throw new CloudSyncClientError('invalid_snapshot_response')
+  }
+  return value as unknown as SnapshotSummary
+}
+
+function parseManifest(value: unknown): SnapshotManifest {
+  const summary = parseSummary(value)
+  if (
+    !isRecord(value) ||
+    !isPositiveInteger(value.partSize) ||
+    value.partSize > CLOUD_SYNC_PART_SIZE_BYTES ||
+    !isPositiveInteger(value.partCount) ||
+    !Array.isArray(value.partSha256) ||
+    value.partSha256.length !== value.partCount ||
+    !value.partSha256.every((hash) => typeof hash === 'string' && SHA256_PATTERN.test(hash)) ||
+    Math.ceil(summary.byteLength / value.partSize) !== value.partCount ||
+    typeof value.etag !== 'string' ||
+    value.etag.length === 0
+  ) {
+    throw new CloudSyncClientError('invalid_manifest_response')
+  }
+  return value as unknown as SnapshotManifest
+}
+
+function verifiedParts(body: ReadableStream<Uint8Array>, manifest: SnapshotManifest) {
+  const reader = body.getReader()
+  let partIndex = 0
+  let carry = new Uint8Array(new ArrayBuffer(0))
+  let ended = false
+
+  async function nextNonEmptyChunk(): Promise<Uint8Array<ArrayBuffer> | null> {
+    while (!ended) {
+      const next = await reader.read()
+      if (next.done) {
+        ended = true
+        return null
+      }
+      if (next.value.byteLength > 0) return next.value as Uint8Array<ArrayBuffer>
+    }
+    return null
+  }
+
+  async function readPart(byteLength: number) {
+    const part = new Uint8Array(new ArrayBuffer(byteLength))
+    let offset = 0
+    if (carry.byteLength > 0) {
+      const count = Math.min(carry.byteLength, byteLength)
+      part.set(carry.subarray(0, count), 0)
+      offset = count
+      carry = carry.subarray(count)
+    }
+
+    while (offset < byteLength) {
+      const chunk = await nextNonEmptyChunk()
+      if (!chunk) throw new CloudSyncClientError('download_truncated')
+      const count = Math.min(chunk.byteLength, byteLength - offset)
+      part.set(chunk.subarray(0, count), offset)
+      offset += count
+      if (count < chunk.byteLength) carry = chunk.subarray(count)
+    }
+    return part
+  }
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        if (partIndex >= manifest.partCount) {
+          controller.close()
+          return
+        }
+        const byteLength = Math.min(
+          manifest.partSize,
+          manifest.byteLength - partIndex * manifest.partSize,
+        )
+        const part = await readPart(byteLength)
+        if ((await sha256Hex(part)) !== manifest.partSha256[partIndex]) {
+          throw new CloudSyncClientError('download_part_checksum_mismatch')
+        }
+        partIndex += 1
+
+        if (partIndex === manifest.partCount) {
+          if (carry.byteLength > 0 || (await nextNonEmptyChunk()) !== null) {
+            throw new CloudSyncClientError('download_length_mismatch')
+          }
+          controller.enqueue(part)
+          controller.close()
+          reader.releaseLock()
+          return
+        }
+        controller.enqueue(part)
+      } catch (error) {
+        try {
+          await reader.cancel(error)
+        } catch {
+          // Preserve the integrity error as the stream result.
+        }
+        try {
+          reader.releaseLock()
+        } catch {
+          // The reader may already be released by the underlying stream.
+        }
+        controller.error(
+          error instanceof CloudSyncClientError ? error : new CloudSyncClientError('download_read_failed'),
+        )
+      }
+    },
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason)
+      } finally {
+        reader.releaseLock()
+      }
+    },
+  })
+}
+
+export function createCloudSyncClient(options: CloudSyncClientOptions) {
+  const baseUrl = validateBaseUrl(options.baseUrl)
+  const fetchImpl = options.fetchImpl ?? fetch
+
+  async function request(path: string, init: RequestInit = {}) {
+    const token = await options.getAccessToken()
+    if (typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) {
+      throw new CloudSyncClientError('not_authenticated')
+    }
+    const headers = new Headers(init.headers)
+    headers.set('authorization', `Bearer ${token.trim()}`)
+    headers.set('cache-control', 'no-store')
+    let response: Response
+    try {
+      response = await fetchImpl(`${baseUrl}${path}`, {
+        ...init,
+        headers,
+        cache: 'no-store',
+        credentials: 'omit',
+      })
+    } catch {
+      throw new CloudSyncClientError('network_unavailable')
+    }
+    return response
+  }
+
+  async function readJson(response: Response) {
+    try {
+      return await response.json() as unknown
+    } catch {
+      throw new CloudSyncClientError('invalid_json_response', response.status)
+    }
+  }
+
+  async function requireOk(response: Response) {
+    if (response.ok) return
+    let code = `http_${response.status}`
+    try {
+      const value: unknown = await response.json()
+      if (isRecord(value) && isRecord(value.error) && typeof value.error.code === 'string') {
+        code = value.error.code
+      }
+    } catch {
+      // The status is still useful when a proxy returns a non-JSON response.
+    }
+    throw new CloudSyncClientError(code, response.status)
+  }
+
+  function idPath(id: string, suffix = '') {
+    if (typeof id !== 'string' || id.length === 0) throw new CloudSyncClientError('invalid_id')
+    return `${encodeURIComponent(id)}${suffix}`
+  }
+
+  async function listSnapshots(): Promise<SnapshotSummary[]> {
+    const response = await request('/v1/snapshots')
+    await requireOk(response)
+    const value = await readJson(response)
+    if (!isRecord(value) || !Array.isArray(value.snapshots)) {
+      throw new CloudSyncClientError('invalid_snapshot_list_response')
+    }
+    return value.snapshots.map(parseSummary)
+  }
+
+  async function getSnapshotManifest(snapshotId: string): Promise<SnapshotManifest> {
+    const response = await request(`/v1/snapshots/${idPath(snapshotId)}`)
+    await requireOk(response)
+    const manifest = parseManifest(await readJson(response))
+    if (manifest.snapshotId !== snapshotId) throw new CloudSyncClientError('snapshot_id_mismatch')
+    await verifyManifest(manifest)
+    return manifest
+  }
+
+  async function downloadSnapshot(snapshotId: string): Promise<VerifiedSnapshotDownload> {
+    const manifest = await getSnapshotManifest(snapshotId)
+    const response = await request(`/v1/snapshots/${idPath(snapshotId)}/download`)
+    await requireOk(response)
+
+    const contentLength = Number(response.headers.get('content-length'))
+    if (
+      !response.body ||
+      !Number.isSafeInteger(contentLength) ||
+      contentLength !== manifest.byteLength ||
+      response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/zip' ||
+      response.headers.get('x-snapshot-id') !== manifest.snapshotId ||
+      response.headers.get('x-manifest-sha256') !== manifest.manifestSha256 ||
+      response.headers.get('etag') !== manifest.etag
+    ) {
+      await response.body?.cancel()
+      throw new CloudSyncClientError('download_metadata_mismatch', response.status)
+    }
+
+    return {
+      snapshotId: manifest.snapshotId,
+      byteLength: manifest.byteLength,
+      manifestSha256: manifest.manifestSha256,
+      etag: manifest.etag,
+      body: verifiedParts(response.body, manifest),
+    }
+  }
+
+  async function createUpload(input: UploadRequest): Promise<UploadSession> {
+    if (
+      !isSlot(input.slot) ||
+      !isPositiveInteger(input.byteLength) ||
+      !Array.isArray(input.partSha256) ||
+      input.partSha256.length !== Math.ceil(input.byteLength / CLOUD_SYNC_PART_SIZE_BYTES) ||
+      !input.partSha256.every((hash) => typeof hash === 'string' && SHA256_PATTERN.test(hash))
+    ) {
+      throw new CloudSyncClientError('invalid_upload_request')
+    }
+    const response = await request('/v1/uploads', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      typeof value.uploadId !== 'string' ||
+      value.slot !== input.slot ||
+      value.byteLength !== input.byteLength ||
+      value.partSize !== CLOUD_SYNC_PART_SIZE_BYTES ||
+      value.partCount !== input.partSha256.length ||
+      typeof value.manifestSha256 !== 'string' ||
+      !SHA256_PATTERN.test(value.manifestSha256) ||
+      !isPositiveInteger(value.expiresAt)
+    ) {
+      throw new CloudSyncClientError('invalid_upload_response')
+    }
+    return value as unknown as UploadSession
+  }
+
+  async function uploadPart(uploadId: string, partNumber: number, bytes: Uint8Array): Promise<UploadedPart> {
+    if (
+      !Number.isSafeInteger(partNumber) ||
+      partNumber < 1 ||
+      bytes.byteLength === 0 ||
+      bytes.byteLength > CLOUD_SYNC_PART_SIZE_BYTES
+    ) {
+      throw new CloudSyncClientError('invalid_upload_part')
+    }
+    const ownedBytes = new Uint8Array(new ArrayBuffer(bytes.byteLength))
+    ownedBytes.set(bytes)
+    const digest = await sha256Hex(ownedBytes)
+    const response = await request(`/v1/uploads/${idPath(uploadId)}/parts/${partNumber}`, {
+      method: 'PUT',
+      headers: { 'x-chunk-sha256': digest },
+      body: ownedBytes,
+    })
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      value.uploadId !== uploadId ||
+      value.partNumber !== partNumber ||
+      typeof value.etag !== 'string' ||
+      value.etag.length === 0
+    ) {
+      throw new CloudSyncClientError('invalid_upload_part_response')
+    }
+    return value as unknown as UploadedPart
+  }
+
+  async function getUpload(uploadId: string): Promise<UploadState> {
+    const response = await request(`/v1/uploads/${idPath(uploadId)}`)
+    await requireOk(response)
+    const value = await readJson(response)
+    const statuses = new Set(['starting', 'uploading', 'finalizing', 'completed', 'aborting', 'aborted', 'failed'])
+    if (
+      !isRecord(value) ||
+      value.uploadId !== uploadId ||
+      !isSlot(value.slot) ||
+      typeof value.status !== 'string' ||
+      !statuses.has(value.status) ||
+      !isPositiveInteger(value.byteLength) ||
+      !isPositiveInteger(value.partSize) ||
+      !isPositiveInteger(value.partCount) ||
+      !isNonNegativeInteger(value.expiresAt)
+    ) {
+      throw new CloudSyncClientError('invalid_upload_state_response')
+    }
+    return value as unknown as UploadState
+  }
+
+  async function completeUpload(uploadId: string): Promise<CompletedUpload> {
+    const response = await request(`/v1/uploads/${idPath(uploadId)}/complete`, { method: 'POST' })
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      value.snapshotId !== uploadId ||
+      !isSlot(value.slot) ||
+      !isPositiveInteger(value.byteLength) ||
+      typeof value.manifestSha256 !== 'string' ||
+      !SHA256_PATTERN.test(value.manifestSha256) ||
+      typeof value.etag !== 'string' ||
+      !isNonNegativeInteger(value.completedAt)
+    ) {
+      throw new CloudSyncClientError('invalid_completed_upload_response')
+    }
+    return value as unknown as CompletedUpload
+  }
+
+  async function cancelUpload(uploadId: string): Promise<void> {
+    const response = await request(`/v1/uploads/${idPath(uploadId)}`, { method: 'DELETE' })
+    await requireOk(response)
+    if (response.status !== 204) throw new CloudSyncClientError('invalid_cancel_response', response.status)
+  }
+
+  return {
+    listSnapshots,
+    getSnapshotManifest,
+    downloadSnapshot,
+    createUpload,
+    uploadPart,
+    getUpload,
+    completeUpload,
+    cancelUpload,
+  }
+}

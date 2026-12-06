@@ -1,6 +1,6 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 已支持 ZIP 分块上传、完成快照列表、校验清单读取和流式下载；R2 本地模拟器端到端往返测试通过，B2 S3 兼容适配器由 mock 覆盖。B2 账户、桶和凭据尚未配置。APAC 试点 D1 只应用了 `0001_upload_protocol.sql`，`0002_generic_object_storage.sql` 仅在本地应用；Worker 已部署但无公开目标，数据接口关闭。手机号登录、App 端恢复和增量同步均未实现。
+> 状态：本地 Worker 已支持 ZIP 分块上传、完成快照列表、校验清单读取和流式下载；R2 本地模拟器端到端往返测试通过，B2 S3 兼容适配器由 mock 覆盖。App 侧 HTTP 客户端已加入，mock 测试覆盖上传请求与下载分块校验，但尚未接入登录、界面或本机数据库。B2 账户、桶和凭据尚未配置。APAC 试点 D1 只应用了 `0001_upload_protocol.sql`，`0002_generic_object_storage.sql` 仅在本地应用；Worker 已部署但无公开目标，数据接口关闭。手机号登录、恢复流程和增量同步均未实现。
 > 更新：2026-12-06
 
 ## 1. 当前架构与文件边界
@@ -13,6 +13,7 @@
 | `worker/cloud-sync/src/uploads.js` | ZIP 分块校验、对象存储 multipart 状态机和过期清理 |
 | `worker/cloud-sync/src/objectStorage.js` | B2 S3 兼容远端适配器；本地仍使用 R2 模拟器 |
 | `worker/cloud-sync/src/quota.js` | 项目级存储预留和通用读写计数 |
+| `src/features/cloudSync/cloudSyncClient.ts` | App 侧传输客户端；令牌由调用方临时注入，ZIP 上传分块与下载校验清单按 Worker 协议传输 |
 | `worker/cloud-sync/migrations/` | D1 正向迁移 |
 | `worker/cloud-sync/package.json` | Worker 独立依赖和适配器测试命令 |
 | `worker/cloud-sync/test/local-upload-smoke.mjs` | 虚构 ZIP 的本地上传冒烟流程 |
@@ -29,7 +30,7 @@
 后续目标：App 本机数据库 → 持久化 outbox / ZIP → CloudSyncProvider → Cloudflare Worker → D1 元数据 + 私有 B2 完整 ZIP 对象
 ```
 
-当前 Worker 支持完整 ZIP 的上传、列出和下载，不是记录级实时同步。App 适配器、outbox、手机号会话、设备/主源管理、七槽轮换、恢复前本机保护和实际导入流程都还未实现。
+当前 Worker 支持完整 ZIP 的上传、列出和下载，不是记录级实时同步。App 传输客户端只负责 HTTP 协议，尚未连接用户界面、本机数据库、持久化 outbox、手机号会话、设备/主源管理、七槽轮换、恢复前本机保护或实际导入流程。
 
 ## 2. 不可破坏的数据安全规则
 
@@ -38,7 +39,7 @@
 3. **账户由认证确定**：生产接口从已验证会话解析内部 `accountId` / `deviceId`；绝不信任客户端 body 中的账户归属字段。
 4. **恢复点不原位覆盖**：新上传先作为独立会话和临时对象；分块、清单、对象长度验证全部通过后才登记完成。失败只能留下待清理临时对象，不能损伤旧恢复点。
 5. **失败关闭**：D1 无法写操作计数、额度到达应用上限、会话状态不一致时，不继续调用对象存储写入。
-6. **传输完整性**：上传时每块按 SHA-256 校验；下载前 D1 清单摘要和对象长度、ETag、元数据必须吻合。详情接口返回有序分块 SHA-256，未来 App 下载后逐块校验并由 ZIP 读取器校验 CRC32，再允许进入恢复流程；multipart ETag 不代表整文件 SHA-256。
+6. **传输完整性**：上传时每块按 SHA-256 校验；下载前 D1 清单摘要和对象长度、ETag、元数据必须吻合。详情接口返回有序分块 SHA-256，App 传输客户端在流式下发每块前校验摘要；恢复前还要由 ZIP 读取器校验 CRC32。multipart ETag 不代表整文件 SHA-256。
 7. **不记录日记内容**：Worker 日志只记录事件名、HTTP 路径、错误类型等排错字段；禁止写入手机号、验证码、Authorization、ZIP 内容、记录标题或 AI 密钥。
 8. **不发布公开桶**：B2 桶必须私有；不开放公开访问，不把对象 URL 当账户权限控制。
 
@@ -135,7 +136,7 @@
 
 ### 当前 Worker API
 
-所有 `/v1/*` 路由当前只允许本地模式和本地测试令牌；正式会话认证尚未实现。
+所有 `/v1/*` 路由当前只允许本地模式和本地测试令牌；正式会话认证尚未实现。Worker 也尚未配置正式 App 域名的 CORS allowlist 与下载校验头暴露规则，所以 App 客户端目前由 mock 覆盖，不能视为已连接远端服务。
 
 | 路由 | 读写对象 | 作用 |
 | --- | --- | --- |
@@ -150,7 +151,9 @@
 | `GET /v1/snapshots/{id}` | D1 | 返回分块清单和 manifest，供客户端下载后校验 |
 | `GET /v1/snapshots/{id}/download` | D1 + 对象存储 | 校验账户、状态、长度、ETag 和对象元数据后流式返回 ZIP |
 
-下载路由不把对象 URL 暴露给客户端。下载完成后的分块 SHA-256、ZIP CRC32 验证，以及恢复前本机备份和用户确认，属于后续 App 端工作。
+下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证，以及恢复前本机备份和用户确认，属于后续 App 端工作。
+
+App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。消费方必须等整个流成功结束，并继续让 ZIP 读取器校验 CRC32，才可考虑恢复数据。客户端尚未接到设置页或数据库，也没有本机可恢复下载缓存。
 
 ### D1 数据与对象映射
 
