@@ -95,6 +95,22 @@ test('B2 download returns missing objects without exposing provider errors', asy
   assert.equal(await storage.get('uploads/missing.zip'), null)
 })
 
+test('B2 object deletion is idempotent for expired recovery snapshots', async () => {
+  const calls = []
+  const storage = new B2SnapshotStorage({
+    ...credentials,
+    fetchImpl: async (request) => {
+      calls.push({ method: request.method, url: new URL(request.url) })
+      return response('', request.method === 'DELETE' ? 200 : 404)
+    },
+  })
+  await storage.delete('uploads/account/expired.zip')
+  assert.equal(calls[0].method, 'DELETE')
+  assert.equal(calls[0].url.pathname, '/starburst-private-test/uploads/account/expired.zip')
+  await storage.delete('uploads/account/expired.zip')
+  assert.equal(calls.length, 2, 'a repeated deletion after expiry remains safe')
+})
+
 test('B2 errors do not expose response bodies or credentials', async () => {
   const storage = new B2SnapshotStorage({
     ...credentials,

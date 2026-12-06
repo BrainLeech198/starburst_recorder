@@ -61,6 +61,45 @@ describe('cloud sync HTTP client', () => {
     ])
   })
 
+  it('lists and downloads a trashed recovery snapshot through the integrity-checked path', async () => {
+    const calls: string[] = []
+    const trashedId = 'snapshot-in-trash'
+    const archivedManifest = {
+      ...manifest(),
+      snapshotId: trashedId,
+    }
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.endsWith('/v1/snapshots/trash')) {
+        return Response.json({ snapshots: [{
+          snapshotId: trashedId, slot: 'manual', byteLength: bytes.byteLength,
+          manifestSha256, createdAt: 10, completedAt: 11, trashedAt: 12, expiresAt: 13,
+        }] })
+      }
+      if (url.endsWith(`/v1/snapshots/trash/${trashedId}`)) return Response.json(archivedManifest)
+      return new Response(new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close() } }), {
+        headers: {
+          'content-length': String(bytes.byteLength), 'content-type': 'application/zip',
+          'x-snapshot-id': trashedId, 'x-manifest-sha256': manifestSha256, etag,
+        },
+      })
+    }) as unknown as typeof fetch
+    const client = clientWith(fetchImpl)
+
+    const [trashed] = await client.listTrashSnapshots()
+    expect(trashed).toMatchObject({ snapshotId: trashedId, trashedAt: 12, expiresAt: 13 })
+    const download = await client.downloadTrashedSnapshot(trashedId)
+    const chunks: Uint8Array[] = []
+    for await (const chunk of download.body) chunks.push(chunk)
+    expect(Buffer.concat(chunks).toString()).toBe('zip')
+    expect(calls).toEqual([
+      'https://cloud.example.test/v1/snapshots/trash',
+      `https://cloud.example.test/v1/snapshots/trash/${trashedId}`,
+      `https://cloud.example.test/v1/snapshots/trash/${trashedId}/download`,
+    ])
+  })
+
   it('requests and verifies a phone OTP without forwarding an old session token', async () => {
     const calls: Array<{ url: string; headers: Headers; body: unknown }> = []
     const challengeId = '00000000-0000-4000-8000-000000000001'

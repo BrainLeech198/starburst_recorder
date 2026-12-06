@@ -201,6 +201,12 @@ export class B2SnapshotStorage {
     }
   }
 
+  async delete(key) {
+    const response = await this.request('delete_object', this.objectUrl(key), { method: 'DELETE' })
+    if (response.ok || response.status === 404) return
+    throw await responseError(response, 'delete_object')
+  }
+
   async get(key) {
     const response = await this.request('get_object', this.objectUrl(key), { method: 'GET' })
     if (response.status === 404) return null

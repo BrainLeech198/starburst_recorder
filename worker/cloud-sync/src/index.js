@@ -8,7 +8,15 @@ import {
   startUpload,
   uploadPart,
 } from './uploads.js'
-import { downloadSnapshot, getSnapshotManifest, listSnapshots } from './snapshots.js'
+import {
+  downloadSnapshot,
+  downloadTrashedSnapshot,
+  cleanupExpiredSnapshots,
+  getSnapshotManifest,
+  getTrashedSnapshotManifest,
+  listSnapshots,
+  listTrashSnapshots,
+} from './snapshots.js'
 import { becomePrimary, listDevices } from './devices.js'
 import {
   currentSessionResponse,
@@ -139,7 +147,18 @@ async function handleRequest(request, env) {
 
     if (request.method === 'GET' && url.pathname === '/v1/quota') return await getQuota(env)
     if (request.method === 'GET' && url.pathname === '/v1/snapshots') return await listSnapshots(env, session)
+    if (request.method === 'GET' && url.pathname === '/v1/snapshots/trash') return await listTrashSnapshots(env, session)
     if (request.method === 'POST' && url.pathname === '/v1/uploads') return await startUpload(request, env, session)
+
+    const trashDownloadRoute = /^\/v1\/snapshots\/trash\/([0-9a-f-]+)\/download$/.exec(url.pathname)
+    if (trashDownloadRoute && request.method === 'GET') {
+      return await downloadTrashedSnapshot(env, session, trashDownloadRoute[1])
+    }
+
+    const trashSnapshotRoute = /^\/v1\/snapshots\/trash\/([0-9a-f-]+)$/.exec(url.pathname)
+    if (trashSnapshotRoute && request.method === 'GET') {
+      return await getTrashedSnapshotManifest(env, session, trashSnapshotRoute[1])
+    }
 
     const snapshotDownloadRoute = /^\/v1\/snapshots\/([0-9a-f-]+)\/download$/.exec(url.pathname)
     if (snapshotDownloadRoute && request.method === 'GET') {
@@ -196,7 +215,10 @@ export default {
 
   async scheduled(_controller, env) {
     try {
-      if (env.CLOUD_SYNC_MODE === 'local') await cleanupExpiredUploads(env)
+      if (env.CLOUD_SYNC_MODE === 'local') {
+        await cleanupExpiredUploads(env)
+        await cleanupExpiredSnapshots(env)
+      }
     } catch (error) {
       console.error(
         JSON.stringify({

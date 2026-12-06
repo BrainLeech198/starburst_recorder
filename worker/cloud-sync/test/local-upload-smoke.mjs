@@ -177,25 +177,43 @@ const staleUpload = await fetch(`${baseUrl}/v1/uploads`, {
 assert.equal(staleUpload.status, 409, 'a stale primary source cannot create a replacement snapshot')
 assert.equal((await staleUpload.json()).error.code, 'source_state_changed')
 
+const rotated = await beginUpload(archive)
+const rotatedPart = await fetch(`${baseUrl}/v1/uploads/${rotated.upload.uploadId}/parts/1`, {
+  method: 'PUT', headers: { ...authHeaders, 'x-chunk-sha256': rotated.digest }, body: archive,
+})
+assert.equal(rotatedPart.status, 200)
+const rotatedComplete = await readJson(await fetch(`${baseUrl}/v1/uploads/${rotated.upload.uploadId}/complete`, {
+  method: 'POST', headers: authHeaders,
+}))
+assert.equal(rotatedComplete.revision, 2)
+
 const snapshots = await readJson(await fetch(`${baseUrl}/v1/snapshots`, { headers: authHeaders }))
-assert.ok(snapshots.snapshots.some((snapshot) => snapshot.snapshotId === upload.uploadId))
+assert.deepEqual(snapshots.snapshots.map((snapshot) => snapshot.snapshotId), [rotated.upload.uploadId])
+const trash = await readJson(await fetch(`${baseUrl}/v1/snapshots/trash`, { headers: authHeaders }))
+assert.ok(trash.snapshots.some((snapshot) => snapshot.snapshotId === upload.uploadId))
+assert.equal((await fetch(`${baseUrl}/v1/snapshots/${upload.uploadId}`, { headers: authHeaders })).status, 404)
+const trashManifest = await readJson(await fetch(`${baseUrl}/v1/snapshots/trash/${upload.uploadId}`, { headers: authHeaders }))
+assert.equal(trashManifest.partSha256[0], digest)
+const trashDownload = await fetch(`${baseUrl}/v1/snapshots/trash/${upload.uploadId}/download`, { headers: authHeaders })
+assert.equal(trashDownload.status, 200)
+assert.deepEqual(Buffer.from(await trashDownload.arrayBuffer()), Buffer.from(archive))
 
-const manifest = await readJson(await fetch(`${baseUrl}/v1/snapshots/${upload.uploadId}`, { headers: authHeaders }))
-assert.equal(manifest.partSha256[0], digest)
-assert.equal(manifest.manifestSha256, upload.manifestSha256)
+const manifest = await readJson(await fetch(`${baseUrl}/v1/snapshots/${rotated.upload.uploadId}`, { headers: authHeaders }))
+assert.equal(manifest.partSha256[0], rotated.digest)
+assert.equal(manifest.manifestSha256, rotated.upload.manifestSha256)
 
-const downloadResponse = await fetch(`${baseUrl}/v1/snapshots/${upload.uploadId}/download`, { headers: authHeaders })
+const downloadResponse = await fetch(`${baseUrl}/v1/snapshots/${rotated.upload.uploadId}/download`, { headers: authHeaders })
 assert.equal(downloadResponse.status, 200)
 assert.equal(downloadResponse.headers.get('content-type'), 'application/zip')
-assert.equal(downloadResponse.headers.get('x-snapshot-id'), upload.uploadId)
+assert.equal(downloadResponse.headers.get('x-snapshot-id'), rotated.upload.uploadId)
 assert.match(downloadResponse.headers.get('access-control-expose-headers') ?? '', /X-Manifest-Sha256/i)
 assert.deepEqual(Buffer.from(await downloadResponse.arrayBuffer()), Buffer.from(archive))
 
-const completedState = await readJson(await fetch(`${baseUrl}/v1/uploads/${upload.uploadId}`, { headers: authHeaders }))
+const completedState = await readJson(await fetch(`${baseUrl}/v1/uploads/${rotated.upload.uploadId}`, { headers: authHeaders }))
 assert.equal(completedState.status, 'completed')
 
 const quotaAfterCompletion = await readJson(await fetch(`${baseUrl}/v1/quota`, { headers: authHeaders }))
-assert.equal(quotaAfterCompletion.storageBytes, initialQuota.storageBytes + archive.byteLength)
+assert.equal(quotaAfterCompletion.storageBytes, initialQuota.storageBytes + archive.byteLength * 2)
 assert.equal(quotaAfterCompletion.reservedBytes, initialQuota.reservedBytes)
 
 const cancelled = await beginUpload(archive)
@@ -224,4 +242,4 @@ assert.equal(logout.status, 204)
 const expiredSession = await fetch(`${baseUrl}/v1/auth/session`, { headers: authHeaders })
 assert.equal(expiredSession.status, 401, 'a logged-out bearer token must stop working immediately')
 
-console.log(`Local auth + snapshot smoke passed: OTP issue/login/single-use/logout, legacy test token, ${archive.byteLength} synthetic ZIP bytes, checksum rejection, retry, completion, listing, manifest, exact download, cancellation, and quota release.`)
+console.log(`Local auth + snapshot smoke passed: OTP issue/login/single-use/logout, source revision guard, ${archive.byteLength} synthetic ZIP bytes, checksum rejection, retry, slot rotation to 30-day trash, active/trash download, cancellation, and quota accounting.`)

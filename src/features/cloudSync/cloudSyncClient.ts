@@ -26,6 +26,11 @@ export interface SnapshotSummary {
   completedAt: number
 }
 
+export interface TrashedSnapshotSummary extends SnapshotSummary {
+  trashedAt: number
+  expiresAt: number
+}
+
 export interface CloudDevice {
   deviceId: string
   deviceName: string
@@ -505,8 +510,8 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     return value.snapshots.map(parseSummary)
   }
 
-  async function getSnapshotManifest(snapshotId: string): Promise<SnapshotManifest> {
-    const response = await request(`/v1/snapshots/${idPath(snapshotId)}`)
+  async function getSnapshotManifestAt(path: string, snapshotId: string): Promise<SnapshotManifest> {
+    const response = await request(path)
     await requireOk(response)
     const manifest = parseManifest(await readJson(response))
     if (manifest.snapshotId !== snapshotId) throw new CloudSyncClientError('snapshot_id_mismatch')
@@ -514,9 +519,17 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     return manifest
   }
 
-  async function downloadSnapshot(snapshotId: string): Promise<VerifiedSnapshotDownload> {
-    const manifest = await getSnapshotManifest(snapshotId)
-    const response = await request(`/v1/snapshots/${idPath(snapshotId)}/download`)
+  async function getSnapshotManifest(snapshotId: string): Promise<SnapshotManifest> {
+    return getSnapshotManifestAt(`/v1/snapshots/${idPath(snapshotId)}`, snapshotId)
+  }
+
+  async function downloadSnapshotAt(
+    snapshotId: string,
+    getManifest: (id: string) => Promise<SnapshotManifest>,
+    path: string,
+  ): Promise<VerifiedSnapshotDownload> {
+    const manifest = await getManifest(snapshotId)
+    const response = await request(path)
     await requireOk(response)
 
     const contentLength = Number(response.headers.get('content-length'))
@@ -540,6 +553,40 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
       etag: manifest.etag,
       body: verifiedParts(response.body, manifest),
     }
+  }
+
+  async function downloadSnapshot(snapshotId: string): Promise<VerifiedSnapshotDownload> {
+    const id = idPath(snapshotId)
+    return downloadSnapshotAt(snapshotId, getSnapshotManifest, `/v1/snapshots/${id}/download`)
+  }
+
+  async function listTrashSnapshots(): Promise<TrashedSnapshotSummary[]> {
+    const response = await request('/v1/snapshots/trash')
+    await requireOk(response)
+    const value = await readJson(response)
+    if (!isRecord(value) || !Array.isArray(value.snapshots)) {
+      throw new CloudSyncClientError('invalid_trash_list_response')
+    }
+    return value.snapshots.map((item) => {
+      const summary = parseSummary(item)
+      if (!isRecord(item) || !isPositiveInteger(item.trashedAt) || !isPositiveInteger(item.expiresAt)) {
+        throw new CloudSyncClientError('invalid_trashed_snapshot_response')
+      }
+      return { ...summary, trashedAt: item.trashedAt, expiresAt: item.expiresAt }
+    })
+  }
+
+  async function getTrashedSnapshotManifest(snapshotId: string): Promise<SnapshotManifest> {
+    return getSnapshotManifestAt(`/v1/snapshots/trash/${idPath(snapshotId)}`, snapshotId)
+  }
+
+  async function downloadTrashedSnapshot(snapshotId: string): Promise<VerifiedSnapshotDownload> {
+    const id = idPath(snapshotId)
+    return downloadSnapshotAt(
+      snapshotId,
+      getTrashedSnapshotManifest,
+      `/v1/snapshots/trash/${id}/download`,
+    )
   }
 
   async function createUpload(input: UploadRequest): Promise<UploadSession> {
@@ -695,8 +742,11 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     getSession,
     logout,
     listSnapshots,
+    listTrashSnapshots,
     getSnapshotManifest,
+    getTrashedSnapshotManifest,
     downloadSnapshot,
+    downloadTrashedSnapshot,
     createUpload,
     getDevices,
     becomePrimary,
