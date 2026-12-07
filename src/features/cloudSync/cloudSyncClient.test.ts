@@ -117,6 +117,28 @@ describe('cloud sync HTTP client', () => {
     ])
   })
 
+  it('revokes a selected device and returns the refreshed account device state', async () => {
+    const calls: Array<{ url: string; method: string | undefined }> = []
+    const state = {
+      primaryDeviceId: 'device-a', sourceEpoch: 4, revision: 9,
+      devices: [
+        { deviceId: 'device-a', deviceName: 'Phone', platform: 'android', firstSeenAt: 1, lastSeenAt: 2, revokedAt: null, isPrimary: true },
+        { deviceId: 'device-b', deviceName: 'Tablet', platform: 'android', firstSeenAt: 3, lastSeenAt: 4, revokedAt: 10, isPrimary: false },
+      ],
+    }
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), method: init?.method })
+      return Response.json(state)
+    }) as unknown as typeof fetch
+    const client = clientWith(fetchImpl)
+
+    expect(await client.revokeDevice('device-b')).toEqual(state)
+    expect(calls).toEqual([{
+      url: 'https://cloud.example.test/v1/devices/device-b/revoke',
+      method: 'POST',
+    }])
+  })
+
   it('lists and downloads a trashed recovery snapshot through the integrity-checked path', async () => {
     const calls: string[] = []
     const trashedId = 'snapshot-in-trash'

@@ -10,6 +10,7 @@ import { getCloudSyncDeviceId } from '@/features/cloudSync/cloudSyncDevice'
 import { createCloudSyncRuntime } from '@/features/cloudSync/cloudSyncAuth'
 import type { CloudSyncLoginSummary } from '@/features/cloudSync/cloudSyncAuth'
 import type {
+  CloudDevice,
   CloudSyncIdentityChannel,
   CloudSyncIdentitySummary,
   CloudSyncSession,
@@ -69,6 +70,9 @@ function devicePlatform(): 'web' | 'android' | 'desktop' | 'unknown' {
 function errorCode(error: unknown, translate: ReturnType<typeof useI18n>['t']) {
   if (error instanceof ClientError && error.code === 'identity_already_linked') return translate('cloudSync.identityAlreadyLinked')
   if (error instanceof ClientError && error.code === 'identity_channel_already_bound') return translate('cloudSync.identityChannelBound')
+  if (error instanceof ClientError && error.code === 'primary_device_cannot_be_revoked') return translate('cloudSync.revokePrimaryBlocked')
+  if (error instanceof ClientError && error.code === 'cannot_revoke_current_device') return translate('cloudSync.revokeCurrentBlocked')
+  if (error instanceof ClientError && (error.code === 'device_not_found' || error.code === 'device_state_changed')) return translate('cloudSync.revokeDeviceStale')
   if (error instanceof ClientError && error.status === 409) return translate('cloudSync.errorConflict')
   if (error instanceof ClientError && error.status === 429) return translate('cloudSync.errorQuota')
   return translate('cloudSync.errorGeneral')
@@ -129,6 +133,7 @@ export default function CloudSyncPage() {
   const autoSyncStatus = useCloudSyncAutoSyncStatus()
   const operationBusy = busy || autoSyncStatus === 'working'
   const [pendingUpload, setPendingUpload] = useState<RecoverySlot | null>(null)
+  const [pendingRevoke, setPendingRevoke] = useState<CloudDevice | null>(null)
   const [pendingRestore, setPendingRestore] = useState<{ snapshotId: string; fromTrash: boolean } | null>(null)
   const [snapshotConfirmation, setSnapshotConfirmation] = useState<string | null>(null)
   const [snapshotConfirmationKind, setSnapshotConfirmationKind] = useState<'restore' | 'replica'>('restore')
@@ -249,6 +254,20 @@ export default function CloudSyncPage() {
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
     } finally { setBusy(false) }
+  }
+
+  async function revokeCloudDevice(target: CloudDevice) {
+    if (!runtime || operationBusy) return
+    setBusy(true)
+    try {
+      setDevices(await runtime.client.revokeDevice(target.deviceId))
+      showToast({ message: t('cloudSync.revokeDeviceDone', { name: target.deviceName }) })
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally {
+      setBusy(false)
+      setPendingRevoke(null)
+    }
   }
 
   async function requestIdentityLinkCode() {
@@ -724,6 +743,15 @@ export default function CloudSyncPage() {
                     <span className="text-muted">{device.isPrimary ? t('cloudSync.primary') : t('cloudSync.secondary')}</span>
                     {device.revokedAt !== null && <span className="text-danger">{t('cloudSync.deviceRevoked')}</span>}
                     <span className="w-full text-muted">{formatTime(device.lastSeenAt, locale)}</span>
+                    {device.deviceId !== session.deviceId && !device.isPrimary && device.revokedAt === null && (
+                      <button
+                        type="button"
+                        disabled={operationBusy}
+                        aria-label={t('cloudSync.revokeDeviceFor', { name: device.deviceName })}
+                        onClick={() => setPendingRevoke(device)}
+                        className="rounded-lg border border-danger px-2 py-1 text-danger disabled:opacity-50"
+                      >{t('cloudSync.revokeDevice')}</button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -850,6 +878,16 @@ export default function CloudSyncPage() {
           tone="warn"
           onConfirm={() => { const slot = pendingUpload; setPendingUpload(null); void upload(slot) }}
           onCancel={() => setPendingUpload(null)}
+        />
+      )}
+      {pendingRevoke && (
+        <ConfirmDialog
+          title={t('cloudSync.revokeDeviceTitle')}
+          description={t('cloudSync.revokeDeviceBody', { name: pendingRevoke.deviceName })}
+          confirmLabel={busy ? t('cloudSync.working') : t('cloudSync.revokeDeviceConfirm')}
+          tone="danger"
+          onConfirm={() => void revokeCloudDevice(pendingRevoke)}
+          onCancel={() => setPendingRevoke(null)}
         />
       )}
       {pendingRestore && (

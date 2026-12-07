@@ -830,6 +830,20 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     return value as unknown as CloudDeviceState
   }
 
+  async function revokeDevice(deviceId: string): Promise<CloudDeviceState> {
+    const response = await request(`/v1/devices/${idPath(deviceId)}/revoke`, { method: 'POST' })
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      !(typeof value.primaryDeviceId === 'string' || value.primaryDeviceId === null) ||
+      !isPositiveInteger(value.sourceEpoch) ||
+      typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 0 ||
+      !Array.isArray(value.devices)
+    ) throw new CloudSyncClientError('invalid_device_state')
+    return value as unknown as CloudDeviceState
+  }
+
   async function uploadPart(uploadId: string, partNumber: number, bytes: Uint8Array): Promise<UploadedPart> {
     if (
       !Number.isSafeInteger(partNumber) ||
@@ -928,6 +942,7 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     createUpload,
     getDevices,
     becomePrimary,
+    revokeDevice,
     uploadPart,
     getUpload,
     completeUpload,
