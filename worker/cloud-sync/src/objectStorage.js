@@ -1,5 +1,3 @@
-import { AwsClient } from 'aws4fetch'
-
 export class ObjectStorageError extends Error {
   constructor(operation, status, code = 'ObjectStorageError') {
     super(`Object storage ${operation} failed (${status}, ${code})`)
@@ -142,13 +140,14 @@ export class B2SnapshotStorage {
     this.bucket = bucket
     this.fetchImpl = fetchImpl
     this.requiresVersionId = true
-    this.client = new AwsClient({
+    this.clientOptions = {
       accessKeyId: keyId,
       secretAccessKey: applicationKey,
       service: 's3',
       region,
       retries: 0,
-    })
+    }
+    this.clientPromise = null
   }
 
   objectUrl(key) {
@@ -156,7 +155,11 @@ export class B2SnapshotStorage {
   }
 
   async request(_operation, url, init) {
-    const signedRequest = await this.client.sign(url, init)
+    if (!this.clientPromise) {
+      this.clientPromise = import('aws4fetch').then(({ AwsClient }) => new AwsClient(this.clientOptions))
+    }
+    const client = await this.clientPromise
+    const signedRequest = await client.sign(url, init)
     return this.fetchImpl(signedRequest)
   }
 

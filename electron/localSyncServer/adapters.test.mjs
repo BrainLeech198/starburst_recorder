@@ -6,6 +6,7 @@ import { fileURLToPath, URL } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { getSnapshotStorage } from '../../worker/cloud-sync/src/objectStorage.js'
 
 const require = createRequire(import.meta.url)
 const { openLocalD1 } = require('./sqliteD1.cjs')
@@ -87,6 +88,11 @@ describe('local sync SQLite adapter', () => {
 })
 
 describe('local filesystem object storage', () => {
+  it('selects the local adapter without loading the Backblaze client', () => {
+    const localStorage = new FilesystemObjectStorage(path.join(os.tmpdir(), 'starburst-local-test'))
+    expect(getSnapshotStorage({ OBJECT_STORAGE_PROVIDER: 'filesystem', LOCAL_OBJECTS: localStorage })).toBe(localStorage)
+  })
+
   it('verifies a multipart ZIP, reads its exact version, and deletes only that version', async () => {
     const directory = await createTemporaryDirectory()
     const storage = new FilesystemObjectStorage(path.join(directory, 'server-data'))
