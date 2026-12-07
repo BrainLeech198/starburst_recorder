@@ -23,6 +23,7 @@ const os = require('node:os')
 const { Readable } = require('node:stream')
 const { createDatabase } = require('./database.cjs')
 const { createCloudCredentialStore } = require('./cloudCredentialStore.cjs')
+const { LocalSyncServerManager } = require('./localSyncServer/serverManager.cjs')
 const { isAllowedDownloadUrl, isInstallerName, resolveInstallerPath, INSTALLER_OR_PARTIAL } = require('./updateGuards.cjs')
 const log = require('./log.cjs')
 
@@ -611,6 +612,22 @@ function getDatabase() {
   return database
 }
 
+let localSyncServerManager = null
+function getLocalSyncServerManager() {
+  if (!localSyncServerManager) {
+    const appPath = app.getAppPath()
+    localSyncServerManager = new LocalSyncServerManager({
+      appDataDirectory: app.getPath('appData'),
+      configPath: path.join(app.getPath('userData'), 'local-sync-server.json'),
+      diaryDatabasePath: path.join(app.getPath('userData'), 'starburst.db'),
+      workerEntryPath: path.join(appPath, 'worker', 'cloud-sync', 'src', 'index.js'),
+      migrationsDirectory: path.join(appPath, 'worker', 'cloud-sync', 'migrations'),
+      safeStorage,
+    })
+  }
+  return localSyncServerManager
+}
+
 // 渲染进程只有这一个入口，方法名由 database.cjs 的白名单兜底
 ipcMain.handle('db:call', (_event, method, args) => getDatabase().call(method, args))
 ipcMain.handle('db:path', () => getDatabase().file)
@@ -652,6 +669,45 @@ ipcMain.handle('cloud-session:set', (event, token) => {
 ipcMain.handle('cloud-session:clear', (event) => {
   requireTrustedCloudSessionSender(event)
   return getCloudCredentialStore().clearAccessToken()
+})
+
+function requireTrustedLocalSyncSender(event) {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('Untrusted local sync server request.')
+  }
+  try {
+    const senderUrl = new URL(event.senderFrame.url)
+    if (senderUrl.protocol !== 'app:' || senderUrl.hostname !== 'starburst') {
+      throw new Error('Untrusted local sync server request.')
+    }
+  } catch {
+    throw new Error('Untrusted local sync server request.')
+  }
+}
+
+ipcMain.handle('local-sync-server:status', async (event) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncServerManager().getStatus()
+})
+ipcMain.handle('local-sync-server:start', async (event) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncServerManager().start()
+})
+ipcMain.handle('local-sync-server:stop', async (event) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncServerManager().stop()
+})
+ipcMain.handle('local-sync-server:open-data-directory', async (event) => {
+  requireTrustedLocalSyncSender(event)
+  const status = await getLocalSyncServerManager().getStatus()
+  fs.mkdirSync(status.dataDirectory, { recursive: true })
+  return (await shell.openPath(status.dataDirectory)) === ''
+})
+ipcMain.handle('local-sync-server:open-trust-certificate', async (event) => {
+  requireTrustedLocalSyncSender(event)
+  const status = await getLocalSyncServerManager().getStatus()
+  if (!status.trustCertificatePath) return false
+  return (await shell.openPath(status.trustCertificatePath)) === ''
 })
 
 /**
@@ -1123,8 +1179,18 @@ app.on('window-all-closed', () => {
 })
 
 // 放行窗口的 close：包括托盘菜单退出、系统注销、任务管理器之外的正常退出
-app.on('before-quit', () => {
+let stoppingLocalSyncServerBeforeQuit = false
+app.on('before-quit', (event) => {
   isQuitting = true
+  if (!localSyncServerManager?.running || stoppingLocalSyncServerBeforeQuit) return
+  event.preventDefault()
+  stoppingLocalSyncServerBeforeQuit = true
+  void localSyncServerManager.close()
+    .catch((error) => log.error('LocalSyncServer', `退出时停止服务器失败 | ${error.message}`))
+    .finally(() => {
+      stoppingLocalSyncServerBeforeQuit = false
+      app.quit()
+    })
 })
 
 app.on('will-quit', () => {
@@ -1136,5 +1202,8 @@ app.on('will-quit', () => {
   if (database) {
     database.close()
     database = null
+  }
+  if (localSyncServerManager?.running) {
+    void localSyncServerManager.close()
   }
 })

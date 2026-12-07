@@ -53,6 +53,13 @@ contextBridge.exposeInMainWorld('desktop', {
     setAccessToken: (accessToken) => ipcRenderer.invoke('cloud-session:set', accessToken),
     clearAccessToken: () => ipcRenderer.invoke('cloud-session:clear'),
   },
+  localSyncServer: {
+    status: () => ipcRenderer.invoke('local-sync-server:status'),
+    start: () => ipcRenderer.invoke('local-sync-server:start'),
+    stop: () => ipcRenderer.invoke('local-sync-server:stop'),
+    openDataDirectory: () => ipcRenderer.invoke('local-sync-server:open-data-directory'),
+    openTrustCertificate: () => ipcRenderer.invoke('local-sync-server:open-trust-certificate'),
+  },
   // 快速记一笔的小窗：记完自己关掉，并顺手通知其他窗口刷新
   quick: {
     close: () => ipcRenderer.invoke('quick:close'),

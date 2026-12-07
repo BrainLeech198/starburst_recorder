@@ -70,6 +70,28 @@ export interface ChatTransportResult {
   cancelled?: boolean
 }
 
+export interface LocalSyncServerStatus {
+  available: boolean
+  running: boolean
+  dataDirectory: string
+  databasePath: string
+  objectsPath: string
+  port: number
+  addresses: string[]
+  urls: string[]
+  certificateFingerprint: string | null
+  serverCertificateFingerprint: string | null
+  trustCertificatePath: string | null
+  migrationCount: number | null
+  storage: {
+    objectCount: number
+    objectBytes: number
+    pendingUploadBytes: number
+    databaseBytes: number
+    totalBytes: number
+  }
+}
+
 export interface DesktopBridge {
   isDesktop: boolean
   setSize: (width: number, height: number) => Promise<boolean>
@@ -125,6 +147,14 @@ export interface DesktopBridge {
     getAccessToken: () => Promise<string | null>
     setAccessToken: (token: string) => Promise<void>
     clearAccessToken: () => Promise<void>
+  }
+  /** Windows-only opt-in LAN server controls; no SQL or arbitrary path methods are exposed. */
+  localSyncServer: {
+    status: () => Promise<LocalSyncServerStatus>
+    start: () => Promise<LocalSyncServerStatus>
+    stop: () => Promise<LocalSyncServerStatus>
+    openDataDirectory: () => Promise<boolean>
+    openTrustCertificate: () => Promise<boolean>
   }
   /** 用系统浏览器打开 https 链接 */
   openExternal: (url: string) => Promise<boolean>
