@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '@/shared/i18n/context'
 import { desktopBridge } from '@/platform/desktop'
-import type { LocalSyncServerStatus } from '@/platform/desktop'
+import type { LocalSyncPairingCode, LocalSyncServerStatus } from '@/platform/desktop'
 import PageShell from '@/shared/ui/PageShell'
 import SettingCard, { SettingBadge, SettingGroup } from '@/shared/ui/SettingCard'
 import { GHOST_BUTTON, OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
@@ -18,6 +18,11 @@ function formatBytes(bytes: number, locale: string) {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`
 }
 
+function formatCountdown(milliseconds: number) {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000))
+  return String(Math.floor(seconds / 60)) + ':' + String(seconds % 60).padStart(2, '0')
+}
+
 export default function LocalSyncServerPage() {
   const desktop = desktopBridge()
   const server = desktop?.localSyncServer
@@ -26,6 +31,9 @@ export default function LocalSyncServerPage() {
   const [loading, setLoading] = useState(Boolean(server))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<'load' | 'action' | null>(null)
+  const [pairingCode, setPairingCode] = useState<LocalSyncPairingCode | null>(null)
+  const [pairingCodeExpired, setPairingCodeExpired] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
 
   const refresh = useCallback(async () => {
     if (!server) {
@@ -56,12 +64,45 @@ export default function LocalSyncServerPage() {
     return () => { active = false }
   }, [server])
 
+  useEffect(() => {
+    if (!pairingCode) return
+    const interval = window.setInterval(() => {
+      const currentTime = Date.now()
+      setNow(currentTime)
+      if (currentTime >= pairingCode.expiresAt) {
+        setPairingCode(null)
+        setPairingCodeExpired(true)
+      }
+    }, 1000)
+    return () => window.clearInterval(interval)
+  }, [pairingCode])
+
   async function toggleServer() {
     if (!server || !status || busy) return
     setBusy(true)
     setError(null)
     try {
-      setStatus(status.running ? await server.stop() : await server.start())
+      const nextStatus = status.running ? await server.stop() : await server.start()
+      setStatus(nextStatus)
+      if (!nextStatus.running) {
+        setPairingCode(null)
+        setPairingCodeExpired(false)
+      }
+    } catch {
+      setError('action')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createPairingCode() {
+    if (!server || !status?.running || busy) return
+    setBusy(true)
+    setError(null)
+    setPairingCodeExpired(false)
+    try {
+      setPairingCode(await server.createPairingCode())
+      setNow(Date.now())
     } catch {
       setError('action')
     } finally {
@@ -170,6 +211,42 @@ export default function LocalSyncServerPage() {
                     {t('localServer.openCertificate')}
                   </button>
                 </dl>
+              </SettingGroup>
+
+              <SettingGroup label={t('localServer.pairing')}>
+                <div className="space-y-3">
+                  <p className="text-xs text-muted">{t('localServer.pairingDescription')}</p>
+                  {!status.running && (
+                    <p className="text-xs text-muted">{t('localServer.pairingUnavailable')}</p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy || loading || !status.running}
+                    onClick={() => void createPairingCode()}
+                    className={OUTLINE_BUTTON}
+                  >
+                    {busy ? t('localServer.creatingPairingCode') : t('localServer.createPairingCode')}
+                  </button>
+                  {pairingCode && (
+                    <div className="rounded-xl border border-line bg-surface-2 p-3">
+                      <p className="text-xs text-muted">{t('localServer.pairingCode')}</p>
+                      <output
+                        aria-live="polite"
+                        className="mt-1 block font-mono text-2xl font-semibold tracking-[0.3em] text-fg"
+                      >
+                        {pairingCode.code}
+                      </output>
+                      <p className="mt-2 text-xs text-muted">
+                        {t('localServer.pairingCodeExpires', {
+                          time: formatCountdown(pairingCode.expiresAt - now),
+                        })}
+                      </p>
+                    </div>
+                  )}
+                  {pairingCodeExpired && (
+                    <p role="status" className="text-xs text-muted">{t('localServer.pairingCodeExpired')}</p>
+                  )}
+                </div>
               </SettingGroup>
 
               <SettingGroup label={t('localServer.storage')}>
