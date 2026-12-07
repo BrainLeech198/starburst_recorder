@@ -139,6 +139,14 @@ export default function SettingsPage() {
         title={t('settings.cloudSync')}
         hint={t('settings.cloudSyncHint')}
       />
+      {desktop && (
+        <SettingRow
+          to="/me/settings/local-sync-server"
+          emoji="🖧"
+          title={t('localServer.title')}
+          hint={t('settings.localServerHint')}
+        />
+      )}
       {startup.available && (
         <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
           <span aria-hidden="true" className="text-lg leading-none">🪟</span>
