@@ -7,8 +7,10 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const require = createRequire(import.meta.url)
-const { LocalSyncServerManager, readDataDirectory } = require('./serverManager.cjs')
+const { LocalSyncServerManager, readDataDirectory, resolveWorkerRuntimePaths } = require('./serverManager.cjs')
 const { openLocalD1 } = require('./sqliteD1.cjs')
+const installerConfig = require('../../package/windows/electron-builder.local-sync.cjs')
+const packageBuild = require('../../package.json').build
 
 let temporaryDirectory
 
@@ -18,6 +20,37 @@ afterEach(async () => {
 })
 
 describe('local sync server manager', () => {
+  it('keeps the app build settings and packages only the Worker runtime resources', () => {
+    expect(installerConfig.files).toEqual(packageBuild.files)
+    expect(installerConfig.extraResources.map(({ from, to }) => [from, to])).toEqual([
+      ['worker/cloud-sync/src', 'worker/cloud-sync/src'],
+      ['worker/cloud-sync/migrations', 'worker/cloud-sync/migrations'],
+      ['worker/cloud-sync/package.json', 'worker/cloud-sync/package.json'],
+    ])
+  })
+
+  it('loads Worker assets from the installer resources directory when packaged', () => {
+    expect(resolveWorkerRuntimePaths({
+      appPath: 'C:\\Program Files\\Starburst\\resources\\app.asar',
+      resourcesPath: 'C:\\Program Files\\Starburst\\resources',
+      isPackaged: true,
+    })).toEqual({
+      entry: path.join('C:\\Program Files\\Starburst\\resources', 'worker', 'cloud-sync', 'src', 'index.js'),
+      migrations: path.join('C:\\Program Files\\Starburst\\resources', 'worker', 'cloud-sync', 'migrations'),
+    })
+  })
+
+  it('loads Worker assets from the repository during development', () => {
+    expect(resolveWorkerRuntimePaths({
+      appPath: 'D:\\repo',
+      resourcesPath: 'D:\\repo\\node_modules\\electron\\dist\\resources',
+      isPackaged: false,
+    })).toEqual({
+      entry: path.join('D:\\repo', 'worker', 'cloud-sync', 'src', 'index.js'),
+      migrations: path.join('D:\\repo', 'worker', 'cloud-sync', 'migrations'),
+    })
+  })
+
   it('starts opt-in on an independent SQLite database and closes it with the listeners', async () => {
     temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'starburst-server-manager-'))
     const appDataDirectory = path.join(temporaryDirectory, 'AppData')

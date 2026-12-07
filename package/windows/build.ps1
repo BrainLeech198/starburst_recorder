@@ -14,6 +14,7 @@ $issFile = Join-Path $PSScriptRoot 'starburst-recorder.iss'
 $webSource = Join-Path $root '.local\dist'
 $webStage = Join-Path $PSScriptRoot '.desktop-assets'
 $verifyArchive = Join-Path $PSScriptRoot 'verify-app-asar.cjs'
+$builderConfig = Join-Path $PSScriptRoot 'electron-builder.local-sync.cjs'
 
 function Get-IsccPath {
   $fromPath = Get-Command iscc -ErrorAction SilentlyContinue
@@ -60,12 +61,32 @@ try {
     Get-ChildItem -LiteralPath $webSource -Force |
       Copy-Item -Destination $webStage -Recurse -Force | Out-Null
 
-    npx electron-builder --win --dir
+    npx electron-builder --win --dir --config $builderConfig
     if ($LASTEXITCODE -ne 0) { throw 'electron-builder 打包失败' }
 
     $asarPath = Join-Path $root '.local\release\win-unpacked\resources\app.asar'
     node $verifyArchive $asarPath
     if ($LASTEXITCODE -ne 0) { throw '打包检查失败：app.asar 缺少前端入口或 JavaScript bundle' }
+
+    $workerRoot = Join-Path $root '.local\release\win-unpacked\resources\worker\cloud-sync'
+    $workerEntry = Join-Path $workerRoot 'src\index.js'
+    $workerManifest = Join-Path $workerRoot 'package.json'
+    $workerMigrations = Join-Path $workerRoot 'migrations'
+    if (-not (Test-Path -LiteralPath $workerEntry)) {
+      throw "安装包缺少局域网服务器接口代码：$workerEntry"
+    }
+    if (-not (Test-Path -LiteralPath $workerManifest)) {
+      throw "安装包缺少 Worker 的 ESM 模块清单：$workerManifest"
+    }
+    $workerPackage = Get-Content -LiteralPath $workerManifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($workerPackage.type -ne 'module') {
+      throw '安装包内 Worker package.json 必须声明 type=module'
+    }
+    $migrationCount = @(Get-ChildItem -LiteralPath $workerMigrations -Filter '*.sql' -File).Count
+    if ($migrationCount -lt 1) {
+      throw "安装包缺少服务器数据库迁移：$workerMigrations"
+    }
+    Write-Host "Verified: packaged local sync Worker and $migrationCount migrations." -ForegroundColor Green
   } finally {
     if ($stageCreated -and (Test-Path $webStage)) {
       $workspacePrefix = [System.IO.Path]::GetFullPath($root).TrimEnd('\', '/') +

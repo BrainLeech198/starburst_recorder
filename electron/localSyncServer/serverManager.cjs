@@ -58,6 +58,14 @@ function currentTrustCertificatePath(tlsDirectory) {
   }
 }
 
+function resolveWorkerRuntimePaths({ appPath, resourcesPath, isPackaged }) {
+  const workerRoot = path.resolve(isPackaged ? resourcesPath : appPath, 'worker', 'cloud-sync')
+  return {
+    entry: path.join(workerRoot, 'src', 'index.js'),
+    migrations: path.join(workerRoot, 'migrations'),
+  }
+}
+
 class LocalSyncServerManager {
   constructor({
     appDataDirectory,
@@ -183,4 +191,11 @@ class LocalSyncServerManager {
   }
 }
 
-module.exports = { DEFAULT_APP_ORIGINS, LocalSyncServerManager, currentTrustCertificatePath, loadWorkerModule, readDataDirectory }
+module.exports = {
+  DEFAULT_APP_ORIGINS,
+  LocalSyncServerManager,
+  currentTrustCertificatePath,
+  loadWorkerModule,
+  readDataDirectory,
+  resolveWorkerRuntimePaths,
+}

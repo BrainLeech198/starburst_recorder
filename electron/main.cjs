@@ -23,7 +23,7 @@ const os = require('node:os')
 const { Readable } = require('node:stream')
 const { createDatabase } = require('./database.cjs')
 const { createCloudCredentialStore } = require('./cloudCredentialStore.cjs')
-const { LocalSyncServerManager } = require('./localSyncServer/serverManager.cjs')
+const { LocalSyncServerManager, resolveWorkerRuntimePaths } = require('./localSyncServer/serverManager.cjs')
 const { isAllowedDownloadUrl, isInstallerName, resolveInstallerPath, INSTALLER_OR_PARTIAL } = require('./updateGuards.cjs')
 const log = require('./log.cjs')
 
@@ -616,12 +616,17 @@ let localSyncServerManager = null
 function getLocalSyncServerManager() {
   if (!localSyncServerManager) {
     const appPath = app.getAppPath()
+    const workerPaths = resolveWorkerRuntimePaths({
+      appPath,
+      resourcesPath: process.resourcesPath,
+      isPackaged: app.isPackaged,
+    })
     localSyncServerManager = new LocalSyncServerManager({
       appDataDirectory: app.getPath('appData'),
       configPath: path.join(app.getPath('userData'), 'local-sync-server.json'),
       diaryDatabasePath: path.join(app.getPath('userData'), 'starburst.db'),
-      workerEntryPath: path.join(appPath, 'worker', 'cloud-sync', 'src', 'index.js'),
-      migrationsDirectory: path.join(appPath, 'worker', 'cloud-sync', 'migrations'),
+      workerEntryPath: workerPaths.entry,
+      migrationsDirectory: workerPaths.migrations,
       safeStorage,
     })
   }
