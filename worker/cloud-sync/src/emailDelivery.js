@@ -1,6 +1,6 @@
 import { normalizeEmail } from './auth.js'
 
-const ALLOWED_SMTP_PORTS = new Set([587, 2525])
+const ALLOWED_SMTP_PORTS = new Set([465, 587, 2525])
 const SMTP_TIMEOUT_MS = 10_000
 
 function smtpConfig(env) {
@@ -135,19 +135,22 @@ export function createSmtpOtpSender(connect) {
     }
 
     try {
+      const implicitTls = config.port === 465
       attachSocket(await connect(
         { hostname: config.host, port: config.port },
-        { secureTransport: 'starttls' },
+        { secureTransport: implicitTls ? 'on' : 'starttls' },
       ))
       timeoutId = setTimeout(() => { void closeQuietly(socket) }, SMTP_TIMEOUT_MS)
 
       await expectReply([220])
-      await command('EHLO starburst-recorder.invalid', [250])
-      await command('STARTTLS', [220])
+      if (!implicitTls) {
+        await command('EHLO starburst-recorder.invalid', [250])
+        await command('STARTTLS', [220])
 
-      releaseLockQuietly(reader)
-      releaseLockQuietly(writer)
-      attachSocket(socket.startTls())
+        releaseLockQuietly(reader)
+        releaseLockQuietly(writer)
+        attachSocket(socket.startTls())
+      }
 
       await command('EHLO starburst-recorder.invalid', [250])
       await command('AUTH LOGIN', [334])

@@ -1,7 +1,7 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 支持邮箱/手机号 OTP 模拟、可选身份绑定、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。完整快照列表与清单携带其 sourceEpoch/revision。副设备首次接入会校验最新同代次快照并与本机数据合并；已有游标时按有界增量同步。两种路径都逐条处理同键分支、应用前导出本机 ZIP 并确认、成功后记录精确游标；也支持“同步后成为主源”。本机成为主源后由现有自动推送流程上传修改。冲突选项出现前不读取整份本机数据，应用前会复核冲突相关的本机修改，待同步队列达到扫描上限时暂停。Worker 已加入 SMTP STARTTLS 邮件发送器、远端邮箱 OTP 代码路径和 D1 每日 50 封（北京时间）硬上限；用户选择用专用 Gmail 账户做小规模试点，但账号/应用专用密码未创建或配置。远端入口仍整体关闭，未发送真实邮件。备用路径（自有域名 + 邮件服务商、Cloudflare Email Service 或维持本地）已记录。短信、B2 账户与生产 Cron 尚未配置，真实用户数据不得进入当前试点。
-> 更新：2026-12-06
+> 状态：本地 Worker 支持邮箱/手机号 OTP 模拟、可选身份绑定、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。完整快照列表与清单携带其 sourceEpoch/revision。副设备首次接入会校验最新同代次快照并与本机数据合并；已有游标时按有界增量同步。两种路径都逐条处理同键分支、应用前导出本机 ZIP 并确认、成功后记录精确游标；也支持“同步后成为主源”。本机成为主源后由现有自动推送流程上传修改。冲突选项出现前不读取整份本机数据，应用前会复核冲突相关的本机修改，待同步队列达到扫描上限时暂停。Worker 已加入 SMTP 隐式 TLS/STARTTLS 邮件发送器、远端邮箱 OTP 代码路径和 D1 每日 50 封（北京时间）硬上限；当前小规模试点候选为用户已有网易邮箱，客户端授权码尚未配置。远端入口仍整体关闭，未发送真实邮件。备用路径（自有域名 + 邮件服务商、Cloudflare Email Service 或维持本地）已记录。短信、B2 账户与生产 Cron 尚未配置，真实用户数据不得进入当前试点。
+> 更新：2026-12-07
 
 ## 1. 当前架构与文件边界
 
@@ -10,7 +10,7 @@
 | 路径 | 职责 |
 | --- | --- |
 | `worker/cloud-sync/src/index.js` | Worker 入口、路由、认证模式开关 |
-| `worker/cloud-sync/src/emailDelivery.js` | Worker SMTP OTP 发送适配器；仅连接 587/2525 并升级 STARTTLS |
+| `worker/cloud-sync/src/emailDelivery.js` | Worker SMTP OTP 发送适配器；465 隐式 TLS，587/2525 STARTTLS |
 | `worker/cloud-sync/src/uploads.js` | ZIP 分块校验、对象存储 multipart 状态机和过期清理 |
 | `worker/cloud-sync/src/objectStorage.js` | B2 S3 兼容远端适配器；本地仍使用 R2 模拟器 |
 | `worker/cloud-sync/src/quota.js` | 项目级存储预留和通用读写计数 |
@@ -94,11 +94,11 @@
 
 本地模式支持邮箱/手机号验证码与会话 API，但它只是**本地模拟认证**：不连接邮件或短信供应商、不建立真实用户账号。设置页已接入邮箱/手机号选择、账户身份列表和登录后验证绑定。邮箱按去空格并转小写规范化，手机号仍须 E.164 格式；旧 `{ phone }` 请求形状暂时兼容。一个账户每种通道最多绑定一个身份；用户先登录，再验证另一身份才能绑定。未绑定的邮箱和手机号分别创建两个账户；已属于另一个账户的身份会拒绝绑定，不自动合并账户、设备或备份数据。D1 只保存带通道区分的 HMAC 身份键，不保存邮箱、手机号或验证码明文。身份映射与验证码通道由 `0008_account_identity_channels.sql` 建立。
 
-`emailDelivery.js` 提供通用 SMTP STARTTLS 发送器，默认端口 587，兼容 2525；Cloudflare Worker 出站端口 25 被禁止。远端 OTP 代码路径只接受邮箱，写入验证码摘要后才发送；发送失败会立即消费该挑战，但仍保留限流计数。邮件发送方会收到用户邮箱和验证码，D1 不保存明文验证码。当前 `index.js` 的全局远端闸门仍关闭所有非本地路由，SMTP 账号、发件人和域名均未配置，因此没有真实邮件发送能力。生产邮件入口还需单独审查并显式开放，不能仅设置 App 开关。
+`emailDelivery.js` 提供 SMTP 发送器：465 使用隐式 TLS，587/2525 使用 STARTTLS；默认端口为 587。Cloudflare Worker 出站端口 25 被禁止。远端 OTP 代码路径只接受邮箱，写入验证码摘要后才发送；发送失败会立即消费该挑战，但仍保留限流计数。邮件发送方会收到用户邮箱和验证码，D1 不保存明文验证码。当前 `index.js` 的全局远端闸门仍关闭所有非本地路由，SMTP 账号、发件人和域名均未配置，因此没有真实邮件发送能力。生产邮件入口还需单独审查并显式开放，不能仅设置 App 开关。
 
 #### 无自有域名的小规模邮件试点
 
-当前选择专用 Gmail 发件账户，不使用用户私人邮箱。Gmail SMTP 参数为 `smtp.gmail.com:587`，发件地址与 SMTP 用户名必须相同；Google 账户须启用两步验证并创建应用专用密码。`EMAIL_SMTP_PASSWORD` 只作为 Worker Secret 保存，绝不放入 App 或仓库。应用专用密码可让 Worker 访问该 Google 账户，因此该账户应单独创建且不用于收发个人邮件；Google 可能限流、撤销应用专用密码或将邮件判为垃圾邮件，这只是小规模试点路线。
+当前试点候选改为用户已有的网易邮箱，尚未连接或发送测试邮件。先在网易邮箱网页版的“设置 → POP3/SMTP/IMAP”开启 SMTP/客户端协议并生成客户端授权码；SMTP 用户名和发件地址使用该邮箱地址，密码位置使用客户端授权码，不能使用网页登录密码。普通邮箱的 SMTP 主机按邮箱后缀与网易页面显示值填写（例如 `@163.com` 常见为 `smtp.163.com`）；465 使用隐式 TLS，Worker 的 `EMAIL_SMTP_PASSWORD` 只能作为 Wrangler Secret 保存，绝不能放进 App、仓库或聊天。网易官方提示客户端授权码只显示一次，且存在泄漏风险；建议新建专用发件邮箱用于试点，若用现有私人邮箱，应在测试结束后到网易设置撤销/重置授权码。网易可能限制异常登录或发送频率，Cloudflare 到网易 SMTP 的真实连通性仍需在凭据由用户安全配置后单独验证。
 
 远端邮箱验证码每日全局硬上限为 50 次，按北京时间自然日计数，午夜重置。D1 通过单条原子 UPSERT 预留额度；达到上限后在 SMTP 调用前返回 429，不排队、不补发。为守住上限，额度按“已预留的发送尝试”计数，SMTP 失败或后续写入失败也不返还；这可能少用当日额度，但不会因重试超发。`0009_email_otp_daily_quota.sql` 建立计数表；认证路由仍受全局远端关闭闸门保护。
 
@@ -107,7 +107,7 @@
 | 路线 | 适用范围 | 限制 / 重新尝试条件 |
 | --- | --- | --- |
 | 自有域名 + SMTP 服务商（如 Brevo） | 有 DNS 控制权后作为正规发件方式 | 需认证域名；日额度外可能排队，验证码队列必须由应用硬上限保护 |
-| Cloudflare Email Service | 当前可用于向账户预先验证的收件地址做内部测试 | 免费发送仅限已验证收件地址；面向任意用户发信需要 Workers Paid 并接入自有域名。它的 SMTP 只支持隐式 TLS 465，当前 STARTTLS 适配器不兼容，届时需改用官方绑定/API 或扩展传输层 |
+| Cloudflare Email Service | 当前可用于向账户预先验证的收件地址做内部测试 | 免费发送仅限已验证收件地址；面向任意用户发信需要 Workers Paid 并接入自有域名。SMTP 隐式 TLS 465 现在由同一发送器支持 |
 | 保持本地模式 | 未完成邮件投递验证或试点停止时 | 不提供远端邮箱注册；本地 mock 登录只用于开发与合成测试 |
 
 生产 App 邮箱登录入口默认关闭，只有邮件发送接入和远端认证路由完成后才设置 `VITE_CLOUD_SYNC_EMAIL_OTP_ENABLED=true`。手机号按钮仅在开发模式或显式设置 `VITE_CLOUD_SYNC_PHONE_OTP_ENABLED=true` 后启用；生产短信服务目前不可用。邮箱/手机号输入只暂存在页面状态。本地模拟 OTP 不发送真实邮件或短信，也不改变远端关闭状态。设备 ID 是本机随机 UUID，单独保存在 `localStorage`、不随用户备份导出；云同步启用开关与上传检查点保存在 `cloudSyncState` 本机状态表，也不随备份迁移；若设备 ID 存储不可用就停止登录，不临时生成会变化的 ID。旧 `LOCAL_DEV_TOKEN` 仍供既有本地烟测使用，不能复制到 Cloudflare 或 App。平台令牌存储现状：Android 使用 Android Keystore AES-GCM；Electron 使用系统 `safeStorage` 并只在安全后端可用时读写加密令牌；浏览器/PWA 只保存在当前页面内存。任何平台都不把云会话令牌写进 localStorage，明文回退不可用。
@@ -128,8 +128,8 @@
 
 正式接入前仍必须实现并单独审查：
 
-- 长期稳定发信应选 SMTP 服务商并完成自有发件域验证、配置服务器端凭据；Gmail 试点不要求自有域名，但投递与账户可用性不作长期保证。真实短信供应商、费用、模板与签名仍未接入；当前手机号通道没有短信发送适配器，不能用于真实验证。
-- Gmail 小规模试点须由账户所有者单独创建发件账户、开启两步验证并自行配置应用专用密码；配置后先用所有者控制的测试收件箱验证，之后才审查远端邮件入口。若投递不稳定，回退到上表的自有域名服务或本地模式。
+- 长期稳定发信应选 SMTP 服务商并完成自有发件域验证、配置服务器端凭据；网易邮箱只作为小规模试点候选，投递与账户可用性不作长期保证。真实短信供应商、费用、模板与签名仍未接入；当前手机号通道没有短信发送适配器，不能用于真实验证。
+- 网易邮箱试点应先由账户所有者开启 SMTP 并生成客户端授权码，在所有者控制的测试收件箱验证；之后再审查并显式开放远端邮件入口。若 SMTP 不通或投递不稳定，回退到上表的自有域名服务或本地模式。
 - Worker 远端模式的邮件/短信发送、OTP 消费、账户会话签发与身份绑定仍须针对真实服务商单独审查。
 - 每次请求校验会话、账户、设备和权限；Token 只能放在 Cloudflare Secret 或安全的本机凭据存储里，不能写进 `VITE_*`、源码或日志。
 - 账户设备列表、当前主源和 `sourceEpoch`；切主源必须使旧主源代次失效。
@@ -217,7 +217,7 @@
 
 下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证、本机快照安全闸和恢复 UI/数据库导入已经连接。恢复会替换本机全量数据，且遇到坏记录时拒绝操作。
 
-App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；`cloudSyncRestore.ts` 提供完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认。设置页已接入邮箱/手机号登录与绑定、云端 ZIP 查看/保存/整库恢复和副本同步；跨数据库与 localStorage 无法提供单事务回滚，失败时游标不前进，用户可用刚保存的本机 ZIP 恢复。Worker 已有 SMTP 发送器、远端邮箱 OTP 内部路径和每日上限；真实 Gmail 账号与 Secret 尚未配置，远端 Worker 入口仍关闭。短信、B2 凭据/桶与生产 Worker 仍未配置。
+App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；`cloudSyncRestore.ts` 提供完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认。设置页已接入邮箱/手机号登录与绑定、云端 ZIP 查看/保存/整库恢复和副本同步；跨数据库与 localStorage 无法提供单事务回滚，失败时游标不前进，用户可用刚保存的本机 ZIP 恢复。Worker 已有 SMTP 发送器、远端邮箱 OTP 内部路径和每日上限；网易邮箱授权码与 Secret 尚未配置，远端 Worker 入口仍关闭。短信、B2 凭据/桶与生产 Worker 仍未配置。
 
 ### D1 数据与对象映射
 
@@ -250,8 +250,8 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `LOCAL_DEV_TOKEN` | 忽略的 `.dev.vars` | 只用于回环地址的合成数据测试 |
 | `LOCAL_OTP_DEBUG` | 忽略的 `.dev.vars` | 仅本地显式开启时将模拟验证码回显给烟测；不能放到远端配置 |
 | `EMAIL_LOOKUP_HMAC_KEY` / `PHONE_LOOKUP_HMAC_KEY` / `IP_RATE_LIMIT_HMAC_KEY` / `OTP_CODE_HMAC_KEY` | 未来 Wrangler secrets | 本地原型缺省从 `LOCAL_DEV_TOKEN` 派生；远端正式认证必须分别配置独立密钥 |
-| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` / `EMAIL_FROM_EMAIL` | 未来 Wrangler vars | 未设置；Gmail 试点候选值 `smtp.gmail.com` / `587` / 专用 Gmail 地址；SMTP 使用 STARTTLS，只允许端口 587 或 2525 |
-| `EMAIL_SMTP_USERNAME` / `EMAIL_SMTP_PASSWORD` | 未来 Wrangler secrets | 未设置；Gmail 用户名为同一专用地址，密码为应用专用密码；仅 Worker 运行时可读，绝不放进 App 构建变量 |
+| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` / `EMAIL_FROM_EMAIL` | 未来 Wrangler vars | 未设置；网易试点主机以邮箱页面显示值为准，普通邮箱常用 465 隐式 TLS；支持 465、587 或 2525，发件地址应与用户名一致 |
+| `EMAIL_SMTP_USERNAME` / `EMAIL_SMTP_PASSWORD` | 未来 Wrangler secrets | 未设置；网易用户名为完整邮箱地址，密码使用客户端授权码；仅 Worker 运行时可读，绝不放进 App 构建变量 |
 | `APP_ALLOWED_ORIGINS` | Wrangler vars | 远端仅 `https://starburst-recorder.pages.dev` 与 Android `https://localhost`；本地另外允许 Vite 的 `http://localhost:5173`、`http://127.0.0.1:5173` |
 | `VITE_CLOUD_SYNC_API` | 本机 `.env.local` / 构建环境 | App 云同步入口使用的 Worker HTTPS 地址；默认空值，未配置时页面明确显示不可连接；不得把 Token 或密钥放进前端变量 |
 | D1 数据库名与 ID | `worker/cloud-sync/wrangler.jsonc` | 远端试点已建；ID 不是凭据，但迁移时必须记录目标环境 |

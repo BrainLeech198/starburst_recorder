@@ -112,12 +112,40 @@ test('SMTP sender uses STARTTLS, authenticates, and sends a UTF-8 OTP email', as
   assert.equal(tls.wasClosed(), true)
 })
 
+test('SMTP sender uses implicit TLS directly on port 465', async () => {
+  const writes = []
+  const secureSocket = fakeSocket({ initialReply: '220 smtp ready\r\n', writes })
+  const connections = []
+  const sendEmail = createSmtpOtpSender((address, options) => {
+    connections.push({ address, options })
+    return secureSocket
+  })
+
+  await sendEmail(smtpEnv({ EMAIL_SMTP_PORT: '465' }), {
+    recipient: 'user@example.invalid',
+    code: '003027',
+    expiresAt: Date.now() + 5 * 60_000,
+  })
+
+  assert.deepEqual(connections, [{
+    address: { hostname: 'smtp.example.invalid', port: 465 },
+    options: { secureTransport: 'on' },
+  }])
+  assert.deepEqual(writes.slice(0, 2), [
+    'EHLO starburst-recorder.invalid\r\n',
+    'AUTH LOGIN\r\n',
+  ])
+  assert.equal(writes.includes('STARTTLS\r\n'), false)
+  assert.ok(writes.includes(`${btoa('smtp-password')}\r\n`))
+})
+
 test('SMTP configuration refuses port 25 and incomplete credentials before connecting', async () => {
   let connectionCount = 0
   const sendEmail = createSmtpOtpSender(() => { connectionCount += 1 })
   const message = { recipient: 'user@example.invalid', code: '123456', expiresAt: Date.now() + 300_000 }
 
   assert.equal(isSmtpOtpConfigured(smtpEnv({ EMAIL_SMTP_PORT: '25' })), false)
+  assert.equal(isSmtpOtpConfigured(smtpEnv({ EMAIL_SMTP_PORT: '465' })), true)
   await assert.rejects(sendEmail(smtpEnv({ EMAIL_SMTP_PORT: '25' }), message), /OTP_EMAIL_CONFIGURATION_INVALID/)
   await assert.rejects(sendEmail(smtpEnv({ EMAIL_SMTP_PASSWORD: '' }), message), /OTP_EMAIL_CONFIGURATION_INVALID/)
   assert.equal(connectionCount, 0)
