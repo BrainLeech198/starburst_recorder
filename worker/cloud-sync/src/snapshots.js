@@ -46,7 +46,7 @@ async function findCompletedSnapshot(db, snapshotId, accountId, archiveKind = 's
   return db
     .prepare(
       `SELECT id, account_id, slot, object_key, expected_bytes, part_size, part_count,
-              part_hashes_json, manifest_sha256, object_etag, created_at, completed_at,
+              part_hashes_json, manifest_sha256, object_etag, object_version_id, created_at, completed_at,
               source_epoch, committed_revision
        FROM snapshot_uploads
        WHERE id = ? AND account_id = ? AND status = 'completed'
@@ -163,7 +163,7 @@ export async function listTrashSnapshots(env, session) {
 async function findTrashedSnapshot(db, snapshotId, accountId) {
   return db.prepare(
     `SELECT id, account_id, slot, object_key, expected_bytes, part_size, part_count,
-            part_hashes_json, manifest_sha256, object_etag, created_at, completed_at,
+            part_hashes_json, manifest_sha256, object_etag, object_version_id, created_at, completed_at,
             source_epoch, committed_revision
      FROM snapshot_uploads
      WHERE id = ? AND account_id = ? AND status = 'completed'
@@ -223,6 +223,7 @@ function completedObjectMatches(object, snapshot) {
       typeof object.httpEtag === 'string' &&
       object.httpEtag.length > 0 &&
       object.httpEtag === snapshot.object_etag &&
+      (object.versionId ?? null) === (snapshot.object_version_id ?? null) &&
       object.customMetadata?.manifestSha256 === snapshot.manifest_sha256 &&
       object.customMetadata?.expectedBytes === String(snapshot.expected_bytes) &&
       object.customMetadata?.uploadId === snapshot.id,
@@ -250,7 +251,11 @@ async function downloadSnapshotRecord(env, session, snapshotId, trashed, archive
     return errorResponse('cloud_quota_reached', 429, '云端额度已到保守上限；本机数据不受影响。')
   }
 
-  const object = await getSnapshotStorage(env).get(snapshot.object_key)
+  const storage = getSnapshotStorage(env)
+  if (storage.requiresVersionId && !snapshot.object_version_id) {
+    return errorResponse('snapshot_unavailable', 503, '云端备份的对象版本标识不可用；请联系管理员检查。')
+  }
+  const object = await storage.get(snapshot.object_key, snapshot.object_version_id ?? null)
   if (!object) return errorResponse('snapshot_unavailable', 503, '云端备份暂时无法读取；本机数据未改变。')
   if (!completedObjectMatches(object, snapshot)) {
     await cancelStream(object.body)
@@ -289,9 +294,31 @@ export function downloadChangeBatch(env, session, uploadId) {
 
 const PURGE_LEASE_MS = 10 * 60 * 1000
 
+/** Permanently remove the exact B2 version before D1 releases its reserved bytes. */
+async function deleteStoredObject(env, storage, object) {
+  if (storage.requiresVersionId) {
+    if (typeof object.object_version_id !== 'string' || object.object_version_id.length === 0) {
+      throw new Error('OBJECT_VERSION_ID_REQUIRED')
+    }
+    if (!(await countStorageRead(env))) return false
+    if (!(await storage.head(object.object_key, object.object_version_id))) return true
+    if (!(await consumeStorageOperation(env.DB, 'write'))) return false
+    await storage.delete(object.object_key, object.object_version_id)
+    if (!(await countStorageRead(env))) return false
+    return !(await storage.head(object.object_key, object.object_version_id))
+  }
+
+  if (!(await countStorageRead(env))) return false
+  if (!(await storage.head(object.object_key))) return true
+  if (!(await consumeStorageOperation(env.DB, 'write'))) return false
+  await storage.delete(object.object_key)
+  if (!(await countStorageRead(env))) return false
+  return !(await storage.head(object.object_key))
+}
+
 export async function cleanupExpiredSnapshots(env, now = Date.now()) {
   const retired = await env.DB.prepare(
-    `SELECT b.upload_id, s.id, s.object_key, s.expected_bytes, s.purged_at
+    `SELECT b.upload_id, s.id, s.object_key, s.object_version_id, s.expected_bytes, s.purged_at
      FROM cloud_change_batches b
      JOIN snapshot_uploads s ON s.id = b.upload_id
      WHERE b.retired_at IS NOT NULL AND b.purged_at IS NULL
@@ -322,14 +349,7 @@ export async function cleanupExpiredSnapshots(env, now = Date.now()) {
 
       if (batch.purged_at === null) {
         const storage = getSnapshotStorage(env)
-        if (!(await countStorageRead(env))) continue
-        const before = await storage.head(batch.object_key)
-        if (before) {
-          if (!(await consumeStorageOperation(env.DB, 'write'))) continue
-          await storage.delete(batch.object_key)
-          if (!(await countStorageRead(env))) continue
-          if (await storage.head(batch.object_key)) continue
-        }
+        if (!(await deleteStoredObject(env, storage, batch))) continue
         await env.DB.prepare(
           `UPDATE snapshot_uploads SET purged_at = ?, purging_at = NULL
            WHERE id = ? AND archive_kind = 'changes' AND purged_at IS NULL AND purging_at = ?`,
@@ -348,7 +368,7 @@ export async function cleanupExpiredSnapshots(env, now = Date.now()) {
   }
 
   const { results } = await env.DB.prepare(
-    `SELECT id, object_key, expected_bytes FROM snapshot_uploads
+    `SELECT id, object_key, object_version_id, expected_bytes FROM snapshot_uploads
      WHERE status = 'completed' AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL
        AND purged_at IS NULL AND trash_until <= ?
        AND (purging_at IS NULL OR purging_at <= ?)
@@ -376,14 +396,7 @@ export async function cleanupExpiredSnapshots(env, now = Date.now()) {
       if (claim.meta?.changes !== 1) continue
 
       const storage = getSnapshotStorage(env)
-      if (!(await countStorageRead(env))) continue
-      const before = await storage.head(snapshot.object_key)
-      if (before) {
-        if (!(await consumeStorageOperation(env.DB, 'write'))) continue
-        await storage.delete(snapshot.object_key)
-        if (!(await countStorageRead(env))) continue
-        if (await storage.head(snapshot.object_key)) continue
-      }
+      if (!(await deleteStoredObject(env, storage, snapshot))) continue
       await env.DB.prepare(
         `UPDATE snapshot_uploads SET purged_at = ?, purging_at = NULL
          WHERE id = ? AND purged_at IS NULL AND trash_until <= ?

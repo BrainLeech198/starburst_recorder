@@ -3,6 +3,8 @@
 > 状态：本地 Worker 支持邮箱/手机号 OTP 模拟、可选身份绑定、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。完整快照列表与清单携带其 sourceEpoch/revision。副设备首次接入会校验最新同代次快照并与本机数据合并；已有游标时按有界增量同步。两种路径都逐条处理同键分支、应用前导出本机 ZIP 并确认、成功后记录精确游标；也支持“同步后成为主源”。本机成为主源后由现有自动推送流程上传修改。冲突选项出现前不读取整份本机数据，应用前会复核冲突相关的本机修改，待同步队列达到扫描上限时暂停。Worker 已加入 SMTP 隐式 TLS/STARTTLS 邮件发送器、远端邮箱 OTP 代码路径和 D1 每日 50 封（北京时间）硬上限。2026-12-07 曾单独验证网易 SMTP 单封投递，用户确认邮件送达其 163 邮箱。其后使用 `wrangler dev --remote` 和仅认证接口的一次性 harness，对独立 APAC D1 完成远端 OTP 邮件发送、验证码校验、会话查询、设备登记、登出及撤销后拒绝旧会话；六张认证表在测试前后均为 0 行。该次开发会话只绑定隔离测试 D1，监听本机回环地址，未配置 Worker 路由或预览 URL；预览基础区中的三把随机 HMAC 密钥已移除，生产 SMTP Secrets 保留，生产 Worker 仍为 `CLOUD_SYNC_MODE=disabled`。没有上传日记或其他真实用户数据。此冒烟不等于正式 Preview 部署或云同步正式开放。备用路径（自有域名 + 邮件服务商、Cloudflare Email Service 或维持本地）已记录。短信、B2 账户与生产 Cron 尚未配置，真实用户数据不得进入当前试点。
 > 更新：2026-12-07
 
+> B2 对象安全补充：本地代码与测试已加入迁移 `0011_b2_object_versions.sql`，将上传完成时返回的对象版本 ID 保存到 `snapshot_uploads.object_version_id`。B2 下载、永久删除与删除后确认都按该 ID 定位具体对象版本；缺少版本 ID 时拒绝读取/清理，并保留配额。迁移尚未应用到任何远端 D1，B2 桶与凭据也尚未创建/配置。
+
 ## 1. 当前架构与文件边界
 
 云同步是用户主动开启的额外副本，不替代本地数据库。同步关闭、网络中断或云服务停用时，日记等本地功能必须照常工作。
@@ -55,7 +57,7 @@
 3. **账户由认证确定**：生产接口从已验证会话解析内部 `accountId` / `deviceId`；绝不信任客户端 body 中的账户归属字段。
 4. **恢复点不原位覆盖**：新上传先作为独立会话和临时对象；分块、清单、对象长度验证全部通过后才登记完成。失败只能留下待清理临时对象，不能损伤旧恢复点。
 5. **失败关闭**：D1 无法写操作计数、额度到达应用上限、会话状态不一致时，不继续调用对象存储写入。
-6. **传输完整性**：上传时每块按 SHA-256 校验；下载前 D1 清单摘要和对象长度、ETag、元数据必须吻合。详情接口返回有序分块 SHA-256，App 传输客户端在流式下发每块前校验摘要；恢复前还要由 ZIP 读取器校验 CRC32。multipart ETag 不代表整文件 SHA-256。
+6. **传输完整性**：上传时每块按 SHA-256 校验；下载前 D1 清单摘要和对象长度、ETag、元数据必须吻合，B2 还要匹配 D1 记录的具体对象版本 ID。详情接口返回有序分块 SHA-256，App 传输客户端在流式下发每块前校验摘要；恢复前还要由 ZIP 读取器校验 CRC32。multipart ETag 不代表整文件 SHA-256。
 7. **不记录日记内容**：Worker 日志只记录事件名、HTTP 路径、错误类型等排错字段；禁止写入手机号、验证码、Authorization、ZIP 内容、记录标题或 AI 密钥。
 8. **不发布公开桶**：B2 桶必须私有；不开放公开访问，不把对象 URL 当账户权限控制。
 
@@ -168,7 +170,7 @@
 4. Worker 部署先核对 diff、资源绑定和 Secret 名称，再执行 dry-run；生产部署需独立确认并在部署后检查 `/health`、日志、绑定及默认关闭状态。
 5. Worker 回滚不等于 D1 回滚。schema 迁移必须与新旧 Worker 兼容，不能依赖部署撤回恢复已删数据。
 
-远端配置中的 D1 ID 指向已建的 APAC 试点库；本地配置中的 ID 是本地占位符。2026-12-06 只读核对发现 Cloudflare 上有一个上传版本，但仍关闭 `workers_dev` 且没有 route，因此没有公开入口；远端配置也未启用日志或 Cron。不要为了让部署成功而开通付费计划或启用数据路由。B2 的 S3 兼容 multipart 接口已由 mock 测试覆盖，但还未连接真实 B2 账户；启用前必须创建私有桶、配置七天未完成分块清理规则并用非敏感合成文件进行端到端验证。
+远端配置中的 D1 ID 指向已建的 APAC 试点库；本地配置中的 ID 是本地占位符。2026-12-06 只读核对发现 Cloudflare 上有一个上传版本，但仍关闭 `workers_dev` 且没有 route，因此没有公开入口；远端配置也未启用日志或 Cron。不要为了让部署成功而开通付费计划或启用数据路由。B2 的 S3 兼容 multipart 接口已由 mock 测试覆盖，但还未连接真实 B2 账户；启用前必须创建私有桶、配置七天未完成分块清理规则并用非敏感合成文件进行端到端验证。B2 的普通 key 删除会创建删除标记而保留旧版本，因此本地 Worker 已改为记录 `versionId` 并按版本读取/永久删除；迁移 0011 尚未应用到远端。生命周期规则只用于中止未完成的大文件上传；不要配置会在 30 天内清除仍受回收站或恢复点引用的对象版本的规则。
 
 ## 6. 服务结构与迁移记录
 
@@ -211,17 +213,17 @@
 | `GET /v1/recovery-points/{id}/batches?afterRevision={n}` | D1 | 分页返回被该恢复点引用的连续增量 ZIP 清单；revision 缺失时拒绝恢复 |
 | `PUT /v1/uploads/{id}/parts/{n}` | D1 + 对象存储 | 校验并写入一个分块 |
 | `GET /v1/uploads/{id}` | D1 | 查询上传状态 |
-| `POST /v1/uploads/{id}/complete` | D1 + 对象存储 | 完成 ZIP 对象并确认长度与元数据 |
+| `POST /v1/uploads/{id}/complete` | D1 + 对象存储 | 完成 ZIP 对象，核对 B2 对象版本 ID、长度与元数据后才记为可恢复 |
 | `DELETE /v1/uploads/{id}` | D1 + 对象存储 | 取消未完成上传；不删除完成快照 |
 | `GET /v1/snapshots` | D1 | 只列当前会话账户的已完成快照，最多 100 条 |
 | `GET /v1/snapshots/trash` | D1 | 列出被槽位轮换替换、尚在 30 天回收期的备份 |
 | `GET /v1/snapshots/{id}` | D1 | 返回分块清单和 manifest，供客户端下载后校验 |
-| `GET /v1/snapshots/{id}/download` | D1 + 对象存储 | 校验账户、状态、长度、ETag 和对象元数据后流式返回 ZIP |
+| `GET /v1/snapshots/{id}/download` | D1 + 对象存储 | 校验账户、状态、B2 对象版本 ID、长度、ETag 和对象元数据后流式返回 ZIP |
 | `GET /v1/snapshots/trash/{id}` 与 `/download` | D1 + 对象存储 | 在回收期内读取旧恢复点；过期或跨账户访问均拒绝 |
 
 上传创建时，D1 触发器原子校验设备仍为当前主源且版本与账户一致；完成时再次校验，只有基于当前 revision 完成的快照才会推进 revision。上传期间发生切主源或另一备份先完成时，迟到的上传会返回 409，留在临时状态并按过期清理，不会出现在恢复点列表。
 
-七个恢复槽由即时点、五个定时逻辑点和一个手动完整 ZIP 组成。逻辑点引用一个完整 ZIP 基线和连续增量 revision，不复制 ZIP 字节。新完整 ZIP 校验并登记成功时，物理完整 ZIP 槽位指针会原子切换；被替换的旧 ZIP 进入 30 天回收站。增量 ZIP 写入独立批次表，不触发物理槽位轮换、不进入用户回收站。对象到期后 Worker 先在 D1 取得短期清理租约并确认没有活动恢复点引用，再删除对象并确认对象不可读，最后标记 purged、释放额度；任何存储或 D1 错误都会保留数据库记录和额度，不会提前算作释放。新完整快照成为基线后，覆盖范围内的增量批次会标记为退役；只要恢复点仍引用它们就不会清理。UTC+8 Cron 处理器已实现，但没有配置触发器，自动定时点尚未运行。
+七个恢复槽由即时点、五个定时逻辑点和一个手动完整 ZIP 组成。逻辑点引用一个完整 ZIP 基线和连续增量 revision，不复制 ZIP 字节。新完整 ZIP 校验并登记成功时，物理完整 ZIP 槽位指针会原子切换；被替换的旧 ZIP 进入 30 天回收站。增量 ZIP 写入独立批次表，不触发物理槽位轮换、不进入用户回收站。对象到期后 Worker 先在 D1 取得短期清理租约并确认没有活动恢复点引用，再按 B2 `object_version_id` 永久删除精确版本并复核该版本已不存在，最后标记 purged、释放额度；R2 测试适配器继续按 key 操作。缺少 B2 版本 ID 或任何存储/D1 错误都会保留数据库记录和额度，不会提前算作释放。新完整快照成为基线后，覆盖范围内的增量批次会标记为退役；只要恢复点仍引用它们就不会清理。UTC+8 Cron 处理器已实现，但没有配置触发器，自动定时点尚未运行。
 
 下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证、本机快照安全闸和恢复 UI/数据库导入已经连接。逻辑恢复点由完整 ZIP 基线和连续 revision 增量构成；App 先对每个对象执行分块摘要和 ZIP 校验，再核对 sourceEpoch、baseRevision、目标 revision 与 ZIP 元数据。链条完整后才要求保存本机全量 ZIP，随后替换本机全量数据；任一段缺失、错序或坏记录都在本机写入前拒绝。下载逻辑恢复点时，App 将验证后的链在本机组装为带目标 revision 标记的独立完整 ZIP，不修改云端或本机数据。旧 Worker 若尚无恢复点列表接口，App 仍显示原有完整 ZIP 快照。
 
@@ -231,7 +233,7 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 
 | 表 | 内容 | 迁移注意事项 |
 | --- | --- | --- |
-| `snapshot_uploads` | `account_id`、恢复槽标记、对象 key、上传状态、ZIP 字节数、分块摘要、manifest、ETag、时间戳 | `id` 同时作为快照 ID；只有 `status='completed'` 可列出/下载；跨服务迁移保持 ID 与 `object_key` 不变 |
+| `snapshot_uploads` | `account_id`、恢复槽标记、对象 key 与 B2 `object_version_id`、上传状态、ZIP 字节数、分块摘要、manifest、ETag、时间戳 | `id` 同时作为快照 ID；只有 `status='completed'` 可列出/下载；跨服务迁移保持 ID 与 `object_key` 不变；迁移 0011 为对象版本 ID 增加可空列 |
 | `snapshot_recovery_slots` | 完整 ZIP 的物理槽位指针 | 上传完成后由 D1 触发器原子替换；旧 ZIP 保留在回收站 30 天；定时逻辑点另由下一表管理 |
 | `cloud_recovery_points` | 即时点与定时点的基线 ZIP、source epoch、目标 revision、捕获时间引用 | 不含用户记录；定时恢复点再按 revision 范围读取连续增量，活动引用会阻止基线/增量对象清理 |
 | `snapshot_upload_parts` | 每个分块编号、SHA-256、大小、ETag 和上传锁状态 | 仅上传中恢复需要；完成后用于审计上传过程，不保存 ZIP 字节 |
@@ -296,6 +298,10 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 - [Backblaze B2 定价与免费额度](https://www.backblaze.com/cloud-storage/pricing)
 - [Backblaze B2 每日费用上限](https://www.backblaze.com/docs/en/cloud-storage-create-and-manage-caps-and-alerts)
 - [Backblaze B2 S3 兼容 API](https://www.backblaze.com/docs/cloud-storage-s3-compatible-api)
+- [B2 对象版本机制](https://www.backblaze.com/docs/cloud-storage-s3-compatible-api-bucket-versions)
+- [B2 Complete Multipart Upload 返回版本 ID](https://www.backblaze.com/apidocs/s3-complete-multipart-upload)
+- [B2 按版本永久删除对象](https://www.backblaze.com/apidocs/s3-delete-object)
+- [B2 生命周期规则](https://www.backblaze.com/docs/cloud-storage-lifecycle-rules)
 - [Backblaze B2 multipart 生命周期清理](https://www.backblaze.com/apidocs/s3-put-lifecycle-configuration)
 - [Workers 资源限制](https://developers.cloudflare.com/workers/platform/limits/)
 - [D1 定价与限制](https://developers.cloudflare.com/d1/platform/pricing/)

@@ -19,10 +19,13 @@ test('B2 adapter signs and completes a multipart object then verifies metadata w
   const responses = [
     response('<InitiateMultipartUploadResult><UploadId>upload-123</UploadId></InitiateMultipartUploadResult>'),
     response('', 200, { etag: '"part-etag"' }),
-    response('<CompleteMultipartUploadResult><ETag>"object-etag"</ETag></CompleteMultipartUploadResult>'),
+    response('<CompleteMultipartUploadResult><ETag>"object-etag"</ETag></CompleteMultipartUploadResult>', 200, {
+      'x-amz-version-id': 'b2-version-123',
+    }),
     response('', 200, {
       'content-length': '3',
       etag: '"object-etag"',
+      'x-amz-version-id': 'b2-version-123',
       'x-amz-meta-manifestsha256': 'a'.repeat(64),
       'x-amz-meta-expectedbytes': '3',
       'x-amz-meta-uploadid': 'snapshot-123',
@@ -30,6 +33,7 @@ test('B2 adapter signs and completes a multipart object then verifies metadata w
     response('zip', 200, {
       'content-length': '3',
       etag: '"object-etag"',
+      'x-amz-version-id': 'b2-version-123',
       'x-amz-meta-manifestsha256': 'a'.repeat(64),
       'x-amz-meta-expectedbytes': '3',
       'x-amz-meta-uploadid': 'snapshot-123',
@@ -69,14 +73,17 @@ test('B2 adapter signs and completes a multipart object then verifies metadata w
   assert.equal(calls[1].body, 'zip')
 
   const completed = await multipart.complete([{ partNumber: 1, etag: part.etag }])
-  assert.equal(completed, null, 'the upload state machine performs a separately metered HEAD after completion')
+  assert.equal(completed, 'b2-version-123')
   assert.match(calls[2].body, /<ETag>&quot;part-etag&quot;<\/ETag>/)
-  const object = await storage.head('uploads/account/file+name.zip')
+  const object = await storage.head('uploads/account/file+name.zip', 'b2-version-123')
+  assert.equal(calls[3].url.searchParams.get('versionId'), 'b2-version-123')
   assert.equal(object.size, 3)
   assert.equal(object.httpEtag, '"object-etag"')
+  assert.equal(object.versionId, 'b2-version-123')
   assert.equal(object.customMetadata.uploadId, 'snapshot-123')
-  const downloaded = await storage.get('uploads/account/file+name.zip')
+  const downloaded = await storage.get('uploads/account/file+name.zip', 'b2-version-123')
   assert.equal(calls[4].method, 'GET')
+  assert.equal(calls[4].url.searchParams.get('versionId'), 'b2-version-123')
   assert.equal(await new Response(downloaded.body).text(), 'zip')
   assert.equal(downloaded.size, 3)
   assert.equal(calls.length, 5)
@@ -95,7 +102,7 @@ test('B2 download returns missing objects without exposing provider errors', asy
   assert.equal(await storage.get('uploads/missing.zip'), null)
 })
 
-test('B2 object deletion is idempotent for expired recovery snapshots', async () => {
+test('B2 object download and delete pin an exact version instead of using the mutable object name', async () => {
   const calls = []
   const storage = new B2SnapshotStorage({
     ...credentials,
@@ -104,11 +111,11 @@ test('B2 object deletion is idempotent for expired recovery snapshots', async ()
       return response('', request.method === 'DELETE' ? 200 : 404)
     },
   })
-  await storage.delete('uploads/account/expired.zip')
+  await assert.rejects(storage.delete('uploads/account/expired.zip'), /MissingVersionId/)
+  await storage.delete('uploads/account/expired.zip', 'b2-version-456')
   assert.equal(calls[0].method, 'DELETE')
   assert.equal(calls[0].url.pathname, '/starburst-private-test/uploads/account/expired.zip')
-  await storage.delete('uploads/account/expired.zip')
-  assert.equal(calls.length, 2, 'a repeated deletion after expiry remains safe')
+  assert.equal(calls[0].url.searchParams.get('versionId'), 'b2-version-456')
 })
 
 test('B2 errors do not expose response bodies or credentials', async () => {

@@ -115,7 +115,7 @@ class B2MultipartUpload {
     if (xmlField(result, 'Error')) {
       throw new ObjectStorageError('complete_upload', response.status, xmlField(result, 'Code') ?? 'EmbeddedError')
     }
-    return null
+    return response.headers.get('x-amz-version-id') ?? xmlField(result, 'VersionId')
   }
 
   async abort() {
@@ -141,6 +141,7 @@ export class B2SnapshotStorage {
     this.endpoint = parsedEndpoint.toString().replace(/\/$/, '')
     this.bucket = bucket
     this.fetchImpl = fetchImpl
+    this.requiresVersionId = true
     this.client = new AwsClient({
       accessKeyId: keyId,
       secretAccessKey: applicationKey,
@@ -182,8 +183,10 @@ export class B2SnapshotStorage {
     return new B2MultipartUpload(this, key, uploadId)
   }
 
-  async head(key) {
-    const response = await this.request('head_object', this.objectUrl(key), { method: 'HEAD' })
+  async head(key, versionId = null) {
+    const url = this.objectUrl(key)
+    if (versionId !== null) url.searchParams.set('versionId', versionId)
+    const response = await this.request('head_object', url, { method: 'HEAD' })
     if (response.status === 404) return null
     if (!response.ok) throw await responseError(response, 'head_object')
     const size = Number(response.headers.get('content-length'))
@@ -193,6 +196,7 @@ export class B2SnapshotStorage {
     return {
       size,
       httpEtag: response.headers.get('etag'),
+      versionId: response.headers.get('x-amz-version-id'),
       customMetadata: {
         manifestSha256: response.headers.get('x-amz-meta-manifestsha256'),
         expectedBytes: response.headers.get('x-amz-meta-expectedbytes'),
@@ -201,14 +205,21 @@ export class B2SnapshotStorage {
     }
   }
 
-  async delete(key) {
-    const response = await this.request('delete_object', this.objectUrl(key), { method: 'DELETE' })
+  async delete(key, versionId) {
+    if (typeof versionId !== 'string' || versionId.length === 0) {
+      throw new ObjectStorageError('delete_object', 400, 'MissingVersionId')
+    }
+    const url = this.objectUrl(key)
+    url.searchParams.set('versionId', versionId)
+    const response = await this.request('delete_object', url, { method: 'DELETE' })
     if (response.ok || response.status === 404) return
     throw await responseError(response, 'delete_object')
   }
 
-  async get(key) {
-    const response = await this.request('get_object', this.objectUrl(key), { method: 'GET' })
+  async get(key, versionId = null) {
+    const url = this.objectUrl(key)
+    if (versionId !== null) url.searchParams.set('versionId', versionId)
+    const response = await this.request('get_object', url, { method: 'GET' })
     if (response.status === 404) return null
     if (!response.ok) throw await responseError(response, 'get_object')
     const contentLength = response.headers.get('content-length')
@@ -221,6 +232,7 @@ export class B2SnapshotStorage {
       body: response.body,
       size,
       httpEtag: response.headers.get('etag'),
+      versionId: response.headers.get('x-amz-version-id'),
       customMetadata: {
         manifestSha256: response.headers.get('x-amz-meta-manifestsha256'),
         expectedBytes: response.headers.get('x-amz-meta-expectedbytes'),

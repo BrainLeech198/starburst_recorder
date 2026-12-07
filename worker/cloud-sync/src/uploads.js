@@ -394,9 +394,10 @@ function completedObjectMatches(object, upload) {
 }
 
 async function commitCompletedUpload(env, upload, object) {
-  if (!completedObjectMatches(object, upload)) {
-    // Do not delete or release the reservation: providers may retain hidden object
-    // versions after DELETE. Keep this state for safe inspection and recovery.
+  const requiresVersionId = (env.OBJECT_STORAGE_PROVIDER ?? 'r2') === 'b2'
+  if (!completedObjectMatches(object, upload) || (requiresVersionId && !object.versionId)) {
+    // Keep the reservation for inspection: the completed object is not yet
+    // verified as this upload's recoverable version. Never best-effort delete it.
     return errorResponse('object_validation_failed', 503, '云端对象与清单不符；系统保留该上传及配额，不会替换已有恢复点。')
   }
 
@@ -404,10 +405,10 @@ async function commitCompletedUpload(env, upload, object) {
   try {
     result = await env.DB.prepare(
     `UPDATE snapshot_uploads
-     SET status = 'completed', object_etag = ?, completed_at = ?, cleanup_after = 0
+     SET status = 'completed', object_etag = ?, object_version_id = ?, completed_at = ?, cleanup_after = 0
      WHERE id = ? AND account_id = ? AND status = 'finalizing'`,
     )
-    .bind(object.httpEtag, Date.now(), upload.id, upload.account_id)
+    .bind(object.httpEtag, object.versionId ?? null, Date.now(), upload.id, upload.account_id)
     .run()
   } catch (error) {
     if (error instanceof Error && error.message.includes('SOURCE_STATE_CHANGED')) {
@@ -478,6 +479,7 @@ export async function completeUpload(env, session, uploadId) {
     }
   }
 
+  let completedVersionId = null
   try {
     if (!(await countStorageOperation(env, 'read'))) return responseForQuotaError()
     const storage = getSnapshotStorage(env)
@@ -486,15 +488,16 @@ export async function completeUpload(env, session, uploadId) {
 
     if (!(await countStorageOperation(env, 'write'))) return responseForQuotaError()
     const multipart = storage.resumeMultipartUpload(upload.object_key, upload.multipart_upload_id)
-    await multipart.complete(parts)
+    completedVersionId = await multipart.complete(parts)
     if (!(await countStorageOperation(env, 'read'))) return responseForQuotaError()
-    const object = await storage.head(upload.object_key)
+    const object = await storage.head(upload.object_key, completedVersionId ?? null)
     if (!object) throw new Error('COMPLETED_OBJECT_MISSING')
     return commitCompletedUpload(env, upload, object)
   } catch (error) {
     try {
       if (!(await countStorageOperation(env, 'read'))) return responseForQuotaError()
-      const object = await getSnapshotStorage(env).head(upload.object_key)
+      const storage = getSnapshotStorage(env)
+      const object = await storage.head(upload.object_key, completedVersionId ?? null)
       if (object) return commitCompletedUpload(env, upload, object)
     } catch {
       // Leave the upload and storage reservation intact; the client can retry safely.
