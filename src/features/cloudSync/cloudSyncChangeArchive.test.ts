@@ -41,7 +41,12 @@ describe('cloud sync change ZIP', () => {
     // A change archive intentionally has no ordinary backup sections; regular import rejects it.
     expect(archive.ok).toBe(false)
     const batch = readCloudSyncChangeBatch(archive)
-    expect(batch).toMatchObject({ sourceEpoch: 3, baseRevision: 41 })
+    expect(batch).toMatchObject({
+      sourceEpoch: 3,
+      baseRevision: 41,
+      targetRevision: 42,
+      capturedAt: Date.parse('2026-12-06T00:00:00.000Z'),
+    })
     expect(batch.changes.map((item) => item.key)).toEqual(['sb_locale', 'diaryEntry:entry-1'])
     expect(batch.changes[1].record).toEqual({ id: 'entry-1', photo: { dataUrl: photo } })
   })
@@ -52,6 +57,22 @@ describe('cloud sync change ZIP', () => {
       .toThrow('Invalid cloud sync change batch')
     expect(() => createCloudSyncChangeArchive([change(), change()], 1, 0))
       .toThrow('duplicate entity keys')
+  })
+
+  it('accepts legacy batches without markers and rejects mismatched target revisions', async () => {
+    const legacy = createCloudSyncChangeArchive([change()], 3, 41, new Date('2026-12-06T00:00:00.000Z'), false)
+    const legacyBytes = await bytesOf(legacy.chunks)
+    const legacyArchive = await readBackupZipStream(new Blob([legacyBytes]).stream(), legacyBytes.byteLength)
+    expect(readCloudSyncChangeBatch(legacyArchive)).toMatchObject({ sourceEpoch: 3, baseRevision: 41 })
+    expect(readCloudSyncChangeBatch(legacyArchive).targetRevision).toBeUndefined()
+
+    const current = createCloudSyncChangeArchive([change()], 3, 41, new Date('2026-12-06T00:00:00.000Z'))
+    const currentBytes = await bytesOf(current.chunks)
+    const currentArchive = await readBackupZipStream(new Blob([currentBytes]).stream(), currentBytes.byteLength)
+    expect(() => readCloudSyncChangeBatch({
+      ...currentArchive,
+      archiveMetadata: { ...(currentArchive.archiveMetadata as Record<string, unknown>), targetRevision: 99 },
+    })).toThrow('Invalid cloud sync change archive')
   })
 
   it('rejects a regular backup when the caller expects a change batch', async () => {

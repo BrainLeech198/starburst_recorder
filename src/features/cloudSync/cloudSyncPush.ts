@@ -1,7 +1,7 @@
 import type { CloudDeviceState, UploadState } from './cloudSyncClient'
 import type { CloudSyncPendingChange } from './cloudSyncOutbox'
 import { acknowledgeCloudSyncChange, readCloudSyncPendingChanges } from './cloudSyncOutbox'
-import { createCloudSyncChangeArchive } from './cloudSyncChangeArchive'
+import { createCloudSyncChangeArchive, createCloudSyncChangeArchiveMetadata } from './cloudSyncChangeArchive'
 import {
   CloudSnapshotUploadError,
   resumeCloudSnapshotUpload,
@@ -90,11 +90,13 @@ function archiveFactory(
   sourceEpoch: number,
   baseRevision: number,
   archiveTime: number,
+  includeOrderMarker = true,
 ) {
   const date = new Date(archiveTime)
+  createCloudSyncChangeArchiveMetadata(changes, sourceEpoch, baseRevision, date, includeOrderMarker)
   return Object.assign(
-    () => createCloudSyncChangeArchive(changes, sourceEpoch, baseRevision, new Date(date.getTime())),
-    { archiveTime },
+    () => createCloudSyncChangeArchive(changes, sourceEpoch, baseRevision, new Date(date.getTime()), includeOrderMarker),
+    { archiveTime, ...(includeOrderMarker ? { archiveMetadataVersion: 1 as const } : {}) },
   )
 }
 
@@ -191,6 +193,7 @@ export async function pushCloudSyncPendingChanges(
           checkpoint.request.sourceEpoch,
           checkpoint.request.baseRevision,
           checkpoint.archiveTime ?? (dependencies.now ?? Date.now)(),
+          checkpoint.archiveMetadataVersion === 1,
         )
         const completed = await resumeCloudSnapshotUpload(client, owner, checkpoint, createArchive)
         const acknowledged = await acknowledgeIds(

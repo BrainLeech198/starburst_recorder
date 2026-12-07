@@ -13,6 +13,7 @@ class MemoryState implements CloudSyncStateStore {
 const checkpoint: CloudSnapshotUploadCheckpoint = {
   owner: { accountId: 'account-1', deviceId: 'device-1' },
   archiveTime: 1_796_551_200_000,
+  archiveMetadataVersion: 1,
   request: { slot: 'instant', sourceEpoch: 1, baseRevision: 0, byteLength: 3, partSha256: ['a'.repeat(64)] },
   session: {
     uploadId: 'upload-1',
@@ -44,6 +45,16 @@ describe('cloud snapshot checkpoint store', () => {
     expect(await store.load()).toBeNull()
     state.value = JSON.stringify({ version: 2, checkpoint })
     expect(await store.load()).toBeNull()
+  })
+
+  it('accepts legacy checkpoints without a ZIP marker so their original bytes can resume', async () => {
+    const state = new MemoryState()
+    const store = createCloudSnapshotCheckpointStore(state)
+    const legacyCheckpoint = { ...checkpoint }
+    delete legacyCheckpoint.archiveMetadataVersion
+    state.value = JSON.stringify({ version: 1, checkpoint: legacyCheckpoint })
+
+    expect(await store.load()).toEqual(legacyCheckpoint)
   })
 
   it('keeps incremental checkpoint identity without persisting any record content', async () => {

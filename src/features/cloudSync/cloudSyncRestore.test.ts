@@ -53,7 +53,7 @@ async function readZipDocument(file: BackupZipFile) {
   return JSON.parse(strFromU8(unzipSync(bytes)['backup.json'])) as { sections: Record<string, unknown> }
 }
 
-function cloudZipBytes() {
+function cloudZipBytes(archiveMetadata?: Record<string, unknown>) {
   const payload = emptyPayload()
   payload.entries = [{
     id: 'remote-entry',
@@ -66,7 +66,7 @@ function cloudZipBytes() {
     updatedAt: 1,
     deletedAt: null,
   }]
-  return bytesOf([...buildBackupZip(payload).chunks])
+  return bytesOf([...buildBackupZip(payload, '云端测试', ALL_SECTIONS, new Date('2026-12-07T04:00:00.000Z'), archiveMetadata).chunks])
 }
 
 describe('cloud restore local snapshot gate', () => {
@@ -115,6 +115,45 @@ describe('cloud restore local snapshot gate', () => {
     expect(exportLocalData).not.toHaveBeenCalled()
     expect(saveSnapshot).not.toHaveBeenCalled()
     expect(applyCloudData).not.toHaveBeenCalled()
+  })
+
+  it('checks embedded cloud source revision against the server manifest before local work', async () => {
+    const metadata = {
+      format: 'starburst-cloud-sync-snapshot',
+      version: 1,
+      capturedAt: Date.parse('2026-12-07T04:00:00.000Z'),
+      sourceEpoch: 3,
+      baseRevision: 11,
+      targetRevision: 12,
+    }
+    const applyCloudData = vi.fn(async () => 'applied')
+    const result = await restoreCloudSnapshotSafely(
+      downloaderOf(cloudZipBytes(metadata)),
+      'snapshot-versioned',
+      {
+        snapshotName: '同步前快照',
+        async exportLocalData() { return emptyPayload() },
+        async saveSnapshot() { return { kind: 'saved' } },
+        applyCloudData,
+      },
+    )
+    expect(result.result).toBe('applied')
+    expect(applyCloudData).toHaveBeenCalledWith(expect.objectContaining({ archiveMetadata: metadata }))
+
+    const exportLocalData = vi.fn(async () => emptyPayload())
+    const applyMismatched = vi.fn(async () => 'should-not-run')
+    await expect(restoreCloudSnapshotSafely(
+      downloaderOf(cloudZipBytes({ ...metadata, targetRevision: 11 })),
+      'snapshot-out-of-order',
+      {
+        snapshotName: '同步前快照',
+        exportLocalData,
+        async saveSnapshot() { return { kind: 'saved' } },
+        applyCloudData: applyMismatched,
+      },
+    )).rejects.toMatchObject<Partial<CloudRestoreGuardError>>({ code: 'invalid_cloud_archive' })
+    expect(exportLocalData).not.toHaveBeenCalled()
+    expect(applyMismatched).not.toHaveBeenCalled()
   })
 
   it('does not apply cloud data when the user cancels the snapshot save', async () => {

@@ -37,6 +37,8 @@ function parseCheckpoint(raw: string | null): CloudSnapshotUploadCheckpoint | nu
       typeof owner.accountId !== 'string' || owner.accountId.trim() === '' ||
       typeof owner.deviceId !== 'string' || owner.deviceId.trim() === '' ||
       !Number.isSafeInteger(request.byteLength) || Number(request.byteLength) <= 0 ||
+      !Number.isSafeInteger(request.sourceEpoch) || Number(request.sourceEpoch) < 1 ||
+      !Number.isSafeInteger(request.baseRevision) || Number(request.baseRevision) < 0 ||
       !Array.isArray(request.partSha256) ||
       request.partSha256.length !== Math.ceil(Number(request.byteLength) / CLOUD_SYNC_PART_SIZE_BYTES) ||
       !request.partSha256.every((hash) => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) ||
@@ -48,7 +50,9 @@ function parseCheckpoint(raw: string | null): CloudSnapshotUploadCheckpoint | nu
       typeof session.manifestSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(session.manifestSha256) ||
       !Number.isSafeInteger(session.expiresAt) || Number(session.expiresAt) <= 0
     ) return null
-    if (checkpoint.archiveTime !== undefined && !Number.isSafeInteger(checkpoint.archiveTime)) return null
+    if (checkpoint.archiveTime !== undefined && (!Number.isSafeInteger(checkpoint.archiveTime) || Number(checkpoint.archiveTime) < 0)) return null
+    if (checkpoint.archiveMetadataVersion !== undefined && checkpoint.archiveMetadataVersion !== 1) return null
+    if (checkpoint.archiveMetadataVersion === 1 && checkpoint.archiveTime === undefined) return null
     if (
       checkpoint.changeIds !== undefined &&
       (!Array.isArray(checkpoint.changeIds) ||

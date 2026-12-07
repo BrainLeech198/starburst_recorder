@@ -106,7 +106,10 @@ export async function downloadCloudSyncChanges(
       } catch {
         throw new TypeError('Cloud sync change archive failed ZIP or envelope validation')
       }
-      if (archive.sourceEpoch !== index.sourceEpoch || archive.baseRevision !== index.baseRevision) {
+      if (
+        archive.sourceEpoch !== index.sourceEpoch || archive.baseRevision !== index.baseRevision ||
+        (archive.targetRevision !== undefined && archive.targetRevision !== index.revision)
+      ) {
         throw new TypeError('Cloud sync change archive does not match its index')
       }
       batches.push({ index, archive })

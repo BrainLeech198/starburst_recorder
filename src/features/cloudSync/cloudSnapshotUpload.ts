@@ -24,6 +24,8 @@ export interface CloudSnapshotUploadCheckpoint {
   request: UploadRequest
   session: UploadSession
   archiveTime?: number
+  /** Added ZIP envelope version; absent means this is a legacy upload and must resume byte-for-byte. */
+  archiveMetadataVersion?: 1
   /** IDs only, so a resumed delta can re-read exactly the same outbox values. */
   changeIds?: string[]
 }
@@ -40,8 +42,12 @@ export class CloudSnapshotUploadError extends Error {
   }
 }
 
-export type BackupZipFactory = (() => BackupZipFile) & { archiveTime?: number }
+export type BackupZipFactory = (() => BackupZipFile) & { archiveTime?: number; archiveMetadataVersion?: 1 }
 export type SaveUploadCheckpoint = (checkpoint: CloudSnapshotUploadCheckpoint) => Promise<void>
+export interface CloudSnapshotSourceState {
+  sourceEpoch: number
+  revision: number
+}
 
 /** Freeze backup metadata and ZIP entry timestamps so the two streaming passes are byte-identical. */
 export function createCloudBackupArchiveFactory(
@@ -49,11 +55,31 @@ export function createCloudBackupArchiveFactory(
   kind = '云同步恢复点',
   sections: BackupSection[] = ALL_SECTIONS,
   archiveTime = new Date(),
+  sourceState?: CloudSnapshotSourceState,
 ): BackupZipFactory {
   const fixedArchiveTime = new Date(archiveTime.getTime())
+  if (
+    !Number.isSafeInteger(fixedArchiveTime.getTime()) || fixedArchiveTime.getTime() < 0 ||
+    (sourceState && (!Number.isSafeInteger(sourceState.sourceEpoch) || sourceState.sourceEpoch < 1 ||
+      !Number.isSafeInteger(sourceState.revision) || sourceState.revision < 0 ||
+      sourceState.revision >= Number.MAX_SAFE_INTEGER))
+  ) {
+    throw new TypeError('Invalid cloud snapshot source state')
+  }
+  const cloudMetadata = sourceState ? {
+    format: 'starburst-cloud-sync-snapshot',
+    version: 1,
+    capturedAt: fixedArchiveTime.getTime(),
+    sourceEpoch: sourceState.sourceEpoch,
+    baseRevision: sourceState.revision,
+    targetRevision: sourceState.revision + 1,
+  } : undefined
   return Object.assign(
-    () => buildBackupZip(payload, kind, sections, new Date(fixedArchiveTime.getTime())),
-    { archiveTime: fixedArchiveTime.getTime() },
+    () => buildBackupZip(payload, kind, sections, new Date(fixedArchiveTime.getTime()), cloudMetadata),
+    {
+      archiveTime: fixedArchiveTime.getTime(),
+      ...(cloudMetadata ? { archiveMetadataVersion: 1 as const } : {}),
+    },
   )
 }
 
@@ -159,6 +185,7 @@ export async function uploadCloudSnapshot(
     session,
     ...(options.changeIds ? { changeIds: [...options.changeIds] } : {}),
     ...(createArchive.archiveTime === undefined ? {} : { archiveTime: createArchive.archiveTime }),
+    ...(createArchive.archiveMetadataVersion === undefined ? {} : { archiveMetadataVersion: createArchive.archiveMetadataVersion }),
   }
   try {
     await saveCheckpoint(checkpoint)

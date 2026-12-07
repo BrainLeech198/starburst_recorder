@@ -320,11 +320,17 @@ export default function CloudSyncPage() {
       const checkpoint = await checkpoints.load()
       const payload = await exportCloudBackupPayload()
       const archiveTime = checkpoint?.archiveTime ?? Date.now()
+      const archiveSourceState = checkpoint
+        ? checkpoint.archiveMetadataVersion === 1
+          ? { sourceEpoch: checkpoint.request.sourceEpoch, revision: checkpoint.request.baseRevision }
+          : undefined
+        : sourceState
       const createArchive = createCloudBackupArchiveFactory(
         payload,
         t('cloudSync.archiveName'),
         ALL_SECTIONS,
         new Date(archiveTime),
+        archiveSourceState,
       )
       let completed: Awaited<ReturnType<typeof uploadCloudSnapshot>>
       if (checkpoint) {

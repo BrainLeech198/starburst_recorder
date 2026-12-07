@@ -19,6 +19,30 @@ export class CloudRestoreGuardError extends Error {
 export type ValidatedCloudBackup = BackupArchiveReadResult & { ok: true }
 type ExternalSnapshotOutcome = Extract<SaveOutcome, { kind: 'downloaded' | 'shared' }>
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function cloudSnapshotMatchesServer(
+  metadata: unknown,
+  sourceEpoch: number,
+  revision: number,
+) {
+  if (!isRecord(metadata)) return false
+  return (
+    metadata.format === 'starburst-cloud-sync-snapshot' &&
+    metadata.version === 1 &&
+    metadata.sourceEpoch === sourceEpoch &&
+    Number.isSafeInteger(metadata.baseRevision) &&
+    (metadata.baseRevision as number) >= 0 &&
+    Number.isSafeInteger(metadata.targetRevision) &&
+    metadata.targetRevision === revision &&
+    metadata.targetRevision === (metadata.baseRevision as number) + 1 &&
+    Number.isSafeInteger(metadata.capturedAt) &&
+    (metadata.capturedAt as number) >= 0
+  )
+}
+
 export interface CloudRestoreOptions<T> {
   /** A translated filename label, such as the existing pre-import snapshot label. */
   snapshotName: string
@@ -44,6 +68,14 @@ export async function restoreCloudSnapshotSafely<T>(
   const downloaded = await downloader.downloadSnapshot(snapshotId)
   const archive = await readBackupZipStream(downloaded.body, downloaded.byteLength)
   if (!archive.ok) throw new CloudRestoreGuardError('invalid_cloud_archive')
+  // Older cloud ZIPs have no embedded source marker. New ZIPs must agree with
+  // the server manifest before any local snapshot or data write begins.
+  if (
+    archive.archiveMetadata !== undefined &&
+    !cloudSnapshotMatchesServer(archive.archiveMetadata, downloaded.sourceEpoch, downloaded.revision)
+  ) {
+    throw new CloudRestoreGuardError('invalid_cloud_archive')
+  }
   const incoming: ValidatedCloudBackup = { ...archive, ok: true }
 
   const localPayload = await options.exportLocalData()

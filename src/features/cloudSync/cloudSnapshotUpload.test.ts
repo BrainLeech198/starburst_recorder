@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { strFromU8, unzipSync } from 'fflate'
+import { ALL_SECTIONS, emptyPayload } from '@/features/diary/diaryBackup'
 import type { BackupZipFile } from '@/features/diary/diaryBackupArchive'
 import {
   CloudSnapshotUploadError,
+  createCloudBackupArchiveFactory,
   resumeCloudSnapshotUpload,
   uploadCloudSnapshot,
 } from './cloudSnapshotUpload'
@@ -12,6 +15,14 @@ import type {
 
 function zip(bytes: Uint8Array): BackupZipFile {
   return { filename: 'local-test.zip', mime: 'application/zip', chunks: [bytes] }
+}
+
+async function bytesOf(chunks: Iterable<Uint8Array>) {
+  const parts = [...chunks]
+  const bytes = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0))
+  let offset = 0
+  for (const part of parts) { bytes.set(part, offset); offset += part.byteLength }
+  return bytes
 }
 
 class MockTransport implements CloudSnapshotUploadTransport {
@@ -73,6 +84,28 @@ class MockTransport implements CloudSnapshotUploadTransport {
 describe('cloud snapshot upload', () => {
   const owner = { accountId: 'account-1', deviceId: 'device-1' }
   const sourceState = { sourceEpoch: 1, revision: 0 }
+
+  it('embeds a capture timestamp and explicit source revision in new full ZIPs', async () => {
+    const archiveTime = new Date('2026-12-07T04:00:00.000Z')
+    const createArchive = createCloudBackupArchiveFactory(
+      emptyPayload(), 'test', ALL_SECTIONS, archiveTime, { sourceEpoch: 3, revision: 11 },
+    )
+    const bytes = await bytesOf(createArchive().chunks)
+    const document = JSON.parse(strFromU8(unzipSync(bytes)['backup.json'])) as Record<string, unknown>
+
+    expect(createArchive.archiveMetadataVersion).toBe(1)
+    expect(document.cloudSync).toEqual({
+      format: 'starburst-cloud-sync-snapshot',
+      version: 1,
+      capturedAt: archiveTime.getTime(),
+      sourceEpoch: 3,
+      baseRevision: 11,
+      targetRevision: 12,
+    })
+
+    const legacyFactory = createCloudBackupArchiveFactory(emptyPayload(), 'test', ALL_SECTIONS, archiveTime)
+    expect(legacyFactory.archiveMetadataVersion).toBeUndefined()
+  })
 
   it('persists the session before uploading and resumes the same idempotent upload', async () => {
     const transport = new MockTransport()

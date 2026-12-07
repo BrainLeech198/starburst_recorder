@@ -12,6 +12,10 @@ export interface CloudSyncChangeBatch {
   version: typeof ARCHIVE_VERSION
   sourceEpoch: number
   baseRevision: number
+  /** Explicit server-order marker in new ZIPs; missing only in legacy v1 ZIPs. */
+  targetRevision?: number
+  /** UTC Unix milliseconds; informational only, never the ordering authority. */
+  capturedAt?: number
   changes: CloudSyncPendingChange[]
 }
 
@@ -38,15 +42,19 @@ function validateChange(value: unknown): value is CloudSyncPendingChange {
  * externalized by the backup writer into ZIP media files, so a change batch never turns them
  * into large JSON strings sent to an ordinary API endpoint.
  */
-export function createCloudSyncChangeArchive(
+export function createCloudSyncChangeArchiveMetadata(
   changes: readonly CloudSyncPendingChange[],
   sourceEpoch: number,
   baseRevision: number,
   archiveTime = new Date(),
-): BackupZipFile {
+  includeOrderMarker = true,
+): CloudSyncChangeBatch {
+  const capturedAt = archiveTime.getTime()
   if (
     !Number.isSafeInteger(sourceEpoch) || sourceEpoch < 1 ||
     !Number.isSafeInteger(baseRevision) || baseRevision < 0 ||
+    baseRevision >= Number.MAX_SAFE_INTEGER ||
+    !Number.isSafeInteger(capturedAt) || capturedAt < 0 ||
     changes.length < 1 || changes.length > MAX_CHANGES_PER_BATCH ||
     !changes.every(validateChange)
   ) {
@@ -57,14 +65,25 @@ export function createCloudSyncChangeArchive(
   if (new Set(ordered.map((change) => change.key)).size !== ordered.length) {
     throw new TypeError('Cloud sync batch contains duplicate entity keys')
   }
-  const batch: CloudSyncChangeBatch = {
+  return {
     format: ARCHIVE_KIND,
     version: ARCHIVE_VERSION,
     sourceEpoch,
     baseRevision,
+    ...(includeOrderMarker ? { targetRevision: baseRevision + 1, capturedAt } : {}),
     changes: ordered,
   }
-  return buildBackupZip(emptyPayload(), '云同步增量', [], archiveTime, batch as unknown as Record<string, unknown>)
+}
+
+export function createCloudSyncChangeArchive(
+  changes: readonly CloudSyncPendingChange[],
+  sourceEpoch: number,
+  baseRevision: number,
+  archiveTime = new Date(),
+  includeOrderMarker = true,
+): BackupZipFile {
+  const metadata = createCloudSyncChangeArchiveMetadata(changes, sourceEpoch, baseRevision, archiveTime, includeOrderMarker)
+  return buildBackupZip(emptyPayload(), '云同步增量', [], archiveTime, metadata as unknown as Record<string, unknown>)
 }
 
 /** Validate both the ordinary ZIP integrity result and this archive's change envelope. */
@@ -75,6 +94,9 @@ export function readCloudSyncChangeBatch(archive: BackupArchiveReadResult): Clou
     value.format !== ARCHIVE_KIND || value.version !== ARCHIVE_VERSION ||
     !Number.isSafeInteger(value.sourceEpoch) || (value.sourceEpoch as number) < 1 ||
     !Number.isSafeInteger(value.baseRevision) || (value.baseRevision as number) < 0 ||
+    ((value.targetRevision !== undefined || value.capturedAt !== undefined) &&
+      (!Number.isSafeInteger(value.targetRevision) || value.targetRevision !== (value.baseRevision as number) + 1 ||
+        !Number.isSafeInteger(value.capturedAt) || (value.capturedAt as number) < 0)) ||
     !Array.isArray(value.changes) || value.changes.length < 1 ||
     value.changes.length > MAX_CHANGES_PER_BATCH ||
     !value.changes.every(validateChange)
@@ -90,6 +112,8 @@ export function readCloudSyncChangeBatch(archive: BackupArchiveReadResult): Clou
     version: ARCHIVE_VERSION,
     sourceEpoch: value.sourceEpoch as number,
     baseRevision: value.baseRevision as number,
+    ...(value.targetRevision === undefined ? {} : { targetRevision: value.targetRevision as number }),
+    ...(value.capturedAt === undefined ? {} : { capturedAt: value.capturedAt as number }),
     changes,
   }
 }
