@@ -23,7 +23,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function cloudSnapshotMatchesServer(
+export function cloudSnapshotMatchesServer(
   metadata: unknown,
   sourceEpoch: number,
   revision: number,
@@ -56,6 +56,35 @@ export interface CloudRestoreOptions<T> {
   applyCloudData: (incoming: ValidatedCloudBackup) => Promise<T>
 }
 
+/** Run the shared local snapshot gate after a complete cloud archive has been validated. */
+export async function restorePreparedCloudBackupSafely<T>(
+  incoming: ValidatedCloudBackup,
+  sourceState: { sourceEpoch: number; revision: number },
+  options: CloudRestoreOptions<T>,
+) {
+  if (incoming.skipped > 0) throw new CloudRestoreGuardError('invalid_cloud_data')
+
+  const localPayload = await options.exportLocalData()
+  const snapshot = buildBackupZip(localPayload, options.snapshotName, ALL_SECTIONS)
+  const outcome = await options.saveSnapshot(snapshot)
+  if (outcome.kind === 'canceled') throw new CloudRestoreGuardError('local_snapshot_canceled')
+  if (
+    outcome.kind !== 'saved' &&
+    !(await options.confirmExternalSnapshot?.(outcome, snapshot.filename))
+  ) {
+    throw new CloudRestoreGuardError('local_snapshot_unconfirmed')
+  }
+
+  const result = await options.applyCloudData(incoming)
+  return {
+    snapshotFilename: snapshot.filename,
+    snapshotOutcome: outcome,
+    sourceEpoch: sourceState.sourceEpoch,
+    revision: sourceState.revision,
+    result,
+  }
+}
+
 /**
  * Verify a downloaded cloud ZIP, save a full-account local ZIP, then allow any
  * cloud restore callback to mutate local data. A failure at either gate never applies.
@@ -77,24 +106,5 @@ export async function restoreCloudSnapshotSafely<T>(
     throw new CloudRestoreGuardError('invalid_cloud_archive')
   }
   const incoming: ValidatedCloudBackup = { ...archive, ok: true }
-
-  const localPayload = await options.exportLocalData()
-  const snapshot = buildBackupZip(localPayload, options.snapshotName, ALL_SECTIONS)
-  const outcome = await options.saveSnapshot(snapshot)
-  if (outcome.kind === 'canceled') throw new CloudRestoreGuardError('local_snapshot_canceled')
-  if (
-    outcome.kind !== 'saved' &&
-    !(await options.confirmExternalSnapshot?.(outcome, snapshot.filename))
-  ) {
-    throw new CloudRestoreGuardError('local_snapshot_unconfirmed')
-  }
-
-  const result = await options.applyCloudData(incoming)
-  return {
-    snapshotFilename: snapshot.filename,
-    snapshotOutcome: outcome,
-    sourceEpoch: downloaded.sourceEpoch,
-    revision: downloaded.revision,
-    result,
-  }
+  return restorePreparedCloudBackupSafely(incoming, downloaded, options)
 }

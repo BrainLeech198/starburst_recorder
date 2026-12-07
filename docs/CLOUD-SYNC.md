@@ -20,6 +20,7 @@
 | `src/features/cloudSync/cloudBackupData.ts` | 从本机数据库、偏好白名单和助手会话采集完整 `BackupPayload`，不发起网络请求 |
 | `src/features/cloudSync/cloudSyncOutbox.ts` | 合并读取 SQLite/Dexie 与 localStorage 待同步项，并按变更 ID 确认 |
 | `src/features/cloudSync/cloudSyncChangeArchive.ts` | 将 outbox 批次编码为带版本信封的 ZIP；图片沿用 ZIP 媒体文件，不内联到请求 JSON |
+| `src/features/cloudSync/cloudRecoveryPointRestore.ts` | 按服务端 revision 下载并验证完整基线与连续增量，全部通过后复用本机快照保护闸门 |
 | `src/features/cloudSync/cloudSyncPush.ts` | 校验主设备、代次和 revision，按批上传并只确认服务器完成的变化 |
 | `src/features/cloudSync/CloudSyncAutoSyncProvider.tsx` | App 根层的主源自动推送；仅在用户启用且会话有效时订阅本地变更、联网/焦点恢复和 30 秒轮询，手动操作期间暂停 |
 | `src/features/cloudSync/cloudSyncPull.ts` | 有界下载连续批次并校验 ZIP、分块与 revision 信封；识别本机同记录待同步分支 |
@@ -222,9 +223,9 @@
 
 七个恢复槽由即时点、五个定时逻辑点和一个手动完整 ZIP 组成。逻辑点引用一个完整 ZIP 基线和连续增量 revision，不复制 ZIP 字节。新完整 ZIP 校验并登记成功时，物理完整 ZIP 槽位指针会原子切换；被替换的旧 ZIP 进入 30 天回收站。增量 ZIP 写入独立批次表，不触发物理槽位轮换、不进入用户回收站。对象到期后 Worker 先在 D1 取得短期清理租约并确认没有活动恢复点引用，再删除对象并确认对象不可读，最后标记 purged、释放额度；任何存储或 D1 错误都会保留数据库记录和额度，不会提前算作释放。新完整快照成为基线后，覆盖范围内的增量批次会标记为退役；只要恢复点仍引用它们就不会清理。UTC+8 Cron 处理器已实现，但没有配置触发器，自动定时点尚未运行。
 
-下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证、本机快照安全闸和恢复 UI/数据库导入已经连接。恢复会替换本机全量数据，且遇到坏记录时拒绝操作。
+下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证、本机快照安全闸和恢复 UI/数据库导入已经连接。逻辑恢复点由完整 ZIP 基线和连续 revision 增量构成；App 先对每个对象执行分块摘要和 ZIP 校验，再核对 sourceEpoch、baseRevision、目标 revision 与 ZIP 元数据。链条完整后才要求保存本机全量 ZIP，随后替换本机全量数据；任一段缺失、错序或坏记录都在本机写入前拒绝。旧 Worker 若尚无恢复点列表接口，App 仍显示原有完整 ZIP 快照。
 
-App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；云端 ZIP 还会在 `backup.json.cloudSync` 写入生成时间、主源代次和 revision 边界，恢复前核对服务端 revision；旧 ZIP 仍可读取。未完成上传检查点记录此标记版本，新版本能精确重建新 ZIP；没有标记的旧检查点继续以旧字节续传。`cloudSyncRestore.ts` 提供完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认。设置页已接入邮箱/手机号登录与绑定、设备撤销、云端 ZIP 查看/保存/整库恢复和副本同步；跨数据库与 localStorage 无法提供单事务回滚，失败时游标不前进，用户可用刚保存的本机 ZIP 恢复。邮箱 SMTP Secret 已配置，隔离远端 D1 的邮箱 OTP 链路已通过本机 Worker 验证；生产 Worker 入口仍关闭、生产 D1 认证迁移未运行。短信、B2 凭据/桶和 Cron 定时恢复点仍未配置。
+App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；云端 ZIP 还会在 `backup.json.cloudSync` 写入生成时间、主源代次和 revision 边界，恢复前核对服务端 revision；旧 ZIP 仍可读取。未完成上传检查点记录此标记版本，新版本能精确重建新 ZIP；没有标记的旧检查点继续以旧字节续传。`cloudSyncRestore.ts` 提供完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认；`cloudRecoveryPointRestore.ts` 按服务端连续 revision 顺序验证完整基线和增量，并在所有对象验证后才进入相同快照闸门。设置页已接入邮箱/手机号登录与绑定、设备撤销、云端 ZIP 查看/保存/整库恢复、逻辑恢复点恢复和副本同步；跨数据库与 localStorage 无法提供单事务回滚，失败时游标不前进，用户可用刚保存的本机 ZIP 恢复。邮箱 SMTP Secret 已配置，隔离远端 D1 的邮箱 OTP 链路已通过本机 Worker 验证；生产 Worker 入口仍关闭、生产 D1 认证迁移未运行。短信、B2 凭据/桶和 Cron 定时恢复点仍未配置。
 
 ### D1 数据与对象映射
 

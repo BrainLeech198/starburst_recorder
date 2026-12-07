@@ -135,6 +135,38 @@ export interface CloudChangeBatchPage {
   batches: CloudChangeBatchIndex[]
 }
 
+export interface CloudRecoveryPointSummary {
+  recoveryPointId: string
+  kind: 'instant' | 'scheduled'
+  scheduledAt?: number
+  sourceEpoch: number
+  baseRevision: number
+  revision: number
+  capturedAt: number
+}
+
+export interface CloudRecoveryPointManifest extends CloudRecoveryPointSummary {
+  baseline: {
+    snapshotId: string
+    sourceEpoch: number
+    revision: number
+    byteLength: number
+    manifestSha256: string
+    completedAt: number
+  }
+}
+
+export interface CloudRecoveryPointBatchPage {
+  recoveryPointId: string
+  sourceEpoch: number
+  baseRevision: number
+  revision: number
+  afterRevision: number
+  nextRevision: number
+  hasMore: boolean
+  batches: CloudChangeBatchIndex[]
+}
+
 export interface CloudSyncClientOptions {
   /** HTTPS Worker origin. Plain HTTP is accepted only for loopback development URLs. */
   baseUrl: string
@@ -716,6 +748,84 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     return value as unknown as CloudChangeBatchPage
   }
 
+  async function listRecoveryPoints(): Promise<CloudRecoveryPointSummary[]> {
+    const response = await request('/v1/recovery-points')
+    await requireOk(response)
+    const value = await readJson(response)
+    if (!isRecord(value) || !Array.isArray(value.points)) {
+      throw new CloudSyncClientError('invalid_recovery_point_list_response')
+    }
+    return value.points.map((point): CloudRecoveryPointSummary => {
+      if (
+        !isRecord(point) || typeof point.recoveryPointId !== 'string' || !UUID_PATTERN.test(point.recoveryPointId) ||
+        !['instant', 'scheduled'].includes(point.kind as string) ||
+        (point.kind === 'scheduled' && !isNonNegativeInteger(point.scheduledAt)) ||
+        (point.kind === 'instant' && point.scheduledAt !== undefined) ||
+        !isPositiveInteger(point.sourceEpoch) || !isNonNegativeInteger(point.baseRevision) ||
+        !isNonNegativeInteger(point.revision) || point.revision < point.baseRevision ||
+        !isNonNegativeInteger(point.capturedAt)
+      ) throw new CloudSyncClientError('invalid_recovery_point_response')
+      return point as unknown as CloudRecoveryPointSummary
+    })
+  }
+
+  async function getRecoveryPointManifest(recoveryPointId: string): Promise<CloudRecoveryPointManifest> {
+    if (!UUID_PATTERN.test(recoveryPointId)) throw new CloudSyncClientError('invalid_id')
+    const response = await request(`/v1/recovery-points/${idPath(recoveryPointId)}`)
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) || value.recoveryPointId !== recoveryPointId ||
+      !UUID_PATTERN.test(recoveryPointId) || !['instant', 'scheduled'].includes(value.kind as string) ||
+      (value.kind === 'scheduled' && !isNonNegativeInteger(value.scheduledAt)) ||
+      (value.kind === 'instant' && value.scheduledAt !== undefined) ||
+      !isPositiveInteger(value.sourceEpoch) || !isNonNegativeInteger(value.baseRevision) ||
+      !isNonNegativeInteger(value.revision) || value.revision < value.baseRevision ||
+      !isNonNegativeInteger(value.capturedAt) || !isRecord(value.baseline) ||
+      typeof value.baseline.snapshotId !== 'string' || !UUID_PATTERN.test(value.baseline.snapshotId) ||
+      value.baseline.sourceEpoch !== value.sourceEpoch || value.baseline.revision !== value.baseRevision ||
+      !isPositiveInteger(value.baseline.byteLength) || typeof value.baseline.manifestSha256 !== 'string' ||
+      !SHA256_PATTERN.test(value.baseline.manifestSha256) || !isNonNegativeInteger(value.baseline.completedAt)
+    ) throw new CloudSyncClientError('invalid_recovery_point_manifest')
+    return value as unknown as CloudRecoveryPointManifest
+  }
+
+  async function listRecoveryPointBatches(
+    recoveryPointId: string,
+    afterRevision: number,
+  ): Promise<CloudRecoveryPointBatchPage> {
+    if (!isNonNegativeInteger(afterRevision)) throw new CloudSyncClientError('invalid_revision')
+    if (!UUID_PATTERN.test(recoveryPointId)) throw new CloudSyncClientError('invalid_id')
+    const response = await request(`/v1/recovery-points/${idPath(recoveryPointId)}/batches?afterRevision=${afterRevision}`)
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) || value.recoveryPointId !== recoveryPointId ||
+      !UUID_PATTERN.test(recoveryPointId) || !isPositiveInteger(value.sourceEpoch) ||
+      !isNonNegativeInteger(value.baseRevision) || !isNonNegativeInteger(value.revision) ||
+      value.revision < value.baseRevision || value.afterRevision !== afterRevision ||
+      !isNonNegativeInteger(value.nextRevision) || typeof value.hasMore !== 'boolean' ||
+      !Array.isArray(value.batches)
+    ) throw new CloudSyncClientError('invalid_recovery_point_batch_page')
+
+    let expectedRevision = afterRevision
+    for (const item of value.batches) {
+      if (
+        !isRecord(item) || !isPositiveInteger(item.revision) || item.revision !== expectedRevision + 1 ||
+        typeof item.uploadId !== 'string' || !UUID_PATTERN.test(item.uploadId) ||
+        item.sourceEpoch !== value.sourceEpoch || item.baseRevision !== expectedRevision ||
+        !isNonNegativeInteger(item.createdAt)
+      ) throw new CloudSyncClientError('invalid_recovery_point_batch_chain')
+      expectedRevision = item.revision
+    }
+    if (
+      afterRevision < value.baseRevision || afterRevision > value.revision ||
+      expectedRevision !== value.nextRevision || value.nextRevision > value.revision ||
+      (value.hasMore ? expectedRevision >= value.revision : expectedRevision !== value.revision)
+    ) throw new CloudSyncClientError('invalid_recovery_point_batch_cursor')
+    return value as unknown as CloudRecoveryPointBatchPage
+  }
+
   async function getChangeBatchManifest(uploadId: string): Promise<SnapshotManifest> {
     return getSnapshotManifestAt(`/v1/sync/batches/${idPath(uploadId)}`, uploadId)
   }
@@ -937,6 +1047,9 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
     downloadSnapshot,
     downloadTrashedSnapshot,
     listChangeBatches,
+    listRecoveryPoints,
+    getRecoveryPointManifest,
+    listRecoveryPointBatches,
     getChangeBatchManifest,
     downloadChangeBatch,
     createUpload,

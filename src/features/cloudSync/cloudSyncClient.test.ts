@@ -40,6 +40,62 @@ function clientWith(fetchImpl: typeof fetch, getAccessToken: () => string | null
 }
 
 describe('cloud sync HTTP client', () => {
+  it('lists and reads a logical recovery point with its baseline and ordered batches', async () => {
+    const recoveryPointId = '00000000-0000-4000-8000-000000000010'
+    const baselineId = '00000000-0000-4000-8000-000000000011'
+    const uploadId = '00000000-0000-4000-8000-000000000012'
+    const point = {
+      recoveryPointId, kind: 'instant', sourceEpoch: 2, baseRevision: 4, revision: 5, capturedAt: 120,
+    }
+    const manifest = {
+      ...point,
+      baseline: {
+        snapshotId: baselineId, sourceEpoch: 2, revision: 4, byteLength: 3,
+        manifestSha256: 'a'.repeat(64), completedAt: 100,
+      },
+    }
+    const page = {
+      recoveryPointId, sourceEpoch: 2, baseRevision: 4, revision: 5, afterRevision: 4,
+      nextRevision: 5, hasMore: false,
+      batches: [{ revision: 5, uploadId, sourceEpoch: 2, baseRevision: 4, createdAt: 110 }],
+    }
+    const calls: string[] = []
+    const client = clientWith((async (input: RequestInfo | URL) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.endsWith('/v1/recovery-points')) return Response.json({ points: [point] })
+      if (url.endsWith(`/v1/recovery-points/${recoveryPointId}`)) return Response.json(manifest)
+      return Response.json(page)
+    }) as unknown as typeof fetch)
+
+    expect(await client.listRecoveryPoints()).toEqual([point])
+    expect(await client.getRecoveryPointManifest(recoveryPointId)).toEqual(manifest)
+    expect(await client.listRecoveryPointBatches(recoveryPointId, 4)).toEqual(page)
+    expect(calls).toEqual([
+      'https://cloud.example.test/v1/recovery-points',
+      `https://cloud.example.test/v1/recovery-points/${recoveryPointId}`,
+      `https://cloud.example.test/v1/recovery-points/${recoveryPointId}/batches?afterRevision=4`,
+    ])
+  })
+
+  it('rejects a recovery-point batch gap and invalid identifiers before fetching', async () => {
+    const recoveryPointId = '00000000-0000-4000-8000-000000000020'
+    const fetchImpl = vi.fn(async () => Response.json({
+      recoveryPointId, sourceEpoch: 2, baseRevision: 4, revision: 6, afterRevision: 4,
+      nextRevision: 6, hasMore: false,
+      batches: [{
+        revision: 6, uploadId: '00000000-0000-4000-8000-000000000021',
+        sourceEpoch: 2, baseRevision: 5, createdAt: 110,
+      }],
+    })) as unknown as typeof fetch
+    const client = clientWith(fetchImpl)
+    await expect(client.listRecoveryPointBatches(recoveryPointId, 4)).rejects.toMatchObject({
+      code: 'invalid_recovery_point_batch_chain',
+    })
+    await expect(client.getRecoveryPointManifest('bad-id')).rejects.toMatchObject({ code: 'invalid_id' })
+    expect(fetchImpl).toHaveBeenCalledOnce()
+  })
+
   it('lists a contiguous incremental batch page and rejects a forged gap', async () => {
     const uploadId = '00000000-0000-4000-8000-000000000001'
     const page = {

@@ -14,6 +14,7 @@ import type {
   CloudSyncIdentityChannel,
   CloudSyncIdentitySummary,
   CloudSyncSession,
+  CloudRecoveryPointSummary,
   OtpChallenge,
   RecoverySlot,
   SnapshotSummary,
@@ -32,6 +33,8 @@ import type { CloudSyncConflictChoiceVersion } from '@/features/cloudSync/cloudS
 import type { CloudSyncConflictChoice, CloudSyncMergeConflict } from '@/features/cloudSync/cloudSyncMerge'
 import { applyCloudSyncDatabaseChanges, applyCloudSyncLocalStorageChanges } from '@/features/cloudSync/cloudSyncLocalApply'
 import { CloudRestoreGuardError, restoreCloudSnapshotSafely } from '@/features/cloudSync/cloudSyncRestore'
+import type { ValidatedCloudBackup } from '@/features/cloudSync/cloudSyncRestore'
+import { restoreCloudRecoveryPointSafely } from '@/features/cloudSync/cloudRecoveryPointRestore'
 import { CloudSyncApplyGuardError } from '@/features/cloudSync/cloudSyncApply'
 import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
 import { applyPrefs } from '@/features/settings/userPrefs'
@@ -83,6 +86,22 @@ function formatTime(value: number, locale: string) {
   catch { return new Date(value).toLocaleString() }
 }
 
+function recoveryPointLabel(point: CloudRecoveryPointSummary, locale: string, t: ReturnType<typeof useI18n>['t']) {
+  if (point.kind === 'instant') return t('cloudSync.slotInstant')
+  if (point.scheduledAt === undefined) return t('cloudSync.slotManual')
+  const now = new Date(Date.now() + 8 * 60 * 60 * 1000)
+  const todayMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 8 * 60 * 60 * 1000
+  const labels: Array<[number, MessageKey]> = [
+    [todayMidnight, 'cloudSync.slotToday00'],
+    [todayMidnight + 12 * 60 * 60 * 1000, 'cloudSync.slotToday12'],
+    [todayMidnight - 12 * 60 * 60 * 1000, 'cloudSync.slotYesterday12'],
+    [todayMidnight - 36 * 60 * 60 * 1000, 'cloudSync.slotTwoDays12'],
+    [todayMidnight - 60 * 60 * 60 * 1000, 'cloudSync.slotThreeDays12'],
+  ]
+  const label = labels.find(([timestamp]) => timestamp === point.scheduledAt)?.[1]
+  return label ? t(label) : formatTime(point.scheduledAt, locale)
+}
+
 function sanitizeConflictValue(value: unknown, key = '', depth = 0): unknown {
   if (/(api.?key|token|secret|password|credential|authorization)/i.test(key)) return '[hidden]'
   if (/(^images?$|photo|avatar|base64|data.?url|blob|thumbnail)/i.test(key)) {
@@ -128,13 +147,18 @@ export default function CloudSyncPage() {
   const [linkCode, setLinkCode] = useState('')
   const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof runtime>['client']['getDevices']>> | null>(null)
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([])
+  const [recoveryPoints, setRecoveryPoints] = useState<CloudRecoveryPointSummary[]>([])
   const [trash, setTrash] = useState<TrashedSnapshotSummary[]>([])
   const [busy, setBusyState] = useState(false)
   const autoSyncStatus = useCloudSyncAutoSyncStatus()
   const operationBusy = busy || autoSyncStatus === 'working'
   const [pendingUpload, setPendingUpload] = useState<RecoverySlot | null>(null)
   const [pendingRevoke, setPendingRevoke] = useState<CloudDevice | null>(null)
-  const [pendingRestore, setPendingRestore] = useState<{ snapshotId: string; fromTrash: boolean } | null>(null)
+  const [pendingRestore, setPendingRestore] = useState<
+    | { kind: 'snapshot'; snapshotId: string; fromTrash: boolean }
+    | { kind: 'recoveryPoint'; recoveryPointId: string }
+    | null
+  >(null)
   const [snapshotConfirmation, setSnapshotConfirmation] = useState<string | null>(null)
   const [snapshotConfirmationKind, setSnapshotConfirmationKind] = useState<'restore' | 'replica'>('restore')
   const [replicaWorking, setReplicaWorking] = useState(false)
@@ -162,13 +186,19 @@ export default function CloudSyncPage() {
 
   const refresh = useCallback(async () => {
     if (!runtime || !enabled) return
-    const [nextDevices, nextSnapshots, nextTrash, nextIdentities] = await Promise.all([
+    const [nextDevices, nextSnapshots, nextTrash, nextIdentities, nextRecoveryPoints] = await Promise.all([
       runtime.client.getDevices(), runtime.client.listSnapshots(), runtime.client.listTrashSnapshots(),
       runtime.client.getAccountIdentities(),
+      runtime.client.listRecoveryPoints().catch((error) => {
+        // Keep older deployed Workers usable while the recovery-point API rolls out.
+        if (error instanceof ClientError && error.status === 404) return []
+        throw error
+      }),
     ])
     setDevices(nextDevices)
     setSnapshots(nextSnapshots)
     setTrash(nextTrash)
+    setRecoveryPoints(nextRecoveryPoints)
     setIdentities(nextIdentities)
   }, [enabled, runtime])
 
@@ -198,7 +228,7 @@ export default function CloudSyncPage() {
       setEnabled(next)
       notifyCloudSyncStateChanged()
       if (!next) {
-        setSession(null); setDevices(null); setSnapshots([]); setTrash([]); setIdentities([])
+        setSession(null); setDevices(null); setSnapshots([]); setRecoveryPoints([]); setTrash([]); setIdentities([])
         setIdentifier(''); setChallenge(null); setCode(''); cancelIdentityLink()
       }
     } catch (error) {
@@ -248,7 +278,7 @@ export default function CloudSyncPage() {
     setBusy(true)
     try {
       await runtime.auth.logout()
-      setSession(null); setDevices(null); setSnapshots([]); setTrash([]); setIdentities([])
+      setSession(null); setDevices(null); setSnapshots([]); setRecoveryPoints([]); setTrash([]); setIdentities([])
       setIdentifier(''); setChallenge(null); setCode(''); cancelIdentityLink()
       notifyCloudSyncSessionChanged(null)
     } catch (error) {
@@ -528,6 +558,77 @@ export default function CloudSyncPage() {
     resolve?.(saved)
   }
 
+  async function applyRestoredCloudData(incoming: ValidatedCloudBackup) {
+    const payload = incoming.payload
+    const sections: BackupSections = {
+      diary: { entries: payload.entries, stamps: payload.stamps, days: payload.days, presets: payload.presets },
+      schedule: { items: payload.schedules },
+      health: {
+        profile: payload.profile,
+        foods: payload.foods,
+        meals: payload.meals,
+        intakes: payload.intakes,
+        sleeps: payload.sleeps,
+        measurements: payload.measurements ?? [],
+      },
+      training: { entries: payload.trainings },
+      finance: { entries: payload.finance },
+    }
+    const stats = await store.replaceCloudSyncSections(sections)
+    const chats = importChatSessions(payload.chats ?? [], 'replace', { trackCloudChanges: false })
+    const prefs = applyPrefs(payload.prefs ?? {}, 'replace', 'general', false)
+    const aiModels = applyPrefs(payload.aiModels ?? {}, 'replace', 'aiModels', false)
+    return { stats, chats, prefs, aiModels, skipped: incoming.skipped }
+  }
+
+  function cloudRestoreOptions() {
+    return {
+      snapshotName: t('cloudSync.localSnapshotName'),
+      exportLocalData: exportCloudBackupPayload,
+      saveSnapshot: (file: { filename: string; mime: string; chunks: Iterable<Uint8Array> }) => saveBinaryStreamFile({
+        filename: file.filename,
+        mime: file.mime,
+        chunks: file.chunks,
+      }),
+      confirmExternalSnapshot: (_outcome: unknown, filename: string) => askSnapshotSaved(filename),
+      applyCloudData: applyRestoredCloudData,
+    }
+  }
+
+  async function finishCloudRestore(restored: { snapshotFilename: string; sourceEpoch: number; revision: number }) {
+    if (!session) return
+    try {
+      await saveCloudSyncCursor(store, {
+        accountId: session.accountId,
+        deviceId: session.deviceId,
+        sourceEpoch: restored.sourceEpoch,
+        revision: restored.revision,
+        lastSyncedAt: Date.now(),
+      })
+    } catch {
+      throw new CloudSyncReplicaPartialError(restored.snapshotFilename, 'cursor')
+    }
+    await refresh().catch(() => undefined)
+    showToast({ message: t('cloudSync.restoreComplete') })
+  }
+
+  function showRestoreError(error: unknown) {
+    if (error instanceof CloudSyncReplicaPartialError) {
+      showToast({ message: t('cloudSync.replicaPartialApply', { name: error.snapshotFilename }) })
+      return
+    }
+    const code = error instanceof CloudRestoreGuardError
+      ? error.code === 'local_snapshot_canceled'
+        ? t('cloudSync.snapshotSaveCanceled')
+        : error.code === 'local_snapshot_unconfirmed'
+          ? t('cloudSync.snapshotSaveRequired')
+          : error.code === 'invalid_cloud_data'
+            ? t('cloudSync.restoreUnreadable')
+            : t('cloudSync.errorGeneral')
+      : errorCode(error, t)
+    showToast({ message: t('cloudSync.error', { detail: code }) })
+  }
+
   async function restoreSnapshot(snapshotId: string, fromTrash: boolean) {
     if (!runtime || !session) return
     setPendingRestore(null)
@@ -539,68 +640,28 @@ export default function CloudSyncPage() {
             : runtime.client.downloadSnapshot(id),
         },
         snapshotId,
-        {
-          snapshotName: t('cloudSync.localSnapshotName'),
-          exportLocalData: exportCloudBackupPayload,
-          saveSnapshot: (file) => saveBinaryStreamFile({
-            filename: file.filename,
-            mime: file.mime,
-            chunks: file.chunks,
-          }),
-          confirmExternalSnapshot: (_outcome, filename) => askSnapshotSaved(filename),
-          applyCloudData: async (incoming) => {
-            if (incoming.skipped > 0) throw new CloudRestoreGuardError('invalid_cloud_data')
-            const payload = incoming.payload
-            const sections: BackupSections = {
-              diary: { entries: payload.entries, stamps: payload.stamps, days: payload.days, presets: payload.presets },
-              schedule: { items: payload.schedules },
-              health: {
-                profile: payload.profile,
-                foods: payload.foods,
-                meals: payload.meals,
-                intakes: payload.intakes,
-                sleeps: payload.sleeps,
-                measurements: payload.measurements ?? [],
-              },
-              training: { entries: payload.trainings },
-              finance: { entries: payload.finance },
-            }
-            const stats = await store.replaceCloudSyncSections(sections)
-            const chats = importChatSessions(payload.chats ?? [], 'replace', { trackCloudChanges: false })
-            const prefs = applyPrefs(payload.prefs ?? {}, 'replace', 'general', false)
-            const aiModels = applyPrefs(payload.aiModels ?? {}, 'replace', 'aiModels', false)
-            return { stats, chats, prefs, aiModels, skipped: incoming.skipped }
-          },
-        },
+        cloudRestoreOptions(),
       )
-      try {
-        await saveCloudSyncCursor(store, {
-          accountId: session.accountId,
-          deviceId: session.deviceId,
-          sourceEpoch: restored.sourceEpoch,
-          revision: restored.revision,
-          lastSyncedAt: Date.now(),
-        })
-      } catch {
-        throw new CloudSyncReplicaPartialError(restored.snapshotFilename, 'cursor')
-      }
-      await refresh().catch(() => undefined)
-      showToast({ message: t('cloudSync.restoreComplete') })
+      await finishCloudRestore(restored)
     } catch (error) {
-      if (error instanceof CloudSyncReplicaPartialError) {
-        showToast({ message: t('cloudSync.replicaPartialApply', { name: error.snapshotFilename }) })
-        return
-      }
-      const code = error instanceof CloudRestoreGuardError
-        ? error.code === 'local_snapshot_canceled'
-          ? t('cloudSync.snapshotSaveCanceled')
-          : error.code === 'local_snapshot_unconfirmed'
-            ? t('cloudSync.snapshotSaveRequired')
-            : error.code === 'invalid_cloud_data'
-              ? t('cloudSync.restoreUnreadable')
-              : t('cloudSync.errorGeneral')
-        : errorCode(error, t)
-      showToast({ message: t('cloudSync.error', { detail: code }) })
+      showRestoreError(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function restoreRecoveryPoint(recoveryPointId: string) {
+    if (!runtime || !session) return
+    setPendingRestore(null)
+    try {
+      const restored = await restoreCloudRecoveryPointSafely(
+        runtime.client,
+        recoveryPointId,
+        cloudRestoreOptions(),
+      )
+      await finishCloudRestore(restored)
+    } catch (error) {
+      showRestoreError(error)
     } finally {
       setBusy(false)
     }
@@ -852,11 +913,17 @@ export default function CloudSyncPage() {
           <SettingGroup label={t('cloudSync.snapshots')}>
             <SettingCard>
               <p className="mb-2 text-xs text-muted">{t('cloudSync.downloadHint')}</p>
-              {snapshots.length === 0 ? <p className="text-sm text-muted">{t('cloudSync.emptySnapshots')}</p> : snapshots.map((snapshot) => (
+              {recoveryPoints.map((point) => (
+                <div key={point.recoveryPointId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
+                  <span className="min-w-0 flex-1 text-sm text-fg">{recoveryPointLabel(point, locale, t)} · {formatTime(point.capturedAt, locale)}</span>
+                  <button type="button" disabled={operationBusy} onClick={() => setPendingRestore({ kind: 'recoveryPoint', recoveryPointId: point.recoveryPointId })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
+                </div>
+              ))}
+              {snapshots.length === 0 && recoveryPoints.length === 0 ? <p className="text-sm text-muted">{t('cloudSync.emptySnapshots')}</p> : snapshots.map((snapshot) => (
                 <div key={snapshot.snapshotId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
                   <span className="min-w-0 flex-1 text-sm text-fg">{t(SLOT_LABELS[snapshot.slot])} · {formatTime(snapshot.completedAt, locale)}</span>
                   <button type="button" disabled={operationBusy} onClick={() => void download(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
-                  <button type="button" disabled={operationBusy} onClick={() => setPendingRestore({ snapshotId: snapshot.snapshotId, fromTrash: false })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
+                  <button type="button" disabled={operationBusy} onClick={() => setPendingRestore({ kind: 'snapshot', snapshotId: snapshot.snapshotId, fromTrash: false })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
                 </div>
               ))}
             </SettingCard>
@@ -868,7 +935,7 @@ export default function CloudSyncPage() {
                 <div key={snapshot.snapshotId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
                   <span className="min-w-0 flex-1 text-sm text-fg">{t(SLOT_LABELS[snapshot.slot])} · {t('cloudSync.expires', { date: formatTime(snapshot.expiresAt, locale) })}</span>
                   <button type="button" disabled={operationBusy} onClick={() => void downloadFromTrash(snapshot.snapshotId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
-                  <button type="button" disabled={operationBusy} onClick={() => setPendingRestore({ snapshotId: snapshot.snapshotId, fromTrash: true })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
+                  <button type="button" disabled={operationBusy} onClick={() => setPendingRestore({ kind: 'snapshot', snapshotId: snapshot.snapshotId, fromTrash: true })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
                 </div>
               ))}
             </SettingCard>
@@ -902,7 +969,11 @@ export default function CloudSyncPage() {
           description={t('cloudSync.restoreConfirmBody')}
           confirmLabel={t('cloudSync.restore')}
           tone="warn"
-          onConfirm={() => { setBusy(true); void restoreSnapshot(pendingRestore.snapshotId, pendingRestore.fromTrash) }}
+          onConfirm={() => {
+            setBusy(true)
+            if (pendingRestore.kind === 'recoveryPoint') void restoreRecoveryPoint(pendingRestore.recoveryPointId)
+            else void restoreSnapshot(pendingRestore.snapshotId, pendingRestore.fromTrash)
+          }}
           onCancel={() => setPendingRestore(null)}
         />
       )}
