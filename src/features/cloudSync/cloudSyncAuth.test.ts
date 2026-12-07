@@ -53,6 +53,9 @@ function client(overrides: Partial<CloudSyncAuthClient> = {}): CloudSyncAuthClie
     async verifyOtp() {
       return login()
     },
+    async verifyLocalPairing() {
+      return login()
+    },
     async getSession() {
       return session()
     },
@@ -69,6 +72,26 @@ describe('cloud sync auth controller', () => {
 
     const result = await auth.verifyOtp('email', 'user@example.com', 'challenge', '123456', device)
 
+    expect(await credentials.getAccessToken()).toBe('synthetic-session-token-1234567890')
+    expect(result).toEqual({
+      accountId: '00000000-0000-4000-8000-000000000002',
+      deviceId: device.deviceId,
+      expiresAt: 200,
+      deviceName: device.deviceName,
+      platform: 'android',
+    })
+    expect('accessToken' in result).toBe(false)
+    expect(auth.currentSession()).toEqual(result)
+  })
+
+  it('saves a local pairing token through the same service-scoped credential store', async () => {
+    const credentials = createMemoryCloudSessionCredentialStore()
+    const verifyLocalPairing = vi.fn(async () => login())
+    const auth = createCloudSyncAuthController({ client: client({ verifyLocalPairing }), credentials })
+
+    const result = await auth.verifyLocalPairing('01234567', device)
+
+    expect(verifyLocalPairing).toHaveBeenCalledWith('01234567', device)
     expect(await credentials.getAccessToken()).toBe('synthetic-session-token-1234567890')
     expect(result).toEqual({
       accountId: '00000000-0000-4000-8000-000000000002',

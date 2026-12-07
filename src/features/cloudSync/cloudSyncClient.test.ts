@@ -40,6 +40,80 @@ function clientWith(fetchImpl: typeof fetch, getAccessToken: () => string | null
 }
 
 describe('cloud sync HTTP client', () => {
+  it('pairs only with an explicitly enabled private HTTPS server and omits existing authorization', async () => {
+    const device = {
+      deviceId: '00000000-0000-4000-8000-000000000031',
+      deviceName: 'Local phone',
+      platform: 'android' as const,
+    }
+    const response = {
+      accountId: '00000000-0000-4000-8000-000000000032',
+      deviceId: device.deviceId,
+      accessToken: 'new-local-session-token-that-is-long-enough',
+      expiresAt: 200,
+      deviceName: device.deviceName,
+      platform: device.platform,
+    }
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init })
+      return Response.json(response)
+    }) as unknown as typeof fetch
+    const client = createCloudSyncClient({
+      baseUrl: 'https://192.168.1.20:48375',
+      localPairingEnabled: true,
+      getAccessToken: () => 'previous-session-token',
+      fetchImpl,
+    })
+
+    await expect(client.verifyLocalPairing('1234567', device))
+      .rejects.toMatchObject({ code: 'invalid_local_pairing_request' })
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    await expect(client.verifyLocalPairing('01234567', device)).resolves.toEqual(response)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toBe('https://192.168.1.20:48375/v1/local/pair')
+    expect(calls[0].init?.method).toBe('POST')
+    expect(new Headers(calls[0].init?.headers).has('authorization')).toBe(false)
+    expect(calls[0].init?.credentials).toBe('omit')
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ pairingCode: '01234567', ...device })
+  })
+
+  it('rejects disabled pairing and non-private or ambiguous endpoints before sending a code', async () => {
+    const fetchImpl = vi.fn() as unknown as typeof fetch
+    const device = {
+      deviceId: '00000000-0000-4000-8000-000000000033',
+      deviceName: 'Local phone',
+      platform: 'android' as const,
+    }
+    const disabledClient = createCloudSyncClient({
+      baseUrl: 'https://192.168.1.20:48375',
+      getAccessToken: () => null,
+      fetchImpl,
+    })
+    await expect(disabledClient.verifyLocalPairing('01234567', device))
+      .rejects.toMatchObject({ code: 'local_pairing_disabled' })
+
+    for (const baseUrl of [
+      'https://cloud.example.test:48375',
+      'https://192.168.1.20',
+      'https://192.168.1.20:0',
+      'https://192.168.1.20:65536',
+      'https://192.168.001.020:48375',
+      'https://172.15.0.1:48375',
+      'https://172.32.0.1:48375',
+      'https://8.8.8.8:48375',
+    ]) {
+      expect(() => createCloudSyncClient({
+        baseUrl,
+        localPairingEnabled: true,
+        getAccessToken: () => null,
+        fetchImpl,
+      })).toThrowError(CloudSyncClientError)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
   it('lists and reads a logical recovery point with its baseline and ordered batches', async () => {
     const recoveryPointId = '00000000-0000-4000-8000-000000000010'
     const baselineId = '00000000-0000-4000-8000-000000000011'

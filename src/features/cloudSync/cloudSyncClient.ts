@@ -172,6 +172,8 @@ export interface CloudSyncClientOptions {
   baseUrl: string
   /** Supplies the current session token; this client never persists credentials. */
   getAccessToken: () => string | null | undefined | Promise<string | null | undefined>
+  /** Enables the one-time pairing endpoint only for a private IPv4 HTTPS origin with an explicit port. */
+  localPairingEnabled?: boolean
   fetchImpl?: typeof fetch
 }
 
@@ -291,6 +293,28 @@ function validateBaseUrl(value: string): string {
     throw new CloudSyncClientError('insecure_base_url')
   }
   return url.origin
+}
+
+function validateLocalPairingBaseUrl(value: string) {
+  const match = /^https:\/\/((?:\d{1,3}\.){3}\d{1,3}):(\d{1,5})\/?$/i.exec(value)
+  if (!match) throw new CloudSyncClientError('insecure_local_pairing_url')
+
+  const address = match[1]
+  const addressParts = address.split('.')
+  const octets = addressParts.map(Number)
+  const port = Number(match[2])
+  const canonicalIpv4 = octets.every((octet, index) =>
+    Number.isInteger(octet) && octet >= 0 && octet <= 255 && String(octet) === addressParts[index],
+  )
+  const privateIpv4 =
+    (octets[0] === 10) ||
+    (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) ||
+    (octets[0] === 192 && octets[1] === 168)
+  if (!canonicalIpv4 || !privateIpv4 || port < 1 || port > 65535) {
+    throw new CloudSyncClientError('insecure_local_pairing_url')
+  }
+
+  return validateBaseUrl(value)
 }
 
 /** Normalized service identity used to keep credentials scoped to one HTTPS origin. */
@@ -447,6 +471,7 @@ function verifiedParts(body: ReadableStream<Uint8Array>, manifest: SnapshotManif
 
 export function createCloudSyncClient(options: CloudSyncClientOptions) {
   const baseUrl = validateBaseUrl(options.baseUrl)
+  if (options.localPairingEnabled) validateLocalPairingBaseUrl(options.baseUrl)
   const fetchImpl = options.fetchImpl ?? fetch
 
   async function request(path: string, init: RequestInit = {}, requiresSession = true) {
@@ -565,6 +590,43 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
       !['web', 'android', 'desktop', 'unknown'].includes(value.platform as string)
     ) {
       throw new CloudSyncClientError('invalid_otp_login_response')
+    }
+    return value as unknown as CloudSyncLogin
+  }
+
+  async function verifyLocalPairing(
+    pairingCode: string,
+    device: CloudSyncDeviceIdentity,
+  ): Promise<CloudSyncLogin> {
+    if (!options.localPairingEnabled) throw new CloudSyncClientError('local_pairing_disabled')
+    if (
+      typeof pairingCode !== 'string' ||
+      !/^\d{8}$/.test(pairingCode) ||
+      !UUID_PATTERN.test(device.deviceId) ||
+      typeof device.deviceName !== 'string' ||
+      !['web', 'android', 'desktop', 'unknown'].includes(device.platform)
+    ) {
+      throw new CloudSyncClientError('invalid_local_pairing_request')
+    }
+    const response = await request('/v1/local/pair', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pairingCode, ...device }),
+    }, false)
+    await requireOk(response)
+    const value = await readJson(response)
+    if (
+      !isRecord(value) ||
+      typeof value.accountId !== 'string' ||
+      !UUID_PATTERN.test(value.accountId) ||
+      value.deviceId !== device.deviceId ||
+      typeof value.accessToken !== 'string' ||
+      value.accessToken.length < 32 ||
+      !isPositiveInteger(value.expiresAt) ||
+      typeof value.deviceName !== 'string' ||
+      !['web', 'android', 'desktop', 'unknown'].includes(value.platform as string)
+    ) {
+      throw new CloudSyncClientError('invalid_local_pairing_response')
     }
     return value as unknown as CloudSyncLogin
   }
@@ -1040,6 +1102,7 @@ export function createCloudSyncClient(options: CloudSyncClientOptions) {
   return {
     requestOtp,
     verifyOtp,
+    verifyLocalPairing,
     getAccountIdentities,
     requestIdentityLinkOtp,
     verifyIdentityLinkOtp,
