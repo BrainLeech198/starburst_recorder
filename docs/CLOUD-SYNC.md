@@ -198,6 +198,7 @@
 | `POST /v1/auth/logout` | D1 | 撤销当前 OTP 会话 |
 | `GET /v1/devices` | D1 | 返回账户设备、主源、sourceEpoch 和远端 revision |
 | `POST /v1/devices/primary` | D1 | 当前设备按用户已查看的 sourceEpoch/revision 条件申请主源 |
+| `POST /v1/devices/{deviceId}/revoke` | D1 | 撤销同一账户的非当前、非主源设备及其全部会话；设备行保留为历史记录 |
 | `GET /v1/quota` | D1 | 项目级空间预留和读写计数 |
 | `POST /v1/uploads` | D1 + 对象存储 | 仅当前主源可基于 sourceEpoch/baseRevision 预留并启动完整快照上传 |
 | `POST /v1/sync/batches/uploads` | D1 + 对象存储 | 仅当前主源创建以 `instant` 为占位槽的独立增量 ZIP 上传 |
@@ -235,7 +236,7 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `cloud_account_identities` | 账户与邮箱/手机号通道的 HMAC 身份映射 | 通道/身份唯一；每账户每通道最多一种；只在本地认证原型使用 |
 | `otp_challenges` | 身份通道与 HMAC 键、验证码 HMAC、限流 IP HMAC、用途、绑定目标、过期/尝试/消费状态 | 真实验证码不落库；触发器在本地 D1 内执行限流；只在本地认证原型使用 |
 | `email_otp_daily_quota` | 按北京时间自然日统计已预留的远端邮箱验证码发送额度 | 原子预留、硬上限 50 次/日；发送失败也不返还额度；旧日期在下次预留时清理 |
-| `cloud_devices` | 账户与设备 UUID、设备名/平台、首次/最近活动和撤销状态 | 当前支持列表；设备撤销 API 尚未实现 |
+| `cloud_devices` | 账户与设备 UUID、设备名/平台、首次/最近活动和撤销状态 | 撤销只允许其他非主源设备；主源要先完成比较/同步并切换，当前设备使用退出登录；撤销与切主源通过 D1 条件更新防止并发竞态 |
 | `auth_sessions` | 账户/设备、令牌 SHA-256、创建/到期/撤销时间 | 不存 bearer 明文；当前 30 天测试会话，只在本地认证原型使用 |
 
 当前对象 key 格式为 `uploads/{accountId}/{snapshotId}.zip`。备份数据只在对象存储里作为完整 ZIP；D1 记录其索引和校验清单。本地迁移已建立账户设备主源版本、七槽指针、回收站、增量批次、双身份映射和邮件验证码每日限额。

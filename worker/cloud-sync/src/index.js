@@ -20,7 +20,7 @@ import {
   getChangeBatchManifest,
 } from './snapshots.js'
 import { listChangeBatches } from './syncBatches.js'
-import { becomePrimary, listDevices } from './devices.js'
+import { becomePrimary, listDevices, revokeDevice } from './devices.js'
 import {
   currentSessionResponse,
   findOtpSession,
@@ -168,6 +168,10 @@ async function handleRequest(request, env) {
     if (request.method === 'GET' && url.pathname === '/v1/devices') return await listDevices(env, session)
     if (request.method === 'POST' && url.pathname === '/v1/devices/primary') {
       return await becomePrimary(request, env, session)
+    }
+    const deviceRevokeRoute = /^\/v1\/devices\/([^/]+)\/revoke$/.exec(url.pathname)
+    if (request.method === 'POST' && deviceRevokeRoute) {
+      return await revokeDevice(env, session, deviceRevokeRoute[1])
     }
 
     if (request.method === 'GET' && url.pathname === '/v1/quota') return await getQuota(env)
