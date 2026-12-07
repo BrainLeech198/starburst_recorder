@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('desktop', {
     status: () => ipcRenderer.invoke('local-sync-server:status'),
     start: () => ipcRenderer.invoke('local-sync-server:start'),
     stop: () => ipcRenderer.invoke('local-sync-server:stop'),
+    createPairingCode: () => ipcRenderer.invoke('local-sync-server:create-pairing-code'),
     openDataDirectory: () => ipcRenderer.invoke('local-sync-server:open-data-directory'),
     openTrustCertificate: () => ipcRenderer.invoke('local-sync-server:open-trust-certificate'),
   },

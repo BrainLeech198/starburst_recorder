@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
-import { beijingOtpQuotaWindow, createOtpCode, normalizeEmail, normalizeOtpIdentity, normalizePhone, requestOtp, verifyOtp } from '../src/auth.js'
+import { beijingOtpQuotaWindow, createOtpCode, normalizeEmail, normalizeOtpIdentity, normalizePhone, requestOtp, verifyLocalPairing, verifyOtp } from '../src/auth.js'
 
 function otpRequest(channel = 'email', identifier = 'User@Example.com', ipAddress = null) {
   const headers = { 'content-type': 'application/json' }
@@ -129,6 +129,21 @@ test('OTP endpoints stay disabled outside local mode before touching storage', a
 
   assert.equal((await requestOtp(request, env)).status, 503)
   assert.equal((await verifyOtp(verify, env)).status, 503)
+})
+
+test('local pairing rejects an oversized streamed body before checking a code', async () => {
+  let consumed = 0
+  const request = new Request('https://local.test/v1/local/pair', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: 'x'.repeat(64 * 1024),
+  })
+  const response = await verifyLocalPairing(request, {
+    CLOUD_SYNC_MODE: 'local',
+    LOCAL_PAIRING: { consume() { consumed += 1; return false } },
+  })
+  assert.equal(response.status, 400)
+  assert.equal(consumed, 0)
 })
 
 test('remote OTP requests send email only after storing a hashed challenge', async () => {

@@ -87,9 +87,14 @@ function createWorkerRequestHandler({ worker, env, addresses, port }) {
 
     const method = String(incoming.method || 'GET').toUpperCase()
     const bodyAllowed = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS'
+    const headers = requestHeaders(incoming.headers)
+    const peerAddress = incoming.socket?.remoteAddress
+    if (typeof peerAddress === 'string' && peerAddress.length <= 128) {
+      headers.set('x-local-peer-address', peerAddress)
+    }
     const init = {
       method,
-      headers: requestHeaders(incoming.headers),
+      headers,
     }
     if (bodyAllowed) {
       init.body = Readable.toWeb(incoming)

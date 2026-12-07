@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import { Buffer } from 'node:buffer'
+import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath, URL } from 'node:url'
 import os from 'node:os'
@@ -7,8 +8,10 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const require = createRequire(import.meta.url)
-const { LocalSyncServerManager, readDataDirectory, resolveWorkerRuntimePaths } = require('./serverManager.cjs')
+const { LocalSyncServerManager, loadWorkerModule, readDataDirectory, resolveWorkerRuntimePaths } = require('./serverManager.cjs')
 const { openLocalD1 } = require('./sqliteD1.cjs')
+const { applyCloudSyncMigrations } = require('./migrations.cjs')
+const { LocalPairingAuthority } = require('./pairingAuthority.cjs')
 const installerConfig = require('../../package/windows/electron-builder.local-sync.cjs')
 const packageBuild = require('../../package.json').build
 
@@ -101,25 +104,103 @@ describe('local sync server manager', () => {
     const serverDatabasePath = startedStatus.databasePath
     expect(startedStatus.running).toBe(true)
     expect(startedStatus.databasePath).not.toBe(diaryDatabasePath)
-    expect(startedStatus.migrationCount).toBe(11)
+    expect(startedStatus.migrationCount).toBe(12)
     expect(startedStatus.urls).toEqual(['https://192.168.6.25:48375'])
     expect(await readFile(diaryDatabasePath, 'utf8')).toBe('diary-database-sentinel')
     expect(listenerArguments.env.CLOUD_SYNC_MODE).toBe('local')
     expect(listenerArguments.env.OBJECT_STORAGE_PROVIDER).toBe('filesystem')
     expect(listenerArguments.env.LOCAL_DEV_TOKEN).toBeUndefined()
+    expect(listenerArguments.env.LOCAL_PAIRING).toBeDefined()
     expect(listenerArguments.env.DB.filePath).toBe(serverDatabasePath)
     expect(listenerArguments.env.LOCAL_OBJECTS.rootPath).toBe(startedStatus.dataDirectory)
     expect(startedStatus.storage.objectCount).toBe(0)
+    expect(manager.createPairingCode().code).toMatch(/^\d{8}$/)
 
     const stoppedAgain = await manager.stop()
     expect(stoppedAgain.running).toBe(false)
+    expect(() => manager.createPairingCode()).toThrow('LOCAL_SERVER_NOT_RUNNING')
     expect(stopListeners).toHaveBeenCalledTimes(1)
     const closedDatabase = openLocalD1(serverDatabasePath)
     try {
       expect(await closedDatabase.prepare('SELECT COUNT(*) AS count FROM local_server_migrations').first())
-        .toMatchObject({ count: 11 })
+        .toMatchObject({ count: 12 })
     } finally {
       closedDatabase.close()
+    }
+  })
+
+  it('pairs devices into one isolated local account and stores only session token hashes', async () => {
+    temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'starburst-local-pairing-'))
+    const database = openLocalD1(path.join(temporaryDirectory, 'server.sqlite'))
+    const migrationsDirectory = fileURLToPath(new URL('../../worker/cloud-sync/migrations/', import.meta.url))
+    const workerEntryPath = fileURLToPath(new URL('../../worker/cloud-sync/src/index.js', import.meta.url))
+    const worker = await loadWorkerModule(workerEntryPath)
+    const pairing = new LocalPairingAuthority()
+    applyCloudSyncMigrations(database, migrationsDirectory)
+    const env = {
+      DB: database,
+      LOCAL_PAIRING: pairing,
+      OBJECT_STORAGE_PROVIDER: 'filesystem',
+      CLOUD_SYNC_MODE: 'local',
+      APP_ALLOWED_ORIGINS: 'https://starburst-recorder.pages.dev',
+    }
+
+    async function pairDevice(deviceName) {
+      const pairingCode = pairing.createCode().code
+      const deviceId = randomUUID()
+      const response = await worker.fetch(new globalThis.Request('https://192.168.1.50:48375/v1/local/pair', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-local-peer-address': '192.168.1.80',
+        },
+        body: JSON.stringify({ pairingCode, deviceId, deviceName, platform: 'android' }),
+      }), env)
+      return { response, deviceId, pairingCode }
+    }
+
+    try {
+      const first = await pairDevice('手机')
+      expect(first.response.status).toBe(200)
+      const firstSession = await first.response.json()
+      expect(firstSession).toMatchObject({ deviceId: first.deviceId, deviceName: '手机', platform: 'android' })
+      expect(firstSession.accessToken).toMatch(/^[A-Za-z0-9_-]{40,50}$/)
+
+      const reusedCodeResponse = await worker.fetch(new globalThis.Request('https://192.168.1.50:48375/v1/local/pair', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-local-peer-address': '192.168.1.80' },
+        body: JSON.stringify({
+          pairingCode: first.pairingCode,
+          deviceId: randomUUID(),
+          deviceName: '重放设备',
+          platform: 'android',
+        }),
+      }), env)
+      expect(reusedCodeResponse.status).toBe(401)
+
+      const second = await pairDevice('电脑')
+      expect(second.response.status).toBe(200)
+      const secondSession = await second.response.json()
+      expect(secondSession.accountId).toBe(firstSession.accountId)
+      expect(secondSession.deviceId).toBe(second.deviceId)
+
+      const devicesResponse = await worker.fetch(new globalThis.Request('https://192.168.1.50:48375/v1/devices', {
+        headers: { authorization: `Bearer ${firstSession.accessToken}` },
+      }), env)
+      expect((await devicesResponse.json()).devices).toHaveLength(2)
+      const identityResponse = await worker.fetch(new globalThis.Request('https://192.168.1.50:48375/v1/auth/identities', {
+        headers: { authorization: `Bearer ${firstSession.accessToken}` },
+      }), env)
+      expect(await identityResponse.json()).toEqual({ identities: [] })
+
+      const account = await database.prepare('SELECT auth_source, identity_type FROM cloud_accounts WHERE id = ?')
+        .bind(firstSession.accountId).first()
+      expect(account).toEqual({ auth_source: 'local_pairing', identity_type: 'email' })
+      const sessions = await database.prepare('SELECT token_hash FROM auth_sessions').all()
+      expect(sessions.results).toHaveLength(2)
+      expect(sessions.results.some(({ token_hash }) => token_hash === firstSession.accessToken)).toBe(false)
+    } finally {
+      database.close()
     }
   })
 

@@ -702,6 +702,10 @@ ipcMain.handle('local-sync-server:stop', async (event) => {
   requireTrustedLocalSyncSender(event)
   return getLocalSyncServerManager().stop()
 })
+ipcMain.handle('local-sync-server:create-pairing-code', async (event) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncServerManager().createPairingCode()
+})
 ipcMain.handle('local-sync-server:open-data-directory', async (event) => {
   requireTrustedLocalSyncSender(event)
   const status = await getLocalSyncServerManager().getStatus()

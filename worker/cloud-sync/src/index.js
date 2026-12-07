@@ -33,6 +33,7 @@ import {
   listAccountIdentities,
   requestOtp,
   revokeSession,
+  verifyLocalPairing,
   verifyOtp,
 } from './auth.js'
 import { createSmtpOtpSender, isSmtpOtpConfigured } from './emailDelivery.js'
@@ -148,6 +149,9 @@ async function handleRequest(request, env) {
   }
 
   try {
+    if (request.method === 'POST' && url.pathname === '/v1/local/pair') {
+      return await verifyLocalPairing(request, env)
+    }
     if (request.method === 'POST' && url.pathname === '/v1/auth/otp/request') {
       return await requestOtp(request, env, { sendEmail: emailOtpSender(env) })
     }

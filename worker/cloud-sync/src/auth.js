@@ -30,12 +30,39 @@ function errorResponse(code, status, message, extra = {}) {
 }
 
 async function readSmallJson(request) {
+  const maxBytes = 16 * 1024
   const contentLength = request.headers.get('content-length')
-  if (contentLength !== null && Number(contentLength) > 16 * 1024) return null
-  const text = await request.text()
-  if (encoder.encode(text).byteLength > 16 * 1024) return null
+  if (contentLength !== null && Number(contentLength) > maxBytes) return null
+  if (!request.body) return null
+
+  const reader = request.body.getReader()
+  const chunks = []
+  let size = 0
   try {
-    return JSON.parse(text)
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > maxBytes) {
+        await reader.cancel()
+        return null
+      }
+      chunks.push(value)
+    }
+  } catch {
+    return null
+  } finally {
+    reader.releaseLock()
+  }
+
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
   } catch {
     return null
   }
@@ -240,6 +267,12 @@ export async function requestOtp(request, env, options = {}) {
   }
 
   if (purpose === 'link') {
+    const accountSource = await env.DB.prepare(
+      'SELECT auth_source FROM cloud_accounts WHERE id = ?',
+    ).bind(targetAccountId).first()
+    if (accountSource?.auth_source === 'local_pairing') {
+      return errorResponse('local_pairing_identity_unavailable', 409, '局域网配对账户不能绑定邮箱或手机号。')
+    }
     const channelAlreadyBound = await env.DB.prepare(
       'SELECT 1 FROM cloud_account_identities WHERE account_id = ? AND identity_type = ? LIMIT 1',
     ).bind(targetAccountId, identity.channel).first()
@@ -371,6 +404,14 @@ export async function verifyOtp(request, env, options = {}) {
   }
   if (purpose === 'link' && !targetAccountId) {
     return errorResponse('unauthorized', 401, '登录会话无效或已过期。')
+  }
+  if (purpose === 'link') {
+    const accountSource = await env.DB.prepare(
+      'SELECT auth_source FROM cloud_accounts WHERE id = ?',
+    ).bind(targetAccountId).first()
+    if (accountSource?.auth_source === 'local_pairing') {
+      return errorResponse('local_pairing_identity_unavailable', 409, '局域网配对账户不能绑定邮箱或手机号。')
+    }
   }
   if (typeof platform !== 'string' || !PLATFORMS.has(platform)) {
     return errorResponse('invalid_device_platform', 400, '设备类型无效。')
@@ -531,7 +572,92 @@ export async function verifyOtp(request, env, options = {}) {
   })
 }
 
+export async function verifyLocalPairing(request, env) {
+  if (env.CLOUD_SYNC_MODE !== 'local' || typeof env.LOCAL_PAIRING?.consume !== 'function') {
+    return errorResponse('not_found', 404, '接口不存在。')
+  }
+  const body = await readSmallJson(request)
+  const pairingCode = body?.pairingCode
+  const deviceId = body?.deviceId
+  const platform = body?.platform === undefined ? 'unknown' : body.platform
+  if (
+    typeof pairingCode !== 'string' || !/^\d{8}$/.test(pairingCode) ||
+    !isUuid(deviceId) || typeof platform !== 'string' || !PLATFORMS.has(platform)
+  ) {
+    return errorResponse('invalid_local_pairing_request', 400, '局域网配对信息格式不正确。')
+  }
+
+  const peerAddress = request.headers.get('x-local-peer-address') || 'unknown'
+  if (!env.LOCAL_PAIRING.consume(pairingCode, peerAddress)) {
+    return errorResponse('local_pairing_code_invalid', 401, '配对码无效、已过期或尝试次数过多。')
+  }
+
+  const now = Date.now()
+  let account = await env.DB.prepare(
+    "SELECT id FROM cloud_accounts WHERE auth_source = 'local_pairing' LIMIT 1",
+  ).first()
+  if (!account) {
+    const accountId = crypto.randomUUID()
+    const identityKey = await sha256Hex(`local-pairing:${crypto.randomUUID()}`)
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO cloud_accounts
+             (id, identity_type, identity_key, created_at, last_authenticated_at, auth_source)
+           VALUES (?, 'email', ?, ?, ?, 'local_pairing')`,
+        ).bind(accountId, identityKey, now, now),
+        env.DB.prepare(
+          `INSERT INTO cloud_account_identities (account_id, identity_type, identity_key, created_at)
+           VALUES (?, 'email', ?, ?)`
+        ).bind(accountId, identityKey, now),
+      ])
+    } catch (error) {
+      // A second first-time pairing can race after a new code is generated.
+      account = await env.DB.prepare(
+        "SELECT id FROM cloud_accounts WHERE auth_source = 'local_pairing' LIMIT 1",
+      ).first()
+      if (!account) throw error
+    }
+    account ??= await env.DB.prepare(
+      "SELECT id FROM cloud_accounts WHERE auth_source = 'local_pairing' LIMIT 1",
+    ).first()
+  }
+  if (!account?.id) throw new Error('LOCAL_PAIRING_ACCOUNT_CREATE_FAILED')
+
+  const accountId = account.id
+  const name = deviceName(body.deviceName)
+  const sessionId = crypto.randomUUID()
+  const accessToken = createSessionToken()
+  const tokenHash = await sha256Hex(accessToken)
+  const expiresAt = now + SESSION_TTL_MS
+  await env.DB.batch([
+    env.DB.prepare('UPDATE cloud_accounts SET last_authenticated_at = ? WHERE id = ?')
+      .bind(now, accountId),
+    env.DB.prepare(
+      `INSERT INTO cloud_devices
+         (account_id, device_id, device_name, platform, first_seen_at, last_seen_at, revoked_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL)
+       ON CONFLICT(account_id, device_id) DO UPDATE SET
+         device_name = excluded.device_name,
+         platform = excluded.platform,
+         last_seen_at = excluded.last_seen_at,
+         revoked_at = NULL`,
+    ).bind(accountId, deviceId, name, platform, now, now),
+    env.DB.prepare(
+      `INSERT INTO auth_sessions (id, account_id, device_id, token_hash, created_at, expires_at, revoked_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+    ).bind(sessionId, accountId, deviceId, tokenHash, now, expiresAt),
+    env.DB.prepare('UPDATE cloud_accounts SET primary_device_id = COALESCE(primary_device_id, ?) WHERE id = ?')
+      .bind(deviceId, accountId),
+  ])
+
+  return jsonResponse({ accountId, deviceId, accessToken, expiresAt, deviceName: name, platform })
+}
+
 export async function listAccountIdentities(env, session) {
+  const account = await env.DB.prepare('SELECT auth_source FROM cloud_accounts WHERE id = ?')
+    .bind(session.accountId).first()
+  if (account?.auth_source === 'local_pairing') return jsonResponse({ identities: [] })
   const result = await env.DB.prepare(
     `SELECT i.identity_type, i.created_at,
             CASE WHEN a.identity_type = i.identity_type AND a.identity_key = i.identity_key THEN 1 ELSE 0 END AS is_primary

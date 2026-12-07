@@ -56,8 +56,8 @@ describe('local sync SQLite adapter', () => {
     const migrationsDirectory = fileURLToPath(new URL('../../worker/cloud-sync/migrations/', import.meta.url))
 
     try {
-      expect(applyCloudSyncMigrations(database, migrationsDirectory)).toEqual({ applied: 11, total: 11 })
-      expect(applyCloudSyncMigrations(database, migrationsDirectory)).toEqual({ applied: 0, total: 11 })
+      expect(applyCloudSyncMigrations(database, migrationsDirectory)).toEqual({ applied: 12, total: 12 })
+      expect(applyCloudSyncMigrations(database, migrationsDirectory)).toEqual({ applied: 0, total: 12 })
       expect(await database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cloud_recovery_points'").first())
         .toMatchObject({ name: 'cloud_recovery_points' })
     } finally {

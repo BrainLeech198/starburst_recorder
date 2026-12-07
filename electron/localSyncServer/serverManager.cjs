@@ -7,6 +7,7 @@ const { FilesystemObjectStorage } = require('./filesystemObjectStorage.cjs')
 const { applyCloudSyncMigrations } = require('./migrations.cjs')
 const { loadOrCreateTlsBundle } = require('./tlsCertificates.cjs')
 const { DEFAULT_PORT, listLanIpv4Addresses, startLocalSyncListeners } = require('./httpServer.cjs')
+const { LocalPairingAuthority } = require('./pairingAuthority.cjs')
 
 const DEFAULT_APP_ORIGINS = [
   'app://starburst',
@@ -87,6 +88,7 @@ class LocalSyncServerManager {
     this.appOrigins = [...new Set(appOrigins)]
     this.port = port
     this.active = null
+    this.pairingAuthority = new LocalPairingAuthority()
     this.dependencies = {
       listAddresses: listLanIpv4Addresses,
       openDatabase: openLocalD1,
@@ -102,6 +104,11 @@ class LocalSyncServerManager {
 
   get running() {
     return Boolean(this.active)
+  }
+
+  createPairingCode() {
+    if (!this.active) throw new Error('LOCAL_SERVER_NOT_RUNNING')
+    return this.pairingAuthority.createCode()
   }
 
   dataDirectory() {
@@ -158,6 +165,7 @@ class LocalSyncServerManager {
         OBJECT_STORAGE_PROVIDER: 'filesystem',
         CLOUD_SYNC_MODE: 'local',
         APP_ALLOWED_ORIGINS: this.appOrigins.join(','),
+        LOCAL_PAIRING: this.pairingAuthority,
       }
       const listeners = await this.dependencies.startListeners({
         worker,
@@ -180,6 +188,7 @@ class LocalSyncServerManager {
     try {
       await active.listeners.stop()
     } finally {
+      this.pairingAuthority.clear()
       try { active.database.close() } finally { this.active = null }
     }
     return this.getStatus()

@@ -92,6 +92,11 @@ export interface LocalSyncServerStatus {
   }
 }
 
+export interface LocalSyncPairingCode {
+  code: string
+  expiresAt: number
+}
+
 export interface DesktopBridge {
   isDesktop: boolean
   setSize: (width: number, height: number) => Promise<boolean>
@@ -153,6 +158,7 @@ export interface DesktopBridge {
     status: () => Promise<LocalSyncServerStatus>
     start: () => Promise<LocalSyncServerStatus>
     stop: () => Promise<LocalSyncServerStatus>
+    createPairingCode: () => Promise<LocalSyncPairingCode>
     openDataDirectory: () => Promise<boolean>
     openTrustCertificate: () => Promise<boolean>
   }

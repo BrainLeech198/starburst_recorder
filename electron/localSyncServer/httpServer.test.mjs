@@ -48,6 +48,7 @@ describe('local sync HTTPS listener boundaries', () => {
     const workerFetch = vi.fn(async (request, env) => {
       expect(request.url).toBe('https://192.168.1.7:48375/health')
       expect(request.headers.get('origin')).toBe('https://localhost')
+      expect(request.headers.get('x-local-peer-address')).toBe('192.168.1.20')
       expect(env.mode).toBe('local-test')
       return {
         status: 200,
@@ -66,7 +67,13 @@ describe('local sync HTTPS listener boundaries', () => {
     await handler({
       method: 'GET',
       url: '/health',
-      headers: { host: '192.168.1.7:48375', origin: 'https://localhost', cookie: 'must-not-forward' },
+      headers: {
+        host: '192.168.1.7:48375',
+        origin: 'https://localhost',
+        cookie: 'must-not-forward',
+        'x-local-peer-address': 'spoofed-by-client',
+      },
+      socket: { remoteAddress: '192.168.1.20' },
     }, outgoing)
 
     expect(workerFetch).toHaveBeenCalledTimes(1)
