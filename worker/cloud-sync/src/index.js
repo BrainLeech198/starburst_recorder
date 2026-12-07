@@ -20,6 +20,12 @@ import {
   getChangeBatchManifest,
 } from './snapshots.js'
 import { listChangeBatches } from './syncBatches.js'
+import {
+  createScheduledRecoveryPoints,
+  getRecoveryPointManifest,
+  listRecoveryPointBatches,
+  listRecoveryPoints,
+} from './recoveryPoints.js'
 import { becomePrimary, listDevices, revokeDevice } from './devices.js'
 import {
   currentSessionResponse,
@@ -135,8 +141,8 @@ async function handleRequest(request, env) {
     return jsonResponse({ ok: true, mode: env.CLOUD_SYNC_MODE === 'local' ? 'local' : 'disabled' })
   }
 
-  // Authentication is still local-only. Keep the remote surface closed until
-  // real email/SMS delivery and the production session lifecycle are reviewed.
+  // Keep the remote surface closed until production migrations, session security,
+  // storage setup, and the user-facing rollout are reviewed together.
   if (env.CLOUD_SYNC_MODE !== 'local') {
     return jsonResponse({ error: { code: 'sync_not_enabled', message: '云同步服务尚未启用。' } }, 503)
   }
@@ -177,6 +183,7 @@ async function handleRequest(request, env) {
     if (request.method === 'GET' && url.pathname === '/v1/quota') return await getQuota(env)
     if (request.method === 'GET' && url.pathname === '/v1/snapshots') return await listSnapshots(env, session)
     if (request.method === 'GET' && url.pathname === '/v1/snapshots/trash') return await listTrashSnapshots(env, session)
+    if (request.method === 'GET' && url.pathname === '/v1/recovery-points') return await listRecoveryPoints(env, session)
     if (request.method === 'POST' && url.pathname === '/v1/uploads') return await startUpload(request, env, session)
     if (request.method === 'POST' && url.pathname === '/v1/sync/batches/uploads') {
       return await startUpload(request, env, session, 'changes')
@@ -185,6 +192,17 @@ async function handleRequest(request, env) {
       const rawRevision = url.searchParams.get('afterRevision')
       const afterRevision = rawRevision === null || !/^\d+$/.test(rawRevision) ? Number.NaN : Number(rawRevision)
       return await listChangeBatches(env, session, afterRevision)
+    }
+
+    const recoveryPointBatchesRoute = /^\/v1\/recovery-points\/([0-9a-f-]+)\/batches$/.exec(url.pathname)
+    if (recoveryPointBatchesRoute && request.method === 'GET') {
+      const rawRevision = url.searchParams.get('afterRevision')
+      const afterRevision = rawRevision === null || !/^\d+$/.test(rawRevision) ? Number.NaN : Number(rawRevision)
+      return await listRecoveryPointBatches(env, session, recoveryPointBatchesRoute[1], afterRevision)
+    }
+    const recoveryPointRoute = /^\/v1\/recovery-points\/([0-9a-f-]+)$/.exec(url.pathname)
+    if (recoveryPointRoute && request.method === 'GET') {
+      return await getRecoveryPointManifest(env, session, recoveryPointRoute[1])
     }
 
     const batchDownloadRoute = /^\/v1\/sync\/batches\/([0-9a-f-]+)\/download$/.exec(url.pathname)
@@ -259,12 +277,21 @@ export default {
     return applyCorsHeaders(await handleRequest(request, env), corsHeaders)
   },
 
-  async scheduled(_controller, env) {
-    try {
-      if (env.CLOUD_SYNC_MODE === 'local') {
-        await cleanupExpiredUploads(env)
-        await cleanupExpiredSnapshots(env)
+  async scheduled(controller, env) {
+    if (env.CLOUD_SYNC_MODE !== 'local') return
+    if (Number.isSafeInteger(controller?.scheduledTime)) {
+      try {
+        await createScheduledRecoveryPoints(env, controller.scheduledTime)
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: 'cloud_sync_recovery_point_failed',
+          error: error instanceof Error ? error.name : 'unknown',
+        }))
       }
+    }
+    try {
+      await cleanupExpiredUploads(env)
+      await cleanupExpiredSnapshots(env)
     } catch (error) {
       console.error(
         JSON.stringify({

@@ -9,9 +9,9 @@ This isolated Worker transfers full recovery snapshots and incremental change ZI
 - The app supports email/phone OTP UI, protected token storage, device management, primary/replica sync, incremental push/pull, and pre-apply local ZIP protection. SMTP delivery and the remote email OTP path exist; that auth flow was verified with a local Wrangler Worker bound only to an isolated remote D1. Production routes remain disabled, production D1 auth migrations have not been applied, and SMS is not connected.
 - The remote config has no public route and keeps data APIs disabled. No B2 bucket or credentials have been configured, and no user data has been uploaded.
 - Production D1 `starburst-cloud-sync-pilot` has only `0001_upload_protocol.sql` applied. The isolated auth-preview D1 has migrations `0001` through `0009` and no account or user-data rows after the smoke test. Remote deployment history contains a Worker version but no public route; production APIs remain disabled. Do not apply production migrations or publish a route until each migration is reviewed, a recoverable D1 backup is confirmed, and the rollout plan is approved.
-- The primary automatically pushes while the app is active: on local change, network/focus resume, and a 30-second poll. Server-side scheduled recovery snapshots and sync while the app is closed are not configured.
+- The primary automatically pushes while the app is active: on local change, network/focus resume, and a 30-second poll. The Worker now has a local scheduled-point handler and recovery-chain index; no Cron trigger is configured, so automatic scheduled points and sync while the app is closed are not active.
 
-## Local mock phone authentication
+## Local mock authentication and OTP test mode
 
 - `POST /v1/auth/otp/request` accepts an E.164 phone number, creates a 6-digit challenge with a 5-minute TTL, 60-second resend delay, 5 requests per phone per rolling hour, and 20 requests per IP per hour. D1 triggers enforce the request limits in the same write transaction as challenge creation.
 - `POST /v1/auth/otp/verify` accepts the phone, challenge ID, code, stable device UUID, device name, and platform. It allows 5 failed code attempts and consumes a valid challenge once.
@@ -31,6 +31,7 @@ This isolated Worker transfers full recovery snapshots and incremental change ZI
 6. `GET /v1/snapshots` and `GET /v1/snapshots/{id}` only expose completed snapshots belonging to the authenticated account. The manifest endpoint returns ordered part digests for client verification.
 7. `GET /v1/snapshots/{id}/download` reads the completed object and validates its size, ETag, and custom metadata against D1 before streaming the body. It never returns a public object URL or buffers the whole ZIP in Worker memory.
 8. Incremental batches use `POST /v1/sync/batches/uploads`, then the same part, status, complete, manifest, and download routes by upload ID. `GET /v1/sync/batches?afterRevision=N` returns bounded metadata only. A non-contiguous revision chain returns `409 full_snapshot_required` so the client can compare a complete recovery snapshot before proceeding.
+9. `GET /v1/recovery-points` lists server-confirmed instant and scheduled recovery points. `GET /v1/recovery-points/{id}` returns the full-ZIP baseline reference and revision bounds; `/batches?afterRevision=N` pages through its ordered delta chain. Recovery-point references pin required baseline/delta objects, including objects no longer in an ordinary active slot. Cleanup first claims an object with a short D1 lease and excludes pinned objects, so a concurrent scheduled point cannot reference an object already being deleted.
 
 Change batches use an `archive_kind='changes'` row and their own D1 index. They never rotate a recovery slot or enter the recovery trash. Snapshot listing, trash listing, and expiry cleanup filter to `archive_kind='snapshot'`.
 

@@ -50,10 +50,26 @@ async function findCompletedSnapshot(db, snapshotId, accountId, archiveKind = 's
               source_epoch, committed_revision
        FROM snapshot_uploads
        WHERE id = ? AND account_id = ? AND status = 'completed'
-         AND replaced_at IS NULL AND purged_at IS NULL AND archive_kind = ?
-         AND (archive_kind = 'snapshot' OR id IN (
-           SELECT upload_id FROM cloud_change_batches WHERE retired_at IS NULL
-         ))`,
+         AND purged_at IS NULL AND purging_at IS NULL AND archive_kind = ?
+         AND (
+           (archive_kind = 'snapshot' AND (
+             replaced_at IS NULL OR EXISTS (
+               SELECT 1 FROM cloud_recovery_points p
+               WHERE p.account_id = snapshot_uploads.account_id
+                 AND p.baseline_snapshot_id = snapshot_uploads.id
+             )
+           )) OR
+           (archive_kind = 'changes' AND EXISTS (
+             SELECT 1 FROM cloud_change_batches b
+             WHERE b.upload_id = snapshot_uploads.id AND b.account_id = snapshot_uploads.account_id
+               AND b.purged_at IS NULL AND b.purging_at IS NULL
+               AND (b.retired_at IS NULL OR EXISTS (
+                 SELECT 1 FROM cloud_recovery_points p
+                 WHERE p.account_id = b.account_id AND p.source_epoch = b.source_epoch
+                   AND b.revision > p.base_revision AND b.revision <= p.target_revision
+               ))
+           ))
+         )`,
     )
     .bind(snapshotId, accountId, archiveKind)
     .first()
@@ -126,7 +142,7 @@ export async function listTrashSnapshots(env, session) {
             source_epoch, committed_revision
      FROM snapshot_uploads
      WHERE account_id = ? AND status = 'completed' AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL
-       AND purged_at IS NULL AND trash_until > ?
+       AND purged_at IS NULL AND purging_at IS NULL AND trash_until > ?
      ORDER BY replaced_at DESC, id DESC LIMIT ?`,
   ).bind(session.accountId, Date.now(), MAX_SNAPSHOT_LIST).all()
   return jsonResponse({
@@ -151,7 +167,8 @@ async function findTrashedSnapshot(db, snapshotId, accountId) {
             source_epoch, committed_revision
      FROM snapshot_uploads
      WHERE id = ? AND account_id = ? AND status = 'completed'
-       AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL AND purged_at IS NULL AND trash_until > ?`,
+       AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL
+       AND purged_at IS NULL AND purging_at IS NULL AND trash_until > ?`,
   ).bind(snapshotId, accountId, Date.now()).first()
 }
 
@@ -270,17 +287,39 @@ export function downloadChangeBatch(env, session, uploadId) {
   return downloadSnapshotRecord(env, session, uploadId, false, 'changes')
 }
 
+const PURGE_LEASE_MS = 10 * 60 * 1000
+
 export async function cleanupExpiredSnapshots(env, now = Date.now()) {
   const retired = await env.DB.prepare(
     `SELECT b.upload_id, s.id, s.object_key, s.expected_bytes, s.purged_at
      FROM cloud_change_batches b
      JOIN snapshot_uploads s ON s.id = b.upload_id
      WHERE b.retired_at IS NOT NULL AND b.purged_at IS NULL
+       AND (b.purging_at IS NULL OR b.purging_at <= ?)
+       AND NOT EXISTS (
+         SELECT 1 FROM cloud_recovery_points p
+         WHERE p.account_id = b.account_id AND p.source_epoch = b.source_epoch
+           AND b.revision > p.base_revision AND b.revision <= p.target_revision
+       )
      ORDER BY b.retired_at LIMIT 10`,
-  ).all()
+  ).bind(now - PURGE_LEASE_MS).all()
 
   for (const batch of retired.results ?? []) {
     try {
+      const claim = await env.DB.prepare(
+        `UPDATE cloud_change_batches SET purging_at = ?
+         WHERE upload_id = ? AND retired_at IS NOT NULL AND purged_at IS NULL
+           AND (purging_at IS NULL OR purging_at <= ?)
+           AND NOT EXISTS (
+             SELECT 1 FROM cloud_recovery_points p
+             WHERE p.account_id = cloud_change_batches.account_id
+               AND p.source_epoch = cloud_change_batches.source_epoch
+               AND cloud_change_batches.revision > p.base_revision
+               AND cloud_change_batches.revision <= p.target_revision
+           )`,
+      ).bind(now, batch.upload_id, now - PURGE_LEASE_MS).run()
+      if (claim.meta?.changes !== 1) continue
+
       if (batch.purged_at === null) {
         const storage = getSnapshotStorage(env)
         if (!(await countStorageRead(env))) continue
@@ -292,14 +331,14 @@ export async function cleanupExpiredSnapshots(env, now = Date.now()) {
           if (await storage.head(batch.object_key)) continue
         }
         await env.DB.prepare(
-          `UPDATE snapshot_uploads SET purged_at = ?
-           WHERE id = ? AND archive_kind = 'changes' AND purged_at IS NULL`,
-        ).bind(now, batch.id).run()
+          `UPDATE snapshot_uploads SET purged_at = ?, purging_at = NULL
+           WHERE id = ? AND archive_kind = 'changes' AND purged_at IS NULL AND purging_at = ?`,
+        ).bind(now, batch.id, now).run()
       }
       await env.DB.prepare(
-        `UPDATE cloud_change_batches SET purged_at = ?
-         WHERE upload_id = ? AND retired_at IS NOT NULL AND purged_at IS NULL`,
-      ).bind(now, batch.upload_id).run()
+        `UPDATE cloud_change_batches SET purged_at = ?, purging_at = NULL
+         WHERE upload_id = ? AND retired_at IS NOT NULL AND purged_at IS NULL AND purging_at = ?`,
+      ).bind(now, batch.upload_id, now).run()
     } catch (error) {
       console.error(JSON.stringify({
         event: 'retired_change_batch_cleanup_failed',
@@ -312,11 +351,30 @@ export async function cleanupExpiredSnapshots(env, now = Date.now()) {
     `SELECT id, object_key, expected_bytes FROM snapshot_uploads
      WHERE status = 'completed' AND archive_kind = 'snapshot' AND replaced_at IS NOT NULL
        AND purged_at IS NULL AND trash_until <= ?
+       AND (purging_at IS NULL OR purging_at <= ?)
+       AND NOT EXISTS (
+         SELECT 1 FROM cloud_recovery_points p
+         WHERE p.account_id = snapshot_uploads.account_id
+           AND p.baseline_snapshot_id = snapshot_uploads.id
+       )
      ORDER BY trash_until LIMIT 10`,
-  ).bind(now).all()
+  ).bind(now, now - PURGE_LEASE_MS).all()
 
   for (const snapshot of results ?? []) {
     try {
+      const claim = await env.DB.prepare(
+        `UPDATE snapshot_uploads SET purging_at = ?
+         WHERE id = ? AND status = 'completed' AND archive_kind = 'snapshot'
+           AND replaced_at IS NOT NULL AND purged_at IS NULL AND trash_until <= ?
+           AND (purging_at IS NULL OR purging_at <= ?)
+           AND NOT EXISTS (
+             SELECT 1 FROM cloud_recovery_points p
+             WHERE p.account_id = snapshot_uploads.account_id
+               AND p.baseline_snapshot_id = snapshot_uploads.id
+           )`,
+      ).bind(now, snapshot.id, now, now - PURGE_LEASE_MS).run()
+      if (claim.meta?.changes !== 1) continue
+
       const storage = getSnapshotStorage(env)
       if (!(await countStorageRead(env))) continue
       const before = await storage.head(snapshot.object_key)
@@ -327,9 +385,10 @@ export async function cleanupExpiredSnapshots(env, now = Date.now()) {
         if (await storage.head(snapshot.object_key)) continue
       }
       await env.DB.prepare(
-        `UPDATE snapshot_uploads SET purged_at = ?
-         WHERE id = ? AND purged_at IS NULL AND trash_until <= ? AND replaced_at IS NOT NULL`,
-      ).bind(now, snapshot.id, now).run()
+        `UPDATE snapshot_uploads SET purged_at = ?, purging_at = NULL
+         WHERE id = ? AND purged_at IS NULL AND trash_until <= ?
+           AND replaced_at IS NOT NULL AND purging_at = ?`,
+      ).bind(now, snapshot.id, now, now).run()
     } catch (error) {
       console.error(JSON.stringify({
         event: 'expired_snapshot_cleanup_failed',

@@ -138,7 +138,7 @@
 - 账户设备列表、当前主源和 `sourceEpoch`；切主源必须使旧主源代次失效。
 - 变更级同步使用持久化 outbox、`changeId` 幂等键、`baseRevision` 冲突检测和明确的本机分支处理。ZIP 只作为完整恢复点，不能拿每次全库 ZIP 冒充增量同步。
 
-在上述能力没有完成前，远端数据路由保持关闭，不得让真实用户登录或上传真实记录。2026-12-06 只读检查确认远端 APAC D1 已应用 `0001_upload_protocol.sql`；`0002` 至 `0009` 仍待应用。本地通过不代表这些迁移已审查或可以直接推送到远端。
+在上述能力没有完成前，远端数据路由保持关闭，不得让真实用户登录或上传真实记录。生产 D1 `starburst-cloud-sync-pilot` 仍只应用 `0001_upload_protocol.sql`；隔离认证预览 D1 已应用 `0001` 至 `0009`，仅供假数据验证。恢复点索引迁移 `0010_logical_recovery_points.sql` 只在 Worker 合同测试的内存 SQLite 中验证，尚未应用到任何远端 D1。本地测试通过不代表可以直接推送迁移或开启路由。
 
 ## 5. Cloudflare 资源创建、迁移与部署闸门
 
@@ -205,6 +205,9 @@
 | `GET /v1/sync/batches?afterRevision={n}` | D1 | 返回账户范围的批次索引；版本断档时返回 `409 full_snapshot_required` |
 | `GET /v1/sync/batches/{id}` | D1 | 返回增量对象清单和有序分块摘要 |
 | `GET /v1/sync/batches/{id}/download` | D1 + 对象存储 | 验证对象信息后流式返回增量 ZIP，不暴露对象 URL |
+| `GET /v1/recovery-points` | D1 | 列出即时点和当前保留窗口内的定时恢复点 |
+| `GET /v1/recovery-points/{id}` | D1 | 返回恢复点引用的完整 ZIP 基线、source epoch 与 revision 边界 |
+| `GET /v1/recovery-points/{id}/batches?afterRevision={n}` | D1 | 分页返回被该恢复点引用的连续增量 ZIP 清单；revision 缺失时拒绝恢复 |
 | `PUT /v1/uploads/{id}/parts/{n}` | D1 + 对象存储 | 校验并写入一个分块 |
 | `GET /v1/uploads/{id}` | D1 | 查询上传状态 |
 | `POST /v1/uploads/{id}/complete` | D1 + 对象存储 | 完成 ZIP 对象并确认长度与元数据 |
@@ -217,7 +220,7 @@
 
 上传创建时，D1 触发器原子校验设备仍为当前主源且版本与账户一致；完成时再次校验，只有基于当前 revision 完成的快照才会推进 revision。上传期间发生切主源或另一备份先完成时，迟到的上传会返回 409，留在临时状态并按过期清理，不会出现在恢复点列表。
 
-七个恢复槽分别只展示一份当前完整快照。新完整 ZIP 校验并登记成功时，D1 在同一提交里切换槽位指针；被替换的旧快照进入 30 天回收站，仍占用存储额度且可下载。增量 ZIP 写入独立批次表，不触发槽位轮换、不进入回收站。到期后 Worker 先删除对象并确认对象不可读，再标记 purged、释放额度；任何存储或 D1 错误都会保留数据库记录和额度，不会提前算作释放。新完整快照成为基线后，覆盖范围内的增量批次会标记为退役；Worker 确认对象删除后才释放额度。远端 Cron 尚未启用，因此当前本地按 scheduled 清理；生产启用前需配置可靠的 Cron。
+七个恢复槽由即时点、五个定时逻辑点和一个手动完整 ZIP 组成。逻辑点引用一个完整 ZIP 基线和连续增量 revision，不复制 ZIP 字节。新完整 ZIP 校验并登记成功时，物理完整 ZIP 槽位指针会原子切换；被替换的旧 ZIP 进入 30 天回收站。增量 ZIP 写入独立批次表，不触发物理槽位轮换、不进入用户回收站。对象到期后 Worker 先在 D1 取得短期清理租约并确认没有活动恢复点引用，再删除对象并确认对象不可读，最后标记 purged、释放额度；任何存储或 D1 错误都会保留数据库记录和额度，不会提前算作释放。新完整快照成为基线后，覆盖范围内的增量批次会标记为退役；只要恢复点仍引用它们就不会清理。UTC+8 Cron 处理器已实现，但没有配置触发器，自动定时点尚未运行。
 
 下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证、本机快照安全闸和恢复 UI/数据库导入已经连接。恢复会替换本机全量数据，且遇到坏记录时拒绝操作。
 
@@ -228,7 +231,8 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | 表 | 内容 | 迁移注意事项 |
 | --- | --- | --- |
 | `snapshot_uploads` | `account_id`、恢复槽标记、对象 key、上传状态、ZIP 字节数、分块摘要、manifest、ETag、时间戳 | `id` 同时作为快照 ID；只有 `status='completed'` 可列出/下载；跨服务迁移保持 ID 与 `object_key` 不变 |
-| `snapshot_recovery_slots` | 账户的七个当前槽位指针 | 上传完成后由 D1 触发器原子替换；旧快照保留在回收站 30 天 |
+| `snapshot_recovery_slots` | 完整 ZIP 的物理槽位指针 | 上传完成后由 D1 触发器原子替换；旧 ZIP 保留在回收站 30 天；定时逻辑点另由下一表管理 |
+| `cloud_recovery_points` | 即时点与定时点的基线 ZIP、source epoch、目标 revision、捕获时间引用 | 不含用户记录；定时恢复点再按 revision 范围读取连续增量，活动引用会阻止基线/增量对象清理 |
 | `snapshot_upload_parts` | 每个分块编号、SHA-256、大小、ETag 和上传锁状态 | 仅上传中恢复需要；完成后用于审计上传过程，不保存 ZIP 字节 |
 | `account_storage_usage` | 已完成对象和预留空间累计值 | 当前是单实例试点额度表；正式多账户额度需要按账户建模 |
 | `monthly_storage_operations` | UTC 月份下读写尝试计数 | 是应用闸门，不是云服务账单记录 |
@@ -239,7 +243,7 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `cloud_devices` | 账户与设备 UUID、设备名/平台、首次/最近活动和撤销状态 | 撤销只允许其他非主源设备；主源要先完成比较/同步并切换，当前设备使用退出登录；撤销与切主源通过 D1 条件更新防止并发竞态 |
 | `auth_sessions` | 账户/设备、令牌 SHA-256、创建/到期/撤销时间 | 不存 bearer 明文；当前 30 天测试会话，只在本地认证原型使用 |
 
-当前对象 key 格式为 `uploads/{accountId}/{snapshotId}.zip`。备份数据只在对象存储里作为完整 ZIP；D1 记录其索引和校验清单。本地迁移已建立账户设备主源版本、七槽指针、回收站、增量批次、双身份映射和邮件验证码每日限额。
+当前对象 key 格式为 `uploads/{accountId}/{snapshotId}.zip`。备份数据只在对象存储里作为完整 ZIP；D1 记录其索引和校验清单。Worker 本地迁移 `0010` 新增逻辑恢复点索引和对象清理租约；仅凭连续 revision 找出增量链，D1 不存 ZIP 内容。本地迁移已建立账户设备主源版本、七槽指针、回收站、增量批次、双身份映射、邮件验证码每日限额和恢复点索引。
 
 2026-12-07 为邮箱 OTP 端到端验证新建隔离 D1 `starburst-cloud-sync-auth-preview`，位置设置为 APAC 提示；`0001` 至 `0009` 已全部应用。其数据库 ID 只记录在 `wrangler.auth-preview-migrations.jsonc`，该文件没有 Worker 部署设置。测试库目前只有 schema 和 D1 迁移记录，没有账户、验证码、设备或备份数据。生产 D1 `starburst-cloud-sync-pilot` 仍只应用 `0001_upload_protocol.sql`；不要对生产库运行认证迁移或 OTP 测试。
 
