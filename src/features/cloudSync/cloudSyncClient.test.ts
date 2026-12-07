@@ -98,6 +98,7 @@ describe('cloud sync HTTP client', () => {
       'https://cloud.example.test:48375',
       'https://192.168.1.20',
       'https://192.168.1.20:0',
+      'https://192.168.1.20:1023',
       'https://192.168.1.20:65536',
       'https://192.168.001.020:48375',
       'https://172.15.0.1:48375',
