@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ALL_SECTIONS, emptyPayload } from '@/features/diary/diaryBackup'
-import { buildBackupZip } from '@/features/diary/diaryBackupArchive'
+import { buildBackupZip, readBackupZipStream } from '@/features/diary/diaryBackupArchive'
 import type { BackupZipFile } from '@/features/diary/diaryBackupArchive'
 import { createCloudSyncChangeArchive } from './cloudSyncChangeArchive'
 import type { CloudSyncPendingChange } from './cloudSyncOutbox'
 import type { CloudRecoveryPointBatchPage, CloudRecoveryPointManifest, VerifiedSnapshotDownload } from './cloudSyncClient'
-import { restoreCloudRecoveryPointSafely } from './cloudRecoveryPointRestore'
+import { createCloudRecoveryPointBackupZip, restoreCloudRecoveryPointSafely } from './cloudRecoveryPointRestore'
 
 const baselineCapturedAt = Date.parse('2026-12-07T04:00:00.000Z')
 const revisionFiveCapturedAt = Date.parse('2026-12-07T04:01:00.000Z')
@@ -111,6 +111,20 @@ function clientStub(options: { page?: CloudRecoveryPointBatchPage; wrongDeltaMar
 }
 
 describe('logical cloud recovery point restore', () => {
+  it('exports the verified logical revision as a portable full ZIP', async () => {
+    const file = await createCloudRecoveryPointBackupZip(clientStub(), pointManifest().recoveryPointId)
+    const bytes = bytesOf(file)
+    const archive = await readBackupZipStream(new Blob([bytes]).stream(), bytes.byteLength)
+
+    expect(file.mime).toBe('application/zip')
+    expect(archive.ok).toBe(true)
+    expect(archive.payload.entries[0].content).toBe('revision six')
+    expect(archive.archiveMetadata).toMatchObject({
+      format: 'starburst-cloud-sync-snapshot', sourceEpoch: 2,
+      baseRevision: 5, targetRevision: 6, capturedAt: pointManifest().capturedAt,
+    })
+  })
+
   it('validates the full chain, applies the latest record state, and snapshots locally first', async () => {
     const events: string[] = []
     const client = clientStub()

@@ -1,4 +1,6 @@
-import { readBackupZipStream } from '@/features/diary/diaryBackupArchive'
+import { buildBackupZip, readBackupZipStream } from '@/features/diary/diaryBackupArchive'
+import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
+import type { BackupZipFile } from '@/features/diary/diaryBackupArchive'
 import type { CloudSyncChangeBatch } from './cloudSyncChangeArchive'
 import { readCloudSyncChangeBatch } from './cloudSyncChangeArchive'
 import type {
@@ -46,11 +48,10 @@ function validateBatchPage(
   ) invalidArchive()
 }
 
-/** Download and validate a full baseline plus every indexed delta before any local write. */
-export async function restoreCloudRecoveryPointSafely<T>(
+/** Download and validate a full baseline plus every indexed delta before exposing its payload. */
+export async function materializeCloudRecoveryPoint(
   client: CloudRecoveryPointClient,
   recoveryPointId: string,
-  options: CloudRestoreOptions<T>,
 ) {
   const point = await client.getRecoveryPointManifest(recoveryPointId)
   if (
@@ -129,8 +130,44 @@ export async function restoreCloudRecoveryPointSafely<T>(
   }
   if (merged.status !== 'ready') throw new CloudRestoreGuardError('invalid_cloud_data')
   const incoming: ValidatedCloudBackup = { ...baselineArchive, ok: true, payload: merged.payload }
-  return restorePreparedCloudBackupSafely(incoming, {
+  return {
+    incoming,
     sourceEpoch: point.sourceEpoch,
     revision: point.revision,
-  }, options)
+    capturedAt: point.capturedAt,
+  }
+}
+
+/** Create a portable, ordinary full ZIP from the verified logical point. */
+export async function createCloudRecoveryPointBackupZip(
+  client: CloudRecoveryPointClient,
+  recoveryPointId: string,
+  archiveName = '云端恢复点',
+): Promise<BackupZipFile> {
+  const point = await materializeCloudRecoveryPoint(client, recoveryPointId)
+  if (point.revision < 1) invalidArchive()
+  return buildBackupZip(
+    point.incoming.payload,
+    archiveName,
+    ALL_SECTIONS,
+    new Date(),
+    {
+      format: 'starburst-cloud-sync-snapshot',
+      version: 1,
+      capturedAt: point.capturedAt,
+      sourceEpoch: point.sourceEpoch,
+      baseRevision: point.revision - 1,
+      targetRevision: point.revision,
+    },
+  )
+}
+
+/** Restore only after the whole point is verified and a full local ZIP has been saved. */
+export async function restoreCloudRecoveryPointSafely<T>(
+  client: CloudRecoveryPointClient,
+  recoveryPointId: string,
+  options: CloudRestoreOptions<T>,
+) {
+  const point = await materializeCloudRecoveryPoint(client, recoveryPointId)
+  return restorePreparedCloudBackupSafely(point.incoming, point, options)
 }

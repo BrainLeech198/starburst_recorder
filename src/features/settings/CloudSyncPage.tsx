@@ -34,7 +34,7 @@ import type { CloudSyncConflictChoice, CloudSyncMergeConflict } from '@/features
 import { applyCloudSyncDatabaseChanges, applyCloudSyncLocalStorageChanges } from '@/features/cloudSync/cloudSyncLocalApply'
 import { CloudRestoreGuardError, restoreCloudSnapshotSafely } from '@/features/cloudSync/cloudSyncRestore'
 import type { ValidatedCloudBackup } from '@/features/cloudSync/cloudSyncRestore'
-import { restoreCloudRecoveryPointSafely } from '@/features/cloudSync/cloudRecoveryPointRestore'
+import { createCloudRecoveryPointBackupZip, restoreCloudRecoveryPointSafely } from '@/features/cloudSync/cloudRecoveryPointRestore'
 import { CloudSyncApplyGuardError } from '@/features/cloudSync/cloudSyncApply'
 import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
 import { applyPrefs } from '@/features/settings/userPrefs'
@@ -414,6 +414,26 @@ export default function CloudSyncPage() {
         filename: `starburst-cloud-trash-${snapshotId}.zip`,
         mime: 'application/zip',
         chunks: archive.body,
+      })
+      showToast({ message: describeSave(outcome, t('cloudSync.archiveName'), t) })
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally { setBusy(false) }
+  }
+
+  async function downloadRecoveryPoint(recoveryPointId: string) {
+    if (!runtime || operationBusy) return
+    setBusy(true)
+    try {
+      const archive = await createCloudRecoveryPointBackupZip(
+        runtime.client,
+        recoveryPointId,
+        t('cloudSync.archiveName'),
+      )
+      const outcome = await saveBinaryStreamFile({
+        filename: archive.filename,
+        mime: archive.mime,
+        chunks: archive.chunks,
       })
       showToast({ message: describeSave(outcome, t('cloudSync.archiveName'), t) })
     } catch (error) {
@@ -916,6 +936,7 @@ export default function CloudSyncPage() {
               {recoveryPoints.map((point) => (
                 <div key={point.recoveryPointId} className="flex flex-wrap items-center gap-2 border-b border-line py-3 last:border-0">
                   <span className="min-w-0 flex-1 text-sm text-fg">{recoveryPointLabel(point, locale, t)} · {formatTime(point.capturedAt, locale)}</span>
+                  <button type="button" disabled={operationBusy} onClick={() => void downloadRecoveryPoint(point.recoveryPointId)} className="rounded-lg border border-line px-3 py-1.5 text-xs text-fg disabled:opacity-50">{t('cloudSync.download')}</button>
                   <button type="button" disabled={operationBusy} onClick={() => setPendingRestore({ kind: 'recoveryPoint', recoveryPointId: point.recoveryPointId })} className="rounded-lg border border-danger px-3 py-1.5 text-xs text-danger disabled:opacity-50">{t('cloudSync.restore')}</button>
                 </div>
               ))}
