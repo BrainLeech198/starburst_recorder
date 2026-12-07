@@ -244,6 +244,7 @@ export class B2SnapshotStorage {
 
 export function getSnapshotStorage(env) {
   const provider = env.OBJECT_STORAGE_PROVIDER ?? 'r2'
+  if (provider === 'filesystem' && env.LOCAL_OBJECTS) return env.LOCAL_OBJECTS
   if (provider === 'r2' && env.SNAPSHOTS) return env.SNAPSHOTS
   if (provider === 'b2') {
     return new B2SnapshotStorage({
