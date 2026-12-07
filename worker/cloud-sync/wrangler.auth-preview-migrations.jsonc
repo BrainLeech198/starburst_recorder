@@ -1,0 +1,10 @@
+{
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "starburst-cloud-sync-auth-preview",
+      "database_id": "04fbac67-d71d-4441-ad01-d8ab8b2366e9",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -33,6 +33,7 @@
 | `worker/cloud-sync/test/local-upload-smoke.mjs` | 虚构 ZIP 的本地上传冒烟流程 |
 | `worker/cloud-sync/wrangler.jsonc` | 远端 Worker 配置；绑定 APAC D1，选择 B2 适配器但无 B2 凭据，公开路由、日志与 Cron 暂时关闭 |
 | `worker/cloud-sync/wrangler.local.jsonc` | 本地专用 D1/R2 模拟器配置 |
+| `worker/cloud-sync/wrangler.auth-preview-migrations.jsonc` | 认证端到端测试专用 D1 迁移配置；只指向隔离测试库，不是 Worker 部署配置 |
 | `docs/CLOUD-SYNC-DESIGN.md` | 产品边界、账户/设备/分支及七个恢复槽设计 |
 
 现有 PWA 与 Web Push Worker 不在本目录，也不得在本目录配置中覆盖它们。
@@ -235,7 +236,9 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `cloud_devices` | 账户与设备 UUID、设备名/平台、首次/最近活动和撤销状态 | 当前支持列表；设备撤销 API 尚未实现 |
 | `auth_sessions` | 账户/设备、令牌 SHA-256、创建/到期/撤销时间 | 不存 bearer 明文；当前 30 天测试会话，只在本地认证原型使用 |
 
-当前对象 key 格式为 `uploads/{accountId}/{snapshotId}.zip`。备份数据只在对象存储里作为完整 ZIP；D1 记录其索引和校验清单。本地迁移已建立账户设备主源版本、七槽指针、回收站、增量批次、双身份映射和邮件验证码每日限额；远端 D1 目前只应用了 `0001_upload_protocol.sql`，`0002` 至 `0009` 尚未应用。
+当前对象 key 格式为 `uploads/{accountId}/{snapshotId}.zip`。备份数据只在对象存储里作为完整 ZIP；D1 记录其索引和校验清单。本地迁移已建立账户设备主源版本、七槽指针、回收站、增量批次、双身份映射和邮件验证码每日限额。
+
+2026-12-07 为邮箱 OTP 端到端验证新建隔离 D1 `starburst-cloud-sync-auth-preview`，位置设置为 APAC 提示；`0001` 至 `0009` 已全部应用。其数据库 ID 只记录在 `wrangler.auth-preview-migrations.jsonc`，该文件没有 Worker 部署设置。测试库目前只有 schema 和 D1 迁移记录，没有账户、验证码、设备或备份数据。生产 D1 `starburst-cloud-sync-pilot` 仍只应用 `0001_upload_protocol.sql`；不要对生产库运行认证迁移或 OTP 测试。
 
 ### 配置与凭据清单
 
