@@ -94,7 +94,7 @@
 
 本地模式支持邮箱/手机号验证码与会话 API，但它只是**本地模拟认证**：不连接邮件或短信供应商、不建立真实用户账号。设置页已接入邮箱/手机号选择、账户身份列表和登录后验证绑定。邮箱按去空格并转小写规范化，手机号仍须 E.164 格式；旧 `{ phone }` 请求形状暂时兼容。一个账户每种通道最多绑定一个身份；用户先登录，再验证另一身份才能绑定。未绑定的邮箱和手机号分别创建两个账户；已属于另一个账户的身份会拒绝绑定，不自动合并账户、设备或备份数据。D1 只保存带通道区分的 HMAC 身份键，不保存邮箱、手机号或验证码明文。身份映射与验证码通道由 `0008_account_identity_channels.sql` 建立。
 
-`emailDelivery.js` 提供 SMTP 发送器：465 使用隐式 TLS，587/2525 使用 STARTTLS；默认端口为 587。Cloudflare Worker 出站端口 25 被禁止。远端 OTP 代码路径只接受邮箱，写入验证码摘要后才发送；发送失败会立即消费该挑战，但仍保留限流计数。邮件发送方会收到用户邮箱和验证码，D1 不保存明文验证码。当前 `index.js` 的全局远端闸门仍关闭所有非本地路由，SMTP 账号、发件人和域名均未配置，因此没有真实邮件发送能力。生产邮件入口还需单独审查并显式开放，不能仅设置 App 开关。
+`emailDelivery.js` 提供 SMTP 发送器：465 使用隐式 TLS，587/2525 使用 STARTTLS；默认端口为 587。Cloudflare Worker 出站端口 25 被禁止。远端 OTP 代码路径只接受邮箱，写入验证码摘要后才发送；发送失败会立即消费该挑战，但仍保留限流计数。邮件发送方会收到用户邮箱和验证码，D1 不保存明文验证码。Worker 已配置网易 SMTP 主机 `smtp.163.com` 和端口 `465`，但发件人、用户名、客户端授权码尚未配置；`index.js` 的全局远端闸门仍关闭所有非本地路由，所以不会发送真实邮件。生产邮件入口还需单独审查并显式开放，不能仅设置 App 开关。
 
 #### 无自有域名的小规模邮件试点
 
@@ -250,8 +250,9 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `LOCAL_DEV_TOKEN` | 忽略的 `.dev.vars` | 只用于回环地址的合成数据测试 |
 | `LOCAL_OTP_DEBUG` | 忽略的 `.dev.vars` | 仅本地显式开启时将模拟验证码回显给烟测；不能放到远端配置 |
 | `EMAIL_LOOKUP_HMAC_KEY` / `PHONE_LOOKUP_HMAC_KEY` / `IP_RATE_LIMIT_HMAC_KEY` / `OTP_CODE_HMAC_KEY` | 未来 Wrangler secrets | 本地原型缺省从 `LOCAL_DEV_TOKEN` 派生；远端正式认证必须分别配置独立密钥 |
-| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` / `EMAIL_FROM_EMAIL` | 未来 Wrangler vars | 未设置；网易试点主机以邮箱页面显示值为准，普通邮箱常用 465 隐式 TLS；支持 465、587 或 2525，发件地址应与用户名一致 |
-| `EMAIL_SMTP_USERNAME` / `EMAIL_SMTP_PASSWORD` | 未来 Wrangler secrets | 未设置；网易用户名为完整邮箱地址，密码使用客户端授权码；仅 Worker 运行时可读，绝不放进 App 构建变量 |
+| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` | Wrangler vars | 已设为 `smtp.163.com` / `465`；465 使用隐式 TLS，587/2525 使用 STARTTLS |
+| `EMAIL_FROM_EMAIL` | Wrangler secret | 尚未设置；使用发件邮箱完整地址，避免把个人邮箱写进仓库 |
+| `EMAIL_SMTP_USERNAME` / `EMAIL_SMTP_PASSWORD` | Wrangler secrets | 尚未设置；网易用户名为完整邮箱地址，密码使用客户端授权码；仅 Worker 运行时可读，绝不放进 App 构建变量 |
 | `APP_ALLOWED_ORIGINS` | Wrangler vars | 远端仅 `https://starburst-recorder.pages.dev` 与 Android `https://localhost`；本地另外允许 Vite 的 `http://localhost:5173`、`http://127.0.0.1:5173` |
 | `VITE_CLOUD_SYNC_API` | 本机 `.env.local` / 构建环境 | App 云同步入口使用的 Worker HTTPS 地址；默认空值，未配置时页面明确显示不可连接；不得把 Token 或密钥放进前端变量 |
 | D1 数据库名与 ID | `worker/cloud-sync/wrangler.jsonc` | 远端试点已建；ID 不是凭据，但迁移时必须记录目标环境 |

@@ -7,7 +7,9 @@
   "vars": {
     "CLOUD_SYNC_MODE": "disabled",
     "OBJECT_STORAGE_PROVIDER": "b2",
-    "APP_ALLOWED_ORIGINS": "https://starburst-recorder.pages.dev,https://localhost"
+    "APP_ALLOWED_ORIGINS": "https://starburst-recorder.pages.dev,https://localhost",
+    "EMAIL_SMTP_HOST": "smtp.163.com",
+    "EMAIL_SMTP_PORT": "465"
   },
   "d1_databases": [
     {
