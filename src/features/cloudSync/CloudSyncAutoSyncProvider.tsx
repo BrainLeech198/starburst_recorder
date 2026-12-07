@@ -16,7 +16,10 @@ const STATE_EVENT = 'starburst:cloud-sync-state'
 let cloudAutoSyncRunning = false
 
 export default function CloudSyncAutoSyncProvider({ children }: { children: ReactNode }) {
-  const runtime = useMemo(() => CLOUD_API ? createCloudSyncRuntime({ baseUrl: CLOUD_API }) : null, [])
+  const runtime = useMemo(() => CLOUD_API ? createCloudSyncRuntime({
+    baseUrl: CLOUD_API,
+    legacyCredentialOrigin: CLOUD_API,
+  }) : null, [])
   const [enabled, setEnabled] = useState(false)
   const [session, setSession] = useState<{ accountId: string; deviceId: string } | null>(null)
   const [uiBusy, setUiBusy] = useState(false)

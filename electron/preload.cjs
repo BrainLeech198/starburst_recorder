@@ -49,9 +49,11 @@ contextBridge.exposeInMainWorld('desktop', {
     path: () => ipcRenderer.invoke('db:path'),
   },
   cloudSession: {
-    getAccessToken: () => ipcRenderer.invoke('cloud-session:get'),
-    setAccessToken: (accessToken) => ipcRenderer.invoke('cloud-session:set', accessToken),
-    clearAccessToken: () => ipcRenderer.invoke('cloud-session:clear'),
+    getAccessToken: (serviceOrigin, legacyOrigin) => ipcRenderer.invoke('cloud-session:get', serviceOrigin, legacyOrigin),
+    setAccessToken: (serviceOrigin, accessToken, legacyOrigin) =>
+      ipcRenderer.invoke('cloud-session:set', serviceOrigin, accessToken, legacyOrigin),
+    clearAccessToken: (serviceOrigin, legacyOrigin) =>
+      ipcRenderer.invoke('cloud-session:clear', serviceOrigin, legacyOrigin),
   },
   localSyncServer: {
     status: () => ipcRenderer.invoke('local-sync-server:status'),

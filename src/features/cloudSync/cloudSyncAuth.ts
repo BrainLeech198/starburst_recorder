@@ -1,6 +1,7 @@
 import {
   CloudSyncClientError,
   createCloudSyncClient,
+  normalizeCloudSyncServiceOrigin,
 } from './cloudSyncClient'
 import type {
   CloudSyncDeviceIdentity,
@@ -100,10 +101,15 @@ export function createCloudSyncAuthController(options: {
 
 export function createCloudSyncRuntime(options: {
   baseUrl: string
+  legacyCredentialOrigin?: string
   credentials?: CloudSessionCredentialStore
   fetchImpl?: typeof fetch
 }) {
-  const credentials = options.credentials ?? getCloudSessionCredentialStore()
+  const serviceOrigin = normalizeCloudSyncServiceOrigin(options.baseUrl)
+  const legacyOrigin = options.legacyCredentialOrigin
+    ? normalizeCloudSyncServiceOrigin(options.legacyCredentialOrigin)
+    : undefined
+  const credentials = options.credentials ?? getCloudSessionCredentialStore(serviceOrigin, legacyOrigin)
   const client = createCloudSyncClient({
     baseUrl: options.baseUrl,
     getAccessToken: () => credentials.getAccessToken(),

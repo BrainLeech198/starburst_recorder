@@ -7,6 +7,8 @@ const { createCloudCredentialStore } = require('./cloudCredentialStore.cjs')
 
 let testDirectory
 let filePath
+const cloudOrigin = 'https://cloud.example'
+const localOrigin = 'https://192.168.1.20:48375'
 
 before(async () => {
   testDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'starburst-cloud-credential-'))
@@ -14,12 +16,13 @@ before(async () => {
 })
 
 beforeEach(async () => {
-  await fs.unlink(filePath).catch(() => {})
+  for (const name of await fs.readdir(testDirectory)) {
+    await fs.rm(path.join(testDirectory, name), { recursive: true, force: true })
+  }
 })
 
 after(async () => {
-  await fs.unlink(filePath).catch(() => {})
-  await fs.rmdir(testDirectory)
+  await fs.rm(testDirectory, { recursive: true, force: true })
 })
 
 function fakeSafeStorage({ available = true, backend = 'gnome_libsecret' } = {}) {
@@ -42,16 +45,33 @@ test('stores encrypted text, replaces it atomically, reads it back and clears it
     platform: 'linux',
   })
 
-  assert.equal(await store.getAccessToken(), null)
-  await store.setAccessToken('synthetic-session-token-1234567890')
+  assert.equal(await store.getAccessToken(cloudOrigin, cloudOrigin), null)
+  await store.setAccessToken(cloudOrigin, 'synthetic-session-token-1234567890', cloudOrigin)
   const first = await fs.readFile(filePath, 'utf8')
   assert.ok(!first.includes('synthetic-session-token-1234567890'))
-  assert.equal(await store.getAccessToken(), 'synthetic-session-token-1234567890')
+  assert.equal(await store.getAccessToken(cloudOrigin, cloudOrigin), 'synthetic-session-token-1234567890')
 
-  await store.setAccessToken('replacement-session-token-1234567890')
-  assert.equal(await store.getAccessToken(), 'replacement-session-token-1234567890')
-  await store.clearAccessToken()
-  assert.equal(await store.getAccessToken(), null)
+  await store.setAccessToken(cloudOrigin, 'replacement-session-token-1234567890', cloudOrigin)
+  assert.equal(await store.getAccessToken(cloudOrigin, cloudOrigin), 'replacement-session-token-1234567890')
+  await store.clearAccessToken(cloudOrigin, cloudOrigin)
+  assert.equal(await store.getAccessToken(cloudOrigin, cloudOrigin), null)
+})
+
+test('keeps tokens separate by service and scopes an unlabelled old token to its configured origin only', async () => {
+  const safeStorage = fakeSafeStorage()
+  const store = createCloudCredentialStore({ safeStorage, filePath, platform: 'win32' })
+  await fs.writeFile(filePath, Buffer.from(safeStorage.encryptString('old-cloud-token-1234567890')).toString('base64'))
+
+  assert.equal(await store.getAccessToken(localOrigin), null)
+  assert.equal(await store.getAccessToken(cloudOrigin, cloudOrigin), 'old-cloud-token-1234567890')
+  await store.setAccessToken(localOrigin, 'local-session-token-1234567890')
+  await store.setAccessToken(cloudOrigin, 'new-cloud-session-token-1234567890', cloudOrigin)
+
+  assert.equal(await store.getAccessToken(localOrigin), 'local-session-token-1234567890')
+  assert.equal(await store.getAccessToken(cloudOrigin, cloudOrigin), 'new-cloud-session-token-1234567890')
+  await store.clearAccessToken(cloudOrigin, cloudOrigin)
+  assert.equal(await store.getAccessToken(cloudOrigin, cloudOrigin), null)
+  assert.equal(await store.getAccessToken(localOrigin), 'local-session-token-1234567890')
 })
 
 test('rejects Linux basic_text and unavailable system encryption', async () => {
@@ -60,7 +80,7 @@ test('rejects Linux basic_text and unavailable system encryption', async () => {
     filePath,
     platform: 'linux',
   })
-  await assert.rejects(basicTextStore.setAccessToken('synthetic-session-token-1234567890'), {
+  await assert.rejects(basicTextStore.setAccessToken(cloudOrigin, 'synthetic-session-token-1234567890'), {
     code: 'CLOUD_CREDENTIAL_STORAGE_UNAVAILABLE',
   })
 
@@ -69,10 +89,10 @@ test('rejects Linux basic_text and unavailable system encryption', async () => {
     filePath,
     platform: 'win32',
   })
-  await assert.rejects(unavailableStore.setAccessToken('synthetic-session-token-1234567890'), {
+  await assert.rejects(unavailableStore.setAccessToken(cloudOrigin, 'synthetic-session-token-1234567890'), {
     code: 'CLOUD_CREDENTIAL_STORAGE_UNAVAILABLE',
   })
-  await assert.rejects(unavailableStore.getAccessToken(), {
+  await assert.rejects(unavailableStore.getAccessToken(cloudOrigin), {
     code: 'CLOUD_CREDENTIAL_STORAGE_UNAVAILABLE',
   })
 })
@@ -80,11 +100,13 @@ test('rejects Linux basic_text and unavailable system encryption', async () => {
 test('fails closed when the encrypted file is malformed', async () => {
   await fs.writeFile(filePath, 'not-an-encrypted-token', 'utf8')
   const store = createCloudCredentialStore({ safeStorage: fakeSafeStorage(), filePath, platform: 'win32' })
-  await assert.rejects(store.getAccessToken(), { code: 'CLOUD_CREDENTIAL_STORAGE_UNAVAILABLE' })
+  await assert.rejects(store.getAccessToken(cloudOrigin, cloudOrigin), {
+    code: 'CLOUD_CREDENTIAL_STORAGE_UNAVAILABLE',
+  })
 })
 
 test('rejects invalid tokens without creating a file', async () => {
   const store = createCloudCredentialStore({ safeStorage: fakeSafeStorage(), filePath, platform: 'win32' })
-  await assert.rejects(store.setAccessToken('  \r\n  '), { code: 'CLOUD_CREDENTIAL_INVALID' })
+  await assert.rejects(store.setAccessToken(cloudOrigin, '  \r\n  '), { code: 'CLOUD_CREDENTIAL_INVALID' })
   await assert.rejects(fs.stat(filePath), { code: 'ENOENT' })
 })

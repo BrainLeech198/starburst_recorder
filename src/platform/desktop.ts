@@ -149,9 +149,9 @@ export interface DesktopBridge {
   onDbChanged: (listener: () => void) => () => void
   /** OS-encrypted cloud session token; the renderer receives only explicit get/set/clear calls. */
   cloudSession: {
-    getAccessToken: () => Promise<string | null>
-    setAccessToken: (token: string) => Promise<void>
-    clearAccessToken: () => Promise<void>
+    getAccessToken: (serviceOrigin: string, legacyOrigin?: string) => Promise<string | null>
+    setAccessToken: (serviceOrigin: string, token: string, legacyOrigin?: string) => Promise<void>
+    clearAccessToken: (serviceOrigin: string, legacyOrigin?: string) => Promise<void>
   }
   /** Windows-only opt-in LAN server controls; no SQL or arbitrary path methods are exposed. */
   localSyncServer: {

@@ -293,6 +293,11 @@ function validateBaseUrl(value: string): string {
   return url.origin
 }
 
+/** Normalized service identity used to keep credentials scoped to one HTTPS origin. */
+export function normalizeCloudSyncServiceOrigin(value: string): string {
+  return validateBaseUrl(value)
+}
+
 async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, '0')).join('')

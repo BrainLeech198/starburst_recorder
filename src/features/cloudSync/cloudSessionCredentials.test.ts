@@ -6,6 +6,8 @@ import {
 } from './cloudSessionCredentials'
 
 describe('cloud session credential stores', () => {
+  const cloudOrigin = 'https://cloud.example'
+
   it('keeps browser tokens in memory and clears them on logout', async () => {
     const store = createMemoryCloudSessionCredentialStore()
 
@@ -23,13 +25,21 @@ describe('cloud session credential stores', () => {
       setAccessToken: vi.fn(async () => undefined),
       clearAccessToken: vi.fn(async () => undefined),
     }
-    const store = createSecureCloudSessionCredentialStore(bridge)
+    const store = createSecureCloudSessionCredentialStore(bridge, cloudOrigin, cloudOrigin)
 
     expect(store.persistence).toBe('secure')
     await expect(store.setAccessToken('  \r\n  ')).rejects.toMatchObject<Partial<CloudCredentialStoreError>>({
       code: 'invalid_token',
     })
     await store.setAccessToken(' synthetic-token-1234567890 ')
-    expect(bridge.setAccessToken).toHaveBeenCalledWith('synthetic-token-1234567890')
+    expect(bridge.setAccessToken).toHaveBeenCalledWith(
+      cloudOrigin,
+      'synthetic-token-1234567890',
+      cloudOrigin,
+    )
+    await store.getAccessToken()
+    expect(bridge.getAccessToken).toHaveBeenCalledWith(cloudOrigin, cloudOrigin)
+    await store.clearAccessToken()
+    expect(bridge.clearAccessToken).toHaveBeenCalledWith(cloudOrigin, cloudOrigin)
   })
 })

@@ -663,17 +663,17 @@ function requireTrustedCloudSessionSender(event) {
   }
 }
 
-ipcMain.handle('cloud-session:get', (event) => {
+ipcMain.handle('cloud-session:get', (event, serviceOrigin, legacyOrigin) => {
   requireTrustedCloudSessionSender(event)
-  return getCloudCredentialStore().getAccessToken()
+  return getCloudCredentialStore().getAccessToken(serviceOrigin, legacyOrigin)
 })
-ipcMain.handle('cloud-session:set', (event, token) => {
+ipcMain.handle('cloud-session:set', (event, serviceOrigin, token, legacyOrigin) => {
   requireTrustedCloudSessionSender(event)
-  return getCloudCredentialStore().setAccessToken(token)
+  return getCloudCredentialStore().setAccessToken(serviceOrigin, token, legacyOrigin)
 })
-ipcMain.handle('cloud-session:clear', (event) => {
+ipcMain.handle('cloud-session:clear', (event, serviceOrigin, legacyOrigin) => {
   requireTrustedCloudSessionSender(event)
-  return getCloudCredentialStore().clearAccessToken()
+  return getCloudCredentialStore().clearAccessToken(serviceOrigin, legacyOrigin)
 })
 
 function requireTrustedLocalSyncSender(event) {

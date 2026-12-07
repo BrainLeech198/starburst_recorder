@@ -11,9 +11,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class CloudCredentialPlugin extends Plugin {
     @PluginMethod
     public void getAccessToken(PluginCall call) {
+        String serviceOrigin = call.getString("serviceOrigin");
+        String legacyOrigin = call.getString("legacyOrigin");
         try {
             JSObject result = new JSObject();
-            result.put("accessToken", new CloudCredentialVault(getContext()).getAccessToken());
+            result.put("accessToken", new CloudCredentialVault(getContext()).getAccessToken(serviceOrigin, legacyOrigin));
             call.resolve(result);
         } catch (Exception error) {
             call.reject("Secure cloud credential is unavailable.", error);
@@ -22,13 +24,11 @@ public class CloudCredentialPlugin extends Plugin {
 
     @PluginMethod
     public void setAccessToken(PluginCall call) {
+        String serviceOrigin = call.getString("serviceOrigin");
+        String legacyOrigin = call.getString("legacyOrigin");
         String accessToken = call.getString("accessToken");
-        if (accessToken == null) {
-            call.reject("Cloud access token is required.");
-            return;
-        }
         try {
-            new CloudCredentialVault(getContext()).setAccessToken(accessToken);
+            new CloudCredentialVault(getContext()).setAccessToken(serviceOrigin, accessToken, legacyOrigin);
             call.resolve();
         } catch (Exception error) {
             call.reject("Could not store secure cloud credential.", error);
@@ -37,8 +37,10 @@ public class CloudCredentialPlugin extends Plugin {
 
     @PluginMethod
     public void clearAccessToken(PluginCall call) {
+        String serviceOrigin = call.getString("serviceOrigin");
+        String legacyOrigin = call.getString("legacyOrigin");
         try {
-            new CloudCredentialVault(getContext()).clearAccessToken();
+            new CloudCredentialVault(getContext()).clearAccessToken(serviceOrigin, legacyOrigin);
             call.resolve();
         } catch (Exception error) {
             call.reject("Could not clear secure cloud credential.", error);

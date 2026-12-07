@@ -131,7 +131,10 @@ function conflictValue(change: CloudSyncMergeConflict['local'], t: ReturnType<ty
 export default function CloudSyncPage() {
   const { t, locale } = useI18n()
   const { showToast } = useToast()
-  const runtime = useMemo(() => CLOUD_API ? createCloudSyncRuntime({ baseUrl: CLOUD_API }) : null, [])
+  const runtime = useMemo(() => CLOUD_API ? createCloudSyncRuntime({
+    baseUrl: CLOUD_API,
+    legacyCredentialOrigin: CLOUD_API,
+  }) : null, [])
   const checkpoints = useMemo(() => createCloudSnapshotCheckpointStore(store), [])
   const [enabled, setEnabled] = useState(false)
   const [enabledLoaded, setEnabledLoaded] = useState(false)

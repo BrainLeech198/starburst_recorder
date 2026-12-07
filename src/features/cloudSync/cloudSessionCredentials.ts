@@ -11,15 +11,15 @@ export interface CloudSessionCredentialStore {
 }
 
 export interface CloudCredentialBridge {
-  getAccessToken: () => Promise<string | null>
-  setAccessToken: (token: string) => Promise<void>
-  clearAccessToken: () => Promise<void>
+  getAccessToken: (serviceOrigin: string, legacyOrigin?: string) => Promise<string | null>
+  setAccessToken: (serviceOrigin: string, token: string, legacyOrigin?: string) => Promise<void>
+  clearAccessToken: (serviceOrigin: string, legacyOrigin?: string) => Promise<void>
 }
 
 interface AndroidCloudCredentialPlugin {
-  getAccessToken: () => Promise<{ accessToken: string | null }>
-  setAccessToken: (options: { accessToken: string }) => Promise<void>
-  clearAccessToken: () => Promise<void>
+  getAccessToken: (options: { serviceOrigin: string; legacyOrigin?: string }) => Promise<{ accessToken: string | null }>
+  setAccessToken: (options: { serviceOrigin: string; accessToken: string; legacyOrigin?: string }) => Promise<void>
+  clearAccessToken: (options: { serviceOrigin: string; legacyOrigin?: string }) => Promise<void>
 }
 
 export class CloudCredentialStoreError extends Error {
@@ -55,20 +55,21 @@ export function createMemoryCloudSessionCredentialStore(): CloudSessionCredentia
 
 export function createSecureCloudSessionCredentialStore(
   bridge: CloudCredentialBridge,
+  serviceOrigin: string,
+  legacyOrigin?: string,
 ): CloudSessionCredentialStore {
   return {
     persistence: 'secure',
-    getAccessToken: () => bridge.getAccessToken(),
+    getAccessToken: () => bridge.getAccessToken(serviceOrigin, legacyOrigin),
     async setAccessToken(token) {
-      await bridge.setAccessToken(validateToken(token))
+      await bridge.setAccessToken(serviceOrigin, validateToken(token), legacyOrigin)
     },
-    clearAccessToken: () => bridge.clearAccessToken(),
+    clearAccessToken: () => bridge.clearAccessToken(serviceOrigin, legacyOrigin),
   }
 }
 
 const androidPlugin = registerPlugin<AndroidCloudCredentialPlugin>('CloudCredential')
-const browserStore = createMemoryCloudSessionCredentialStore()
-let resolvedStore: CloudSessionCredentialStore | null = null
+const resolvedStores = new Map<string, CloudSessionCredentialStore>()
 
 const unavailableStore: CloudSessionCredentialStore = {
   persistence: 'secure',
@@ -83,38 +84,48 @@ const unavailableStore: CloudSessionCredentialStore = {
   },
 }
 
-export function getCloudSessionCredentialStore(): CloudSessionCredentialStore {
-  if (resolvedStore) return resolvedStore
+export function getCloudSessionCredentialStore(
+  serviceOrigin: string,
+  legacyOrigin?: string,
+): CloudSessionCredentialStore {
+  const existing = resolvedStores.get(serviceOrigin)
+  if (existing) return existing
 
+  let resolvedStore: CloudSessionCredentialStore
   if (desktopBridge()?.isDesktop) {
     const desktop = desktopBridge()
     resolvedStore = desktop?.cloudSession
-      ? createSecureCloudSessionCredentialStore(desktop.cloudSession)
+      ? createSecureCloudSessionCredentialStore(desktop.cloudSession, serviceOrigin, legacyOrigin)
       : unavailableStore
   } else if (Capacitor.isNativePlatform()) {
     if (Capacitor.getPlatform() === 'android') {
       resolvedStore = createSecureCloudSessionCredentialStore({
         async getAccessToken() {
-          const result = await androidPlugin.getAccessToken()
+          const result = await androidPlugin.getAccessToken({ serviceOrigin, ...(legacyOrigin ? { legacyOrigin } : {}) })
           if (result.accessToken !== null && typeof result.accessToken !== 'string') {
             throw new CloudCredentialStoreError('secure_storage_unavailable')
           }
           return result.accessToken
         },
         async setAccessToken(token) {
-          await androidPlugin.setAccessToken({ accessToken: token })
+          await androidPlugin.setAccessToken({
+            serviceOrigin,
+            accessToken: token,
+            ...(legacyOrigin ? { legacyOrigin } : {}),
+          })
         },
         async clearAccessToken() {
-          await androidPlugin.clearAccessToken()
+          await androidPlugin.clearAccessToken({ serviceOrigin, ...(legacyOrigin ? { legacyOrigin } : {}) })
         },
-      })
+      }, serviceOrigin, legacyOrigin)
     } else {
       resolvedStore = unavailableStore
     }
   } else {
-    // A browser tab/PWA holds the token only for this JS runtime; reload clears it.
-    resolvedStore = browserStore
+    // Browser/PWA tokens are held only in memory and are isolated per service origin.
+    resolvedStore = createMemoryCloudSessionCredentialStore()
   }
 
+  resolvedStores.set(serviceOrigin, resolvedStore)
   return resolvedStore
 }
