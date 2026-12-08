@@ -3,8 +3,9 @@ import type { ReactNode } from 'react'
 import { store } from '@/core/db'
 import { subscribeChanges } from '@/core/db/changes'
 import { acknowledgeCloudSyncChange, readCloudSyncPendingChanges } from './cloudSyncOutbox'
-import { createCloudSyncRuntime } from './cloudSyncAuth'
 import { createCloudSyncStateNamespace } from './cloudSyncStateNamespace'
+import { createCloudSyncEndpointRuntime, loadCloudSyncEndpointSelection } from './cloudSyncEndpoint'
+import type { CloudSyncEndpointSelection } from './cloudSyncEndpoint'
 import { getCloudSyncDeviceId } from './cloudSyncDevice'
 import { pushCloudSyncPendingChanges } from './cloudSyncPush'
 import { createCloudSnapshotCheckpointStore } from './cloudSnapshotCheckpoint'
@@ -17,10 +18,10 @@ const STATE_EVENT = 'starburst:cloud-sync-state'
 let cloudAutoSyncRunning = false
 
 export default function CloudSyncAutoSyncProvider({ children }: { children: ReactNode }) {
-  const runtime = useMemo(() => CLOUD_API ? createCloudSyncRuntime({
-    baseUrl: CLOUD_API,
-    legacyCredentialOrigin: CLOUD_API,
-  }) : null, [])
+  const [endpointSelection, setEndpointSelection] = useState<CloudSyncEndpointSelection | null>(null)
+  const runtime = useMemo(() => endpointSelection
+    ? createCloudSyncEndpointRuntime(endpointSelection, CLOUD_API)
+    : null, [endpointSelection])
   const syncState = useMemo(() => createCloudSyncStateNamespace(store, runtime?.stateNamespace), [runtime])
   const [enabled, setEnabled] = useState(false)
   const [session, setSession] = useState<{ accountId: string; deviceId: string } | null>(null)
@@ -33,12 +34,21 @@ export default function CloudSyncAutoSyncProvider({ children }: { children: Reac
 
   useEffect(() => {
     let active = true
-    const readEnabled = async () => {
+    const readSettings = async () => {
       try {
-        const value = await store.getCloudSyncState(ENABLED_KEY)
-        if (active) setEnabled(value === 'true')
+        const [value, selection] = await Promise.all([
+          store.getCloudSyncState(ENABLED_KEY),
+          loadCloudSyncEndpointSelection(store),
+        ])
+        if (active) {
+          setEnabled(value === 'true')
+          setEndpointSelection(selection)
+        }
       } catch {
-        if (active) setEnabled(false)
+        if (active) {
+          setEnabled(false)
+          setEndpointSelection({ kind: 'official' })
+        }
       }
     }
     const onStateChange = (event: Event) => {
@@ -48,10 +58,10 @@ export default function CloudSyncAutoSyncProvider({ children }: { children: Reac
         session?: { accountId: string; deviceId: string } | null
       }>).detail
       if (typeof detail?.busy === 'boolean') setUiBusy(detail.busy)
-      if (detail?.settings) void readEnabled()
+      if (detail?.settings) void readSettings()
       if (detail && Object.prototype.hasOwnProperty.call(detail, 'session')) setSession(detail.session ?? null)
     }
-    void readEnabled()
+    void readSettings()
     window.addEventListener(STATE_EVENT, onStateChange)
     return () => {
       active = false

@@ -295,7 +295,7 @@ function validateBaseUrl(value: string): string {
   return url.origin
 }
 
-function validateLocalPairingBaseUrl(value: string) {
+export function normalizeLocalPairingServiceOrigin(value: string) {
   const match = /^https:\/\/((?:\d{1,3}\.){3}\d{1,3}):(\d{1,5})\/?$/i.exec(value)
   if (!match) throw new CloudSyncClientError('insecure_local_pairing_url')
 
@@ -471,7 +471,7 @@ function verifiedParts(body: ReadableStream<Uint8Array>, manifest: SnapshotManif
 
 export function createCloudSyncClient(options: CloudSyncClientOptions) {
   const baseUrl = validateBaseUrl(options.baseUrl)
-  if (options.localPairingEnabled) validateLocalPairingBaseUrl(options.baseUrl)
+  if (options.localPairingEnabled) normalizeLocalPairingServiceOrigin(options.baseUrl)
   const fetchImpl = options.fetchImpl ?? fetch
 
   async function request(path: string, init: RequestInit = {}, requiresSession = true) {

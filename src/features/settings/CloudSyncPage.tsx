@@ -7,8 +7,9 @@ import { useI18n } from '@/shared/i18n/context'
 import { useToast } from '@/app/providers/ToastProvider'
 import { store } from '@/core/db'
 import { getCloudSyncDeviceId } from '@/features/cloudSync/cloudSyncDevice'
-import { createCloudSyncRuntime } from '@/features/cloudSync/cloudSyncAuth'
 import { createCloudSyncStateNamespace } from '@/features/cloudSync/cloudSyncStateNamespace'
+import { createCloudSyncEndpointRuntime, loadCloudSyncEndpointSelection } from '@/features/cloudSync/cloudSyncEndpoint'
+import type { CloudSyncEndpointSelection } from '@/features/cloudSync/cloudSyncEndpoint'
 import type { CloudSyncLoginSummary } from '@/features/cloudSync/cloudSyncAuth'
 import type {
   CloudDevice,
@@ -132,10 +133,10 @@ function conflictValue(change: CloudSyncMergeConflict['local'], t: ReturnType<ty
 export default function CloudSyncPage() {
   const { t, locale } = useI18n()
   const { showToast } = useToast()
-  const runtime = useMemo(() => CLOUD_API ? createCloudSyncRuntime({
-    baseUrl: CLOUD_API,
-    legacyCredentialOrigin: CLOUD_API,
-  }) : null, [])
+  const [endpointSelection, setEndpointSelection] = useState<CloudSyncEndpointSelection | null>(null)
+  const runtime = useMemo(() => endpointSelection
+    ? createCloudSyncEndpointRuntime(endpointSelection, CLOUD_API)
+    : null, [endpointSelection])
   const syncState = useMemo(() => createCloudSyncStateNamespace(store, runtime?.stateNamespace), [runtime])
   const checkpoints = useMemo(() => createCloudSnapshotCheckpointStore(syncState), [syncState])
   const [enabled, setEnabled] = useState(false)
@@ -183,9 +184,21 @@ export default function CloudSyncPage() {
 
   useEffect(() => {
     let active = true
-    void store.getCloudSyncState(ENABLED_KEY).then((value) => {
-      if (active) { setEnabled(value === 'true'); setEnabledLoaded(true) }
-    }).catch(() => { if (active) setEnabledLoaded(true) })
+    void Promise.all([
+      store.getCloudSyncState(ENABLED_KEY),
+      loadCloudSyncEndpointSelection(store),
+    ]).then(([value, selection]) => {
+      if (active) {
+        setEnabled(value === 'true')
+        setEnabledLoaded(true)
+        setEndpointSelection(selection)
+      }
+    }).catch(() => {
+      if (active) {
+        setEnabledLoaded(true)
+        setEndpointSelection({ kind: 'official' })
+      }
+    })
     return () => { active = false }
   }, [])
 
