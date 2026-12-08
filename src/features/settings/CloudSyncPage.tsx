@@ -8,6 +8,7 @@ import { useToast } from '@/app/providers/ToastProvider'
 import { store } from '@/core/db'
 import { getCloudSyncDeviceId } from '@/features/cloudSync/cloudSyncDevice'
 import { createCloudSyncRuntime } from '@/features/cloudSync/cloudSyncAuth'
+import { createCloudSyncStateNamespace } from '@/features/cloudSync/cloudSyncStateNamespace'
 import type { CloudSyncLoginSummary } from '@/features/cloudSync/cloudSyncAuth'
 import type {
   CloudDevice,
@@ -135,7 +136,8 @@ export default function CloudSyncPage() {
     baseUrl: CLOUD_API,
     legacyCredentialOrigin: CLOUD_API,
   }) : null, [])
-  const checkpoints = useMemo(() => createCloudSnapshotCheckpointStore(store), [])
+  const syncState = useMemo(() => createCloudSyncStateNamespace(store, runtime?.stateNamespace), [runtime])
+  const checkpoints = useMemo(() => createCloudSnapshotCheckpointStore(syncState), [syncState])
   const [enabled, setEnabled] = useState(false)
   const [enabledLoaded, setEnabledLoaded] = useState(false)
   const [session, setSession] = useState<CloudSyncSession | CloudSyncLoginSummary | null>(null)
@@ -377,7 +379,7 @@ export default function CloudSyncPage() {
         completed = await uploadCloudSnapshot(runtime.client, owner, sourceState, slot, createArchive, checkpoints.save)
       }
       for (const change of pendingBeforeSnapshot) await acknowledgeCloudSyncChange(change)
-      await saveCloudSyncCursor(store, {
+      await saveCloudSyncCursor(syncState, {
         accountId: owner.accountId,
         deviceId: owner.deviceId,
         sourceEpoch: sourceState.sourceEpoch,
@@ -456,7 +458,7 @@ export default function CloudSyncPage() {
     if (!runtime || !session) return false
     const owner = { accountId: session.accountId, deviceId: session.deviceId }
     const latest = await runtime.client.getDevices()
-    const cursor = await loadCloudSyncCursor(store, owner)
+    const cursor = await loadCloudSyncCursor(syncState, owner)
     if (!cursor || cursor.sourceEpoch !== latest.sourceEpoch || cursor.revision !== latest.revision) {
       showToast({ message: t('cloudSync.replicaPromoteStale') })
       return false
@@ -466,7 +468,7 @@ export default function CloudSyncPage() {
       revision: latest.revision,
     })
     try {
-      await saveCloudSyncCursor(store, {
+      await saveCloudSyncCursor(syncState, {
         ...owner,
         sourceEpoch: promoted.sourceEpoch,
         revision: promoted.revision,
@@ -498,7 +500,7 @@ export default function CloudSyncPage() {
       const result = await syncCloudReplicaOnce({
         client: runtime.client,
         owner: { accountId: session.accountId, deviceId: session.deviceId },
-        state: store,
+        state: syncState,
         pendingChanges: () => readCloudSyncPendingChanges(1000),
         snapshotName: t('cloudSync.localSnapshotName'),
         exportLocalData: exportCloudBackupPayload,
@@ -621,7 +623,7 @@ export default function CloudSyncPage() {
   async function finishCloudRestore(restored: { snapshotFilename: string; sourceEpoch: number; revision: number }) {
     if (!session) return
     try {
-      await saveCloudSyncCursor(store, {
+      await saveCloudSyncCursor(syncState, {
         accountId: session.accountId,
         deviceId: session.deviceId,
         sourceEpoch: restored.sourceEpoch,

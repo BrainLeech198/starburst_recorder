@@ -130,6 +130,7 @@ export function createCloudSyncRuntime(options: {
   return {
     client,
     credentials,
+    stateNamespace: options.localPairingEnabled ? serviceOrigin : null,
     auth: createCloudSyncAuthController({ client, credentials }),
   }
 }

@@ -7,7 +7,7 @@ import type {
   CloudSyncLogin,
   CloudSyncSession,
 } from './cloudSyncClient'
-import { createCloudSyncAuthController, type CloudSyncAuthClient } from './cloudSyncAuth'
+import { createCloudSyncAuthController, createCloudSyncRuntime, type CloudSyncAuthClient } from './cloudSyncAuth'
 import { createMemoryCloudSessionCredentialStore } from './cloudSessionCredentials'
 
 const device: CloudSyncDeviceIdentity = {
@@ -65,6 +65,21 @@ function client(overrides: Partial<CloudSyncAuthClient> = {}): CloudSyncAuthClie
 }
 
 describe('cloud sync auth controller', () => {
+  it('exposes a local endpoint namespace without changing the official server namespace', () => {
+    const local = createCloudSyncRuntime({
+      baseUrl: 'https://192.168.1.20:48375',
+      localPairingEnabled: true,
+      credentials: createMemoryCloudSessionCredentialStore(),
+    })
+    const official = createCloudSyncRuntime({
+      baseUrl: 'https://cloud.example.test',
+      credentials: createMemoryCloudSessionCredentialStore(),
+    })
+
+    expect(local.stateNamespace).toBe('https://192.168.1.20:48375')
+    expect(official.stateNamespace).toBeNull()
+  })
+
   it('saves a verified token securely and returns only a non-secret summary', async () => {
     const credentials = createMemoryCloudSessionCredentialStore()
     const verifyOtp = vi.fn(async () => login())

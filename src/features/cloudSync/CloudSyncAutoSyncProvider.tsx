@@ -4,6 +4,7 @@ import { store } from '@/core/db'
 import { subscribeChanges } from '@/core/db/changes'
 import { acknowledgeCloudSyncChange, readCloudSyncPendingChanges } from './cloudSyncOutbox'
 import { createCloudSyncRuntime } from './cloudSyncAuth'
+import { createCloudSyncStateNamespace } from './cloudSyncStateNamespace'
 import { getCloudSyncDeviceId } from './cloudSyncDevice'
 import { pushCloudSyncPendingChanges } from './cloudSyncPush'
 import { createCloudSnapshotCheckpointStore } from './cloudSnapshotCheckpoint'
@@ -20,6 +21,7 @@ export default function CloudSyncAutoSyncProvider({ children }: { children: Reac
     baseUrl: CLOUD_API,
     legacyCredentialOrigin: CLOUD_API,
   }) : null, [])
+  const syncState = useMemo(() => createCloudSyncStateNamespace(store, runtime?.stateNamespace), [runtime])
   const [enabled, setEnabled] = useState(false)
   const [session, setSession] = useState<{ accountId: string; deviceId: string } | null>(null)
   const [uiBusy, setUiBusy] = useState(false)
@@ -91,7 +93,7 @@ export default function CloudSyncAutoSyncProvider({ children }: { children: Reac
       return
     }
     const checkpointStore = createCloudSnapshotCheckpointStore(
-      store,
+      syncState,
       `active-change-upload-v1:${encodeURIComponent(owner.accountId)}:${encodeURIComponent(owner.deviceId)}`,
     )
     const syncOnce = async () => {
@@ -105,7 +107,7 @@ export default function CloudSyncAutoSyncProvider({ children }: { children: Reac
             const result = await pushCloudSyncPendingChanges({
               client: runtime.client,
               owner,
-              state: store,
+              state: syncState,
               checkpoints: checkpointStore,
               pendingChanges: readCloudSyncPendingChanges,
               acknowledgeChange: acknowledgeCloudSyncChange,
@@ -144,7 +146,7 @@ export default function CloudSyncAutoSyncProvider({ children }: { children: Reac
       window.removeEventListener('online', onResume)
       window.removeEventListener('focus', onResume)
     }
-  }, [deviceMatches, enabled, runtime, session, uiBusy])
+  }, [deviceMatches, enabled, runtime, session, syncState, uiBusy])
 
   const currentStatus = !enabled || !runtime || !session || uiBusy ? 'idle' : !deviceMatches ? 'error' : status
   return <CloudSyncAutoSyncStatusContext.Provider value={currentStatus}>{children}</CloudSyncAutoSyncStatusContext.Provider>
