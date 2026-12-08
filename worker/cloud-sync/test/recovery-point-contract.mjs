@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { cleanupExpiredSnapshots, getChangeBatchManifest, getSnapshotManifest } from '../src/snapshots.js'
 import { completeUpload as finishUpload } from '../src/uploads.js'
+import cloudSyncWorker from '../src/index.js'
 import {
   createScheduledRecoveryPoints,
   getRecoveryPointManifest,
@@ -170,6 +171,29 @@ test('scheduled recovery point is omitted when a revision in its baseline chain 
   const result = await createScheduledRecoveryPoints({ DB }, scheduledTime, scheduledTime + 1)
   assert.equal(result.created, 0)
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM cloud_recovery_points WHERE kind = 'scheduled'").get().count, 0)
+  sqlite.close()
+})
+
+test('remote scheduled handler creates the Beijing recovery point idempotently while disabled mode stays inert', async () => {
+  const { sqlite, binding: DB } = createD1()
+  const now = Date.now()
+  insertAccount(sqlite, 'account-a', 'device-a')
+  completeUpload(sqlite, { id: 'baseline-a', baseRevision: 0, completedAt: now })
+
+  const controller = { scheduledTime: Date.parse('2026-12-08T16:00:00.000Z') }
+  const env = { DB, OBJECT_STORAGE_PROVIDER: 'b2' }
+  const countScheduled = () => sqlite.prepare(
+    "SELECT COUNT(*) AS count FROM cloud_recovery_points WHERE kind = 'scheduled'",
+  ).get().count
+
+  await cloudSyncWorker.scheduled(controller, { ...env, CLOUD_SYNC_MODE: 'disabled' })
+  assert.equal(countScheduled(), 0, 'disabled mode must not create recovery points')
+
+  await cloudSyncWorker.scheduled(controller, { ...env, CLOUD_SYNC_MODE: 'remote' })
+  assert.equal(countScheduled(), 1, 'remote mode must create the scheduled recovery point')
+
+  await cloudSyncWorker.scheduled(controller, { ...env, CLOUD_SYNC_MODE: 'remote' })
+  assert.equal(countScheduled(), 1, 'retrying the same Cron timestamp must not duplicate the point')
   sqlite.close()
 })
 

@@ -282,7 +282,7 @@ export default {
   },
 
   async scheduled(controller, env) {
-    if (env.CLOUD_SYNC_MODE !== 'local') return
+    if (env.CLOUD_SYNC_MODE !== 'local' && env.CLOUD_SYNC_MODE !== 'remote') return
     if (Number.isSafeInteger(controller?.scheduledTime)) {
       try {
         await createScheduledRecoveryPoints(env, controller.scheduledTime)
