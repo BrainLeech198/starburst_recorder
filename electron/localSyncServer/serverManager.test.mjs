@@ -33,24 +33,26 @@ describe('local sync server manager', () => {
   })
 
   it('loads Worker assets from the installer resources directory when packaged', () => {
+    const resourcesPath = path.resolve('installer-resources')
     expect(resolveWorkerRuntimePaths({
-      appPath: 'C:\\Program Files\\Starburst\\resources\\app.asar',
-      resourcesPath: 'C:\\Program Files\\Starburst\\resources',
+      appPath: path.join(resourcesPath, 'app.asar'),
+      resourcesPath,
       isPackaged: true,
     })).toEqual({
-      entry: path.join('C:\\Program Files\\Starburst\\resources', 'worker', 'cloud-sync', 'src', 'index.js'),
-      migrations: path.join('C:\\Program Files\\Starburst\\resources', 'worker', 'cloud-sync', 'migrations'),
+      entry: path.join(resourcesPath, 'worker', 'cloud-sync', 'src', 'index.js'),
+      migrations: path.join(resourcesPath, 'worker', 'cloud-sync', 'migrations'),
     })
   })
 
   it('loads Worker assets from the repository during development', () => {
+    const appPath = path.resolve('repository')
     expect(resolveWorkerRuntimePaths({
-      appPath: 'D:\\repo',
-      resourcesPath: 'D:\\repo\\node_modules\\electron\\dist\\resources',
+      appPath,
+      resourcesPath: path.join(appPath, 'node_modules', 'electron', 'dist', 'resources'),
       isPackaged: false,
     })).toEqual({
-      entry: path.join('D:\\repo', 'worker', 'cloud-sync', 'src', 'index.js'),
-      migrations: path.join('D:\\repo', 'worker', 'cloud-sync', 'migrations'),
+      entry: path.join(appPath, 'worker', 'cloud-sync', 'src', 'index.js'),
+      migrations: path.join(appPath, 'worker', 'cloud-sync', 'migrations'),
     })
   })
 
