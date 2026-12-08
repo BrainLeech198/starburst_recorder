@@ -109,6 +109,11 @@ test('Beijing schedule uses the fixed UTC+8 points and keeps only the five selec
   assert.throws(() => scheduledRecoveryPointPlan(Date.parse('2026-12-07T05:00:00.000Z')))
 })
 
+test('remote Worker Cron runs at Beijing midnight and noon', () => {
+  const config = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'))
+  assert.deepEqual(config.triggers?.crons, ['0 4,16 * * *'])
+})
+
 test('scheduled recovery point references a complete baseline and contiguous deltas; cleanup preserves both', async () => {
   const { sqlite, binding: DB } = createD1()
   insertAccount(sqlite, 'account-a', 'device-a')

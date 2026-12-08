@@ -3,6 +3,7 @@
   "main": "src/index.js",
   "compatibility_date": "2026-11-17",
   "workers_dev": false,
+  "triggers": { "crons": ["0 4,16 * * *"] },
   "observability": { "enabled": false },
   "vars": {
     "CLOUD_SYNC_MODE": "disabled",
