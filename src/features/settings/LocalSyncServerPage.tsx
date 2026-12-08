@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '@/shared/i18n/context'
+import { useToast } from '@/app/providers/ToastProvider'
+import { copyTextToClipboard } from '@/platform/clipboard'
 import { desktopBridge } from '@/platform/desktop'
 import type { LocalSyncPairingCode, LocalSyncServerStatus } from '@/platform/desktop'
 import PageShell from '@/shared/ui/PageShell'
 import SettingCard, { SettingBadge, SettingGroup } from '@/shared/ui/SettingCard'
 import { GHOST_BUTTON, OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
+import { renderSVG } from 'uqr'
 
 function formatBytes(bytes: number, locale: string) {
   if (bytes < 1024) return `${bytes} B`
@@ -27,6 +30,7 @@ export default function LocalSyncServerPage() {
   const desktop = desktopBridge()
   const server = desktop?.localSyncServer
   const { t, locale } = useI18n()
+  const { showToast } = useToast()
   const [status, setStatus] = useState<LocalSyncServerStatus | null>(null)
   const [loading, setLoading] = useState(Boolean(server))
   const [busy, setBusy] = useState(false)
@@ -191,9 +195,41 @@ export default function LocalSyncServerPage() {
                 <dl className="space-y-3 text-sm">
                   <div>
                     <dt className="text-xs text-muted">{t('localServer.addresses')}</dt>
-                    <dd className="mt-1 break-all font-mono text-xs text-fg">
-                      {status.urls.length > 0 ? status.urls.join('\n') : t('localServer.noAddress')}
-                    </dd>
+                    {status.urls.length > 0 ? (
+                      <dd className="mt-2 grid gap-3">
+                        {status.urls.map((url) => {
+                          const qrSvg = renderSVG(url, {
+                            ecc: 'M',
+                            border: 4,
+                            pixelSize: 5,
+                            whiteColor: '#ffffff',
+                            blackColor: '#111111',
+                          })
+                          return (
+                            <div key={url} className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-3">
+                              <img
+                                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}`}
+                                alt={t('localServer.addressQrAlt')}
+                                className="h-28 w-28 shrink-0 bg-white p-1"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="break-all font-mono text-xs text-fg">{url}</p>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const copied = await copyTextToClipboard(url)
+                                    showToast({ message: t(copied ? 'localServer.addressCopied' : 'localServer.addressCopyFailed') })
+                                  }}
+                                  className={`${GHOST_BUTTON} mt-2`}
+                                >{t('localServer.copyAddress')}</button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </dd>
+                    ) : (
+                      <dd className="mt-1 text-xs text-fg">{t('localServer.noAddress')}</dd>
+                    )}
                   </div>
                   <div>
                     <dt className="text-xs text-muted">{t('localServer.fingerprint')}</dt>

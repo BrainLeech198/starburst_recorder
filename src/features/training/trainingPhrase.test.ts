@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseTrainingPhrase } from './trainingPhrase'
+import type { TrainingExerciseTag } from '@/core/db/schema'
 
 const today = '2026-11-02'
 
@@ -92,5 +93,20 @@ describe('parseTrainingPhrase', () => {
       today,
     )
     expect(result.training?.exercises[0].name).toBe('战绳')
+  })
+
+  it('AI 命中个人动作 ID 后改用库内名称和标签，忽略不认识的 ID', () => {
+    const exerciseTags: TrainingExerciseTag[] = [{
+      id: 'tag-crunch', name: '跪姿卷腹', kind: 'strength', muscle: 'core',
+    }]
+    const result = parseTrainingPhrase(
+      '{"exercises":[{"name":"跪姿绳索卷腹","tagId":"tag-crunch","kind":"other","muscle":"other"},{"name":"战绳","tagId":"fake-id"}]}',
+      today,
+      exerciseTags,
+    )
+    expect(result.training?.exercises[0]).toMatchObject({
+      name: '跪姿卷腹', tagId: 'tag-crunch', kind: 'strength', muscle: 'core',
+    })
+    expect(result.training?.exercises[1].tagId).toBeUndefined()
   })
 })

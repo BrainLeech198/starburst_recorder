@@ -1,4 +1,27 @@
-A local-first personal recorder with built-in AI: jot down today and AI turns it into a full diary entry. No sign-up, no cloud — everything stays on your device. AI runs on your own model and key.
+A local-first personal recorder with built-in AI. No sign-up is required, and records stay on this device by default. Cloud sync is not available yet; AI uses your own model and API key.
+
+## 0.26.0 · 2026-12-08
+
+Training now supports reusable templates, copies of recent workouts, and exercise progress. Android backup export shows file-writing progress. The Windows LAN server now displays connection QR codes and copyable addresses for Android clients.
+
+### New
+
+- **Training templates and progress** — save common workouts for reuse, review 30-day exercise trends, and compare a session with the previous one. Personal exercise tags also let older records stay linked to the same movement.
+- **Reuse a recent workout** — start from the last session to avoid entering the same movements and sets again.
+- **Quick LAN connection** — Windows shows a QR code for each server address and lets you copy it. Android scanning fills in the address; certificate fingerprint verification and one-time pairing are still required.
+
+### Improved
+
+- **Android backup progress** — after choosing a save location, see the amount written to the backup file. Completion, cancellation, and failure are reported. ZIP remains the default format, and older JSON backups can still be imported.
+
+### Availability
+
+- **Sync is still being validated** — LAN pairing, upload, and restore need two-device verification, so do not rely on it as your only backup. The official cloud service is not open; records are not automatically uploaded there.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.26.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0-setup.exe)
+- Android 10+: [starburst-recorder-0.26.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0.apk)
 
 ## 0.25.1 · 2026-12-05
 

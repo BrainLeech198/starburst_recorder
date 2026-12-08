@@ -8,9 +8,11 @@ import { useEffect, useState } from 'react'
 import Modal from '@/shared/ui/Modal'
 import { GHOST_BUTTON, OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
+import { INPUT } from '@/shared/ui/inputStyles'
 import { useToast } from '@/app/providers/ToastProvider'
 import { useI18n } from '@/shared/i18n/context'
 import { SITE_URL } from '@/core/links'
+import { copyTextToClipboard } from '@/platform/clipboard'
 import { describeSave, saveBinaryFile, saveTextFile } from '@/platform/saveFile'
 import { renderSVG } from 'uqr'
 import {
@@ -63,33 +65,13 @@ function fileNameFor(title: string): string {
   return `${safe}.starburst-share`
 }
 
-/** 先走 Clipboard API；老 WebView 没有就退回 textarea + execCommand */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // 继续走兜底
-  }
-  const area = document.createElement('textarea')
-  area.value = text
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  document.body.appendChild(area)
-  area.select()
-  const ok = document.execCommand('copy')
-  document.body.removeChild(area)
-  return ok
-}
-
 export default function ShareDialog({ doc, onClose }: { doc: ShareDoc; onClose: () => void }) {
   const { t } = useI18n()
   const { showToast } = useToast()
   const [code, setCode] = useState('')
   const [qr, setQr] = useState<QrState>(null)
   const [recordImageState, setRecordImageState] = useState<RecordImageState | null>(null)
+  const [showManualCode, setShowManualCode] = useState(false)
   const [busy, setBusy] = useState(false)
   const recordImage = recordImageState?.doc === doc && recordImageState.kind === 'ready'
     ? recordImageState.bytes
@@ -149,7 +131,8 @@ export default function ShareDialog({ doc, onClose }: { doc: ShareDoc; onClose: 
 
   async function handleCopy() {
     if (!code) return
-    const ok = await copyText(code)
+    const ok = await copyTextToClipboard(code)
+    if (!ok) setShowManualCode(true)
     showToast({ message: t(ok ? 'share.copied' : 'share.copyFailed') })
   }
 
@@ -218,7 +201,7 @@ export default function ShareDialog({ doc, onClose }: { doc: ShareDoc; onClose: 
         ) : (
           <div
             aria-label={t('share.qrHint')}
-            className="w-full max-w-[240px] [&_svg]:h-auto [&_svg]:w-full"
+            className="w-full max-w-[280px] [&_svg]:h-auto [&_svg]:w-full"
             dangerouslySetInnerHTML={{ __html: qr.svg }}
           />
         )}
@@ -239,6 +222,22 @@ export default function ShareDialog({ doc, onClose }: { doc: ShareDoc; onClose: 
           <Icon name="copy" />
           {t('share.copy')}
         </button>
+        {showManualCode && (
+          <div className="rounded-xl border border-line bg-surface-2 p-2">
+            <label htmlFor="share-code-manual" className="block text-xs text-muted">
+              {t('share.pasteLabel')}
+            </label>
+            <textarea
+              id="share-code-manual"
+              aria-label={t('share.pasteLabel')}
+              value={code}
+              readOnly
+              rows={4}
+              onFocus={(event) => event.currentTarget.select()}
+              className={`${INPUT} mt-1 font-mono text-[10px]`}
+            />
+          </div>
+        )}
         <button
           type="button"
           onClick={() => void handleSave()}

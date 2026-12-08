@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HealthTraining, TrainingExercise } from '@/core/db/schema'
+import type { HealthTraining, TrainingExercise, TrainingExerciseTag } from '@/core/db/schema'
 import { exerciseProgressOf } from './trainingProgress'
 
 function exercise(sets: TrainingExercise['sets'], name = '俯卧撑'): TrainingExercise {
@@ -52,5 +52,22 @@ describe('动作进步回顾', () => {
     expect(progress).toHaveLength(1)
     expect(progress[0].name).toBe('高位下拉')
     expect(progress[0].points.map((point) => point.reps)).toEqual([9, 10, 8])
+  })
+
+  it('旧记录按库名接入个人动作标签，之后由稳定 ID 继续追踪', () => {
+    const tag: TrainingExerciseTag = {
+      id: 'tag-rope', name: '跪姿卷腹', kind: 'strength', muscle: 'core',
+    }
+    const legacy = training('2026-11-01', [
+      { reps: 8, weightKg: null, durationSec: null, restSec: null, rpe: null },
+    ], '跪姿卷腹')
+    const tagged = training('2026-11-02', [
+      { reps: 10, weightKg: null, durationSec: null, restSec: null, rpe: null },
+    ], '跪姿绳索卷腹')
+    tagged.exercises[0].tagId = tag.id
+    const progress = exerciseProgressOf([legacy, tagged], [tag])
+    expect(progress).toHaveLength(1)
+    expect(progress[0]).toMatchObject({ name: '跪姿卷腹' })
+    expect(progress[0].points.map((point) => point.reps)).toEqual([10, 8])
   })
 })

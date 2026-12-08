@@ -14,11 +14,17 @@ export const DEFAULT_TRAINING_PLAN: TrainingPlan = {
   time: '20:00',
   nudgeAfterDays: 3,
   templates: [],
+  exerciseTags: [],
 }
 
 /** 旧档案没有 trainingPlan：补一份默认值，并挡住坏字段 */
 export function normalizePlan(plan: TrainingPlan | undefined): TrainingPlan {
-  if (!plan) return { ...DEFAULT_TRAINING_PLAN, weeklyDays: [...DEFAULT_TRAINING_PLAN.weeklyDays], templates: [] }
+  if (!plan) return {
+    ...DEFAULT_TRAINING_PLAN,
+    weeklyDays: [...DEFAULT_TRAINING_PLAN.weeklyDays],
+    templates: [],
+    exerciseTags: [],
+  }
   const safe = pickTrainingPlan(plan) ?? DEFAULT_TRAINING_PLAN
   const days = [...new Set(safe.weeklyDays.filter((day) => day >= 1 && day <= 7))].sort(
     (a, b) => a - b,
@@ -32,6 +38,7 @@ export function normalizePlan(plan: TrainingPlan | undefined): TrainingPlan {
         ? safe.nudgeAfterDays
         : DEFAULT_TRAINING_PLAN.nudgeAfterDays,
     templates: safe.templates ?? [],
+    exerciseTags: safe.exerciseTags ?? [],
   }
 }
 

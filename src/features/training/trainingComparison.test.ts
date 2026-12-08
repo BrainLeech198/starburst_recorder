@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HealthTraining } from '@/core/db/schema'
+import type { HealthTraining, TrainingExerciseTag } from '@/core/db/schema'
 import { compareTrainingWithHistory } from './trainingComparison'
 
 const session = (
@@ -53,6 +53,19 @@ describe('训练完成后比较', () => {
       exerciseName: '高位下拉',
       previousMaxReps: 8,
       currentMaxReps: 10,
+    })
+  })
+
+  it('同一个人动作 ID 即使名称变化也会追踪到旧记录', () => {
+    const tag: TrainingExerciseTag = {
+      id: 'tag-crunch', name: '跪姿卷腹', kind: 'strength', muscle: 'core',
+    }
+    const current = session('new', '2026-11-13', [{ reps: 12, weightKg: 10 }], null, '卷腹新写法')
+    current.exercises[0].tagId = tag.id
+    const previous = session('old', '2026-11-10', [{ reps: 10, weightKg: 8 }], null, '跪姿卷腹')
+    previous.exercises[0].tagId = tag.id
+    expect(compareTrainingWithHistory(current, [previous], [tag])[0]).toMatchObject({
+      exerciseName: '跪姿卷腹', previousMaxReps: 10, currentMaxReps: 12,
     })
   })
 })

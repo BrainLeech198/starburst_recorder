@@ -36,6 +36,7 @@ import type {
   SleepNap,
   SleepWakeEvent,
   TrainingExercise,
+  TrainingExerciseTag,
   TrainingKind,
   TrainingPlan,
   TrainingSet,
@@ -374,6 +375,9 @@ const MUSCLES = [
 /** 一次训练最多收这么多个动作，手改的备份也不至于把页面撑爆 */
 const MAX_EXERCISES = 30
 
+/** 健康档案里的个人动作库最多保留 500 个条目，避免手改备份无限膨胀 */
+const MAX_EXERCISE_TAGS = 500
+
 /** 每个动作最多收这么多组 */
 const MAX_SETS = 30
 
@@ -415,6 +419,7 @@ export function pickExercises(raw: unknown): TrainingExercise[] {
     const muscle = text(item.muscle)
     list.push({
       id: id === '' ? `ex-${newCode()}` : id,
+      ...(text(item.tagId).trim() !== '' ? { tagId: text(item.tagId).trim().slice(0, 120) } : {}),
       name,
       kind: isTrainingKind(kind) ? kind : 'other',
       muscle: MUSCLES.includes(muscle) ? muscle : 'other',
@@ -489,12 +494,36 @@ export function pickTrainingPlan(raw: unknown): TrainingPlan | undefined {
       })
     }
   }
+  const exerciseTags: TrainingExerciseTag[] = []
+  const seenExerciseTags = new Set<string>()
+  const seenExerciseTagIds = new Set<string>()
+  if (Array.isArray(item.exerciseTags)) {
+    for (const rawTag of item.exerciseTags.slice(0, MAX_EXERCISE_TAGS)) {
+      if (!rawTag || typeof rawTag !== 'object') continue
+      const tag = rawTag as Record<string, unknown>
+      const id = text(tag.id).trim().slice(0, 120)
+      const name = text(tag.name).trim().slice(0, 80)
+      const key = name.toLocaleLowerCase()
+      if (id === '' || name === '' || seenExerciseTags.has(key) || seenExerciseTagIds.has(id)) continue
+      const kind = text(tag.kind)
+      const muscle = text(tag.muscle)
+      exerciseTags.push({
+        id,
+        name,
+        kind: isTrainingKind(kind) ? kind : 'other',
+        muscle: MUSCLES.includes(muscle) ? muscle : 'other',
+      })
+      seenExerciseTags.add(key)
+      seenExerciseTagIds.add(id)
+    }
+  }
   return {
     enabled: item.enabled === true,
     weeklyDays,
     time: clockText(item.time, '20:00'),
     nudgeAfterDays: nudge !== null && nudge >= 0 && nudge <= 30 ? Math.floor(nudge) : 3,
     templates,
+    exerciseTags,
   }
 }
 

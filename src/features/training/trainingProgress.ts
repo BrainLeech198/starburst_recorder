@@ -1,5 +1,5 @@
-import type { HealthTraining, TrainingSet } from '@/core/db/schema'
-import { resolveExercise } from './exerciseLibrary'
+import type { HealthTraining, TrainingExerciseTag, TrainingSet } from '@/core/db/schema'
+import { exerciseIdentityOf } from './exerciseTags'
 
 export interface ExerciseProgressPoint {
   dateKey: string
@@ -30,7 +30,10 @@ function progressSignature(sets: TrainingSet[]): string | null {
  * 分组键走 resolveExercise：「下拉练背」「高位下拉」算同一个动作，
  * 曲线与平台期判断才不会因写法不同而断成两条。
  */
-export function exerciseProgressOf(trainings: HealthTraining[]): ExerciseProgress[] {
+export function exerciseProgressOf(
+  trainings: HealthTraining[],
+  exerciseTags: TrainingExerciseTag[] = [],
+): ExerciseProgress[] {
   const grouped = new Map<string, { name: string; points: ExerciseProgressPoint[] }>()
   const alive = trainings
     .filter((training) => training.deletedAt === null)
@@ -40,7 +43,7 @@ export function exerciseProgressOf(trainings: HealthTraining[]): ExerciseProgres
   for (const training of alive) {
     const names = new Map<string, { name: string; sets: TrainingSet[] }>()
     for (const exercise of training.exercises ?? []) {
-      const resolved = resolveExercise(exercise.name)
+      const resolved = exerciseIdentityOf(exercise, exerciseTags)
       if (resolved.key === 'custom:') continue
       const entry = names.get(resolved.key) ?? { name: resolved.name, sets: [] }
       entry.sets.push(...exercise.sets)

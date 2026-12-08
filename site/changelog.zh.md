@@ -1,3 +1,26 @@
+## 0.26.0 · 2026-12-08
+
+训练记录新增模板、最近训练复用和近 30 天动作进步查看；安卓备份导出显示文件写入大小；Windows 局域网服务器可显示连接二维码并复制地址。
+
+### 新增
+
+- **训练模板和动作进步**：保存常用训练以便再次套用，查看近 30 天动作趋势并和上次训练比较。个人自定义动作有稳定标签，旧记录也能接续匹配。
+- **复用最近训练**：快速沿用上一场的动作和组数，仍可修改后再保存。
+- **局域网连接快捷操作**：Windows 为每个服务器地址显示二维码并提供复制，Android 扫码自动填入地址；证书指纹核对和一次性配对仍需完成。
+
+### 改进
+
+- **安卓备份导出进度**：选定文件位置后显示已写入大小，完成、取消或失败都会反馈。ZIP 格式不变，仍支持导入旧版 JSON。
+
+### 提示
+
+- **同步仍在验收**：局域网配对、上传和恢复还需两台设备验证，暂不能作为唯一备份。官方云服务尚未开放，记录不会自动上传到官方云端。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.26.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0-setup.exe)
+- Android 10 以上：[starburst-recorder-0.26.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0.apk)
+
 ## 0.25.1 · 2026-12-05
 
 新建日记首次保存更直接；搜索随记会进入对应日期的随记标签；周任务默认选择起始日期对应星期，悬浮 AI 助手会避开可交互控件。

@@ -8,7 +8,12 @@
  * 编辑已有记录时直接进点选表单，不再问入口。
  */
 import { useState } from 'react'
-import type { HealthTraining, TrainingExercise, TrainingKind, TrainingSet } from '@/core/db/schema'
+import type {
+  HealthTraining,
+  TrainingExercise,
+  TrainingKind,
+  TrainingSet,
+} from '@/core/db/schema'
 import { newCode, newId } from '@/core/utils/id'
 import { useI18n } from '@/shared/i18n/context'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
@@ -24,13 +29,21 @@ import { Icon } from '@/shared/ui/icons'
 import AiDisclaimer from '@/features/ai/AiDisclaimer'
 import { FIELD, INPUT } from '@/shared/ui/inputStyles'
 import { useToast } from '@/app/providers/ToastProvider'
-import { COMMON_EXERCISES, canonicalNameOf, exerciseKeyOf, resolveExercise, searchExercises } from './exerciseLibrary'
+import { COMMON_EXERCISES, canonicalNameOf, resolveExercise, searchExercises } from './exerciseLibrary'
 import { latestTraining, saveHealthTraining } from './trainingRepo'
 import { analyzeTrainingPhrase } from './trainingPhrase'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
 import { useLiveQuery } from '@/core/db/live'
-import { healthProfile } from '@/features/health/healthRepo'
+import { healthProfile, saveHealthProfile } from '@/features/health/healthRepo'
 import { estimateTrainingKcal } from './trainingMath'
+import { emptyProfile } from '@/features/health/healthMath'
+import { planOfProfile } from './trainingPlan'
+import {
+  exerciseIdentityOf,
+  exerciseTagOf,
+  legacyExerciseTagsFromTrainings,
+  tagTrainingExercises,
+} from './exerciseTags'
 
 type Mode = 'mode' | 'pick' | 'quick' | 'phrase'
 
@@ -43,6 +56,7 @@ interface SetDraft {
 
 interface ExerciseDraft {
   id: string
+  tagId?: string
   name: string
   kind: TrainingKind
   muscle: string
@@ -91,6 +105,7 @@ function setDraftOf(set: TrainingSet): SetDraft {
 function exerciseDraftOf(exercise: TrainingExercise): ExerciseDraft {
   return {
     id: exercise.id,
+    tagId: exercise.tagId,
     name: exercise.name,
     kind: exercise.kind,
     muscle: exercise.muscle,
@@ -157,6 +172,7 @@ export default function TrainingForm({
   dateKey,
   training = null,
   copied = false,
+  trainingHistory = [],
   onSaved,
   onClose,
 }: {
@@ -165,6 +181,8 @@ export default function TrainingForm({
   training?: HealthTraining | null
   /** 编辑已有数据的克隆副本，保存时按新记录处理 */
   copied?: boolean
+  /** 已有训练记录，用于重用尚未进入个人库的旧自定义动作 */
+  trainingHistory?: HealthTraining[]
   onSaved?: (saved: HealthTraining, updated: boolean) => void
   onClose: () => void
 }) {
@@ -204,6 +222,13 @@ export default function TrainingForm({
 
   // 估算消耗要用体重，从健康档案实时取；没体重就不显示估算
   const profile = useLiveQuery(() => healthProfile(), [])
+  const exerciseTags = planOfProfile(profile).exerciseTags ?? []
+  const legacyExerciseTags = legacyExerciseTagsFromTrainings(trainingHistory, exerciseTags)
+  const savedAiTags = exerciseTags.slice(-100)
+  const aiExerciseTags = [
+    ...savedAiTags,
+    ...legacyExerciseTags.slice(0, Math.max(0, 100 - savedAiTags.length)),
+  ]
   const bodyWeight = profile?.weightKg ?? null
   const quickMinutes = numberOrNull(quickDuration, 0, 1440)
   const quickEstimate = estimateTrainingKcal(
@@ -232,17 +257,32 @@ export default function TrainingForm({
     bodyWeight,
   )
 
+  async function tagConfirmedExercises(items: TrainingExercise[]): Promise<TrainingExercise[]> {
+    const latestProfile = (await healthProfile()) ?? profile ?? emptyProfile()
+    const plan = planOfProfile(latestProfile)
+    const result = tagTrainingExercises(items, plan.exerciseTags ?? [], newId)
+    if (result.added > 0) {
+      await saveHealthProfile({
+        ...latestProfile,
+        trainingPlan: { ...plan, exerciseTags: result.tags },
+      })
+    }
+    return result.exercises
+  }
+
   function addExercise(name: string) {
     const trimmed = name.trim()
     if (trimmed === '') return
+    const personal = exerciseTagOf(trimmed, exerciseTags)
     const known = resolveExercise(trimmed)
     setExercises((current) => [
       ...current,
       {
         id: newId(),
-        name: known.name === '' ? trimmed : known.name,
-        kind: known.matched ? known.kind : kind,
-        muscle: known.matched ? known.muscle : 'other',
+        ...(personal ? { tagId: personal.id } : {}),
+        name: personal?.name ?? (known.name === '' ? trimmed : known.name),
+        kind: personal?.kind ?? (known.matched ? known.kind : kind),
+        muscle: personal?.muscle ?? (known.matched ? known.muscle : 'other'),
         sets: [blankSet()],
         durationMin: '',
         distanceKm: '',
@@ -250,7 +290,7 @@ export default function TrainingForm({
       },
     ])
     // 用户写的是别名或带修饰的说法时，告诉他最终记成哪个标准动作
-    if (known.matched && known.name !== trimmed) {
+    if (!personal && known.matched && known.name !== trimmed) {
       showToast({ message: t('training.nameCanonical', { name: known.name }) })
     }
     setQuery('')
@@ -306,8 +346,10 @@ export default function TrainingForm({
     const target = exercises[index]
     if (!target) return
     const last = await latestTraining()
-    const targetKey = exerciseKeyOf(target.name)
-    const same = last?.exercises.find((exercise) => exerciseKeyOf(exercise.name) === targetKey)
+    const targetKey = exerciseIdentityOf(target, exerciseTags).key
+    const same = last?.exercises.find(
+      (exercise) => exerciseIdentityOf(exercise, exerciseTags).key === targetKey,
+    )
     if (!same || same.sets.length === 0) {
       showToast({ message: t('training.copyEmpty') })
       return
@@ -326,7 +368,7 @@ export default function TrainingForm({
     setPhraseBusy(true)
     setPhraseError('')
     try {
-      const result = await analyzeTrainingPhrase(config, text, dateKey)
+      const result = await analyzeTrainingPhrase(config, text, dateKey, aiExerciseTags)
       if (!result.ok || !result.training) {
         setPhraseError(result.error || t('training.phraseEmpty'))
         return
@@ -367,23 +409,25 @@ export default function TrainingForm({
         deletedAt: null,
       }
       const name = quickName.trim() === '' ? kindName(quickKind) : canonicalNameOf(quickName)
+      const quickExercise: TrainingExercise = {
+        id: newId(),
+        name,
+        kind: quickKind,
+        muscle: quickKind === 'cardio' ? 'cardio' : 'fullBody',
+        sets: [],
+        durationMin: minutes,
+        distanceKm: distance,
+        note: '',
+      }
+      const taggedExercises = quickName.trim() === ''
+        ? [quickExercise]
+        : await tagConfirmedExercises([quickExercise])
       const saved: HealthTraining = {
         ...base,
         time,
         kind: quickKind,
         title: quickName.trim(),
-        exercises: [
-          {
-            id: newId(),
-            name,
-            kind: quickKind,
-            muscle: quickKind === 'cardio' ? 'cardio' : 'fullBody',
-            sets: [],
-            durationMin: minutes,
-            distanceKm: distance,
-            note: '',
-          },
-        ],
+        exercises: taggedExercises,
         durationMin: minutes,
         kcalBurned: numberOrNull(kcalText, 0, 10000),
         feeling,
@@ -397,8 +441,9 @@ export default function TrainingForm({
     }
 
     const drafts = exercises.filter((item) => item.name.trim() !== '')
-    const filled: TrainingExercise[] = drafts.map((item) => ({
+    const filledDrafts: TrainingExercise[] = drafts.map((item) => ({
       id: item.id || newId(),
+      ...(item.tagId ? { tagId: item.tagId } : {}),
       name: canonicalNameOf(item.name),
       kind: item.kind,
       muscle: item.muscle,
@@ -407,6 +452,7 @@ export default function TrainingForm({
       distanceKm: numberOrNull(item.distanceKm, 0, 1000),
       note: item.note.trim(),
     }))
+    const filled = await tagConfirmedExercises(filledDrafts)
 
     // 只记了时长、只记了动作名、只记了备注都算合法记录；完全空白才拦
     const minutes = numberOrNull(durationText, 0, 1440)
@@ -442,6 +488,21 @@ export default function TrainingForm({
   }
 
   const results = query.trim() === '' ? COMMON_EXERCISES : searchExercises(query, 8)
+  const personalResults = exerciseTags
+    .filter((tag) => query.trim() === '' || tag.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+    .slice(-8)
+    .reverse()
+  const recentResults = legacyExerciseTags
+    .filter((tag) => query.trim() === '' || tag.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+    .slice(0, 8)
+  const queryMatchesPersonal = exerciseTagOf(query, exerciseTags)
+  const queryMatchesRecent = exerciseTagOf(query, legacyExerciseTags)
+  const queryMatchesBuiltin = resolveExercise(query).matched
+  const canCreateCustom = query.trim() !== ''
+    && !queryMatchesPersonal
+    && !queryMatchesRecent
+    && !queryMatchesBuiltin
+  const needsLibraryHint = query.trim() !== '' && !queryMatchesPersonal && !queryMatchesBuiltin
 
   return (
     <Modal size="lg" label={training ? t('training.editTitle') : t('training.add')} onClose={onClose}>
@@ -638,7 +699,7 @@ export default function TrainingForm({
               className={`${INPUT} mt-1 w-full`}
             />
             <div className="mt-1 flex flex-wrap gap-1.5">
-              {query.trim() !== '' && (
+              {canCreateCustom && (
                 <button
                   type="button"
                   onClick={() => addExercise(query)}
@@ -658,8 +719,44 @@ export default function TrainingForm({
                 </button>
               ))}
             </div>
-            {query.trim() === '' && (
+            {personalResults.length > 0 ? (
+              <div className="mt-3">
+                <span className="text-[11px] text-muted">{t('training.myExerciseLibrary')}</span>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {personalResults.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => addExercise(item.name)}
+                      className={choiceTile(false, 'border-brand/30 px-2.5 py-1.5 text-xs')}
+                    >
+                      {item.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : query.trim() === '' ? (
               <p className="m-0 mt-1 text-[11px] text-muted">{t('training.common')}</p>
+            ) : null}
+            {recentResults.length > 0 && (
+              <div className="mt-3">
+                <span className="text-[11px] text-muted">{t('training.recent')}</span>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {recentResults.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => addExercise(item.name)}
+                      className={choiceTile(false, 'px-2.5 py-1.5 text-xs')}
+                    >
+                      {item.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {needsLibraryHint && (
+              <p className="m-0 mt-1 text-[11px] text-muted">{t('training.exerciseWillSaveToLibrary')}</p>
             )}
           </div>
 
@@ -677,7 +774,7 @@ export default function TrainingForm({
                       <input
                         value={item.name}
                         aria-label={t('training.exerciseName')}
-                        onChange={(event) => updateExercise(index, { name: event.target.value })}
+                        onChange={(event) => updateExercise(index, { name: event.target.value, tagId: undefined })}
                         className={`${INPUT} mt-1 w-full text-sm`}
                       />
                     </label>

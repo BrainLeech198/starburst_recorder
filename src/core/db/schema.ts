@@ -290,6 +290,8 @@ export interface TrainingSet {
 /** 一个动作：一次训练里可以有多个，每个动作记若干组 */
 export interface TrainingExercise {
   id: string
+  /** 个人动作库的稳定标识；旧记录缺省时按动作名兼容归组 */
+  tagId?: string
   name: string
   kind: TrainingKind
   /** 部位：chest / back / legs / shoulders / arms / core / fullBody / cardio / other */
@@ -337,6 +339,16 @@ export interface TrainingPlan {
   nudgeAfterDays: number
   /** 用户从既有训练保存的模板；与计划一同进入健康档案备份 */
   templates?: TrainingTemplate[]
+  /** 用户确认保存过的自定义动作；随健康档案备份 */
+  exerciseTags?: TrainingExerciseTag[]
+}
+
+/** 可重复选择、可供 AI 匹配的个人动作标签 */
+export interface TrainingExerciseTag {
+  id: string
+  name: string
+  kind: TrainingKind
+  muscle: string
 }
 
 /** 可复用训练内容，不包含某次训练的日期、时间、感受或备注 */

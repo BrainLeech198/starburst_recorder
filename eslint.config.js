@@ -10,7 +10,7 @@ export default [
   // site/ 是独立静态官网（普通浏览器脚本，不走 App 构建），同样不在 lint 范围里
   // 根目录与 worker 子目录的 .wrangler 是 Wrangler 临时打包产物，不进 git 也不参与检查
   {
-    ignores: ['node_modules', 'android', 'src-tauri', '.local', '.wrangler', 'site', 'worker/**/.wrangler'],
+    ignores: ['node_modules', 'android', 'src-tauri', '.local', '**/.local/**', '.wrangler', 'site', 'worker/**/.wrangler'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

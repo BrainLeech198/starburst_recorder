@@ -81,7 +81,7 @@
 | 7.1-F | 称重史硬裁 120 条且无回收站；天气没温度、无自动定位、历史回查约 90 天 | `src/core/db/normalize.ts:281`、`src/features/diary/weatherQuery.ts:17/64` | S |
 | 7.1-G | **安卓 Health Connect 导入标着"实验"却从未真机验证**，窗口只取近 30 天 | `src/features/health/deviceHealth.ts:13` | M（真机） |
 | 7.1-H | 首页日历卡文案仍写"待设计"，而日历 0.11.0 已上线；悬浮球注释也还写着"占位" | `src/shared/i18n/messages/zh.ts:14`、`src/app/layout/AppShell.tsx:247` | S |
-| 7.1-I | 训练缺动作库自定义与负荷趋势 / PR / 组间计时（TRAINING-MODULE 里是刻意不做的，要不要翻案得先定） | `docs/TRAINING-MODULE.md` §2.2 | M |
+| 7.1-I | 训练动作标签：个人动作库、AI 复用和稳定 ID 追踪 | 2026-12-07 已按用户指示实施；负荷趋势 / PR / 组间计时仍未做 | M |
 
 > 注意：全局搜索正在被另一路改动从 4 类扩到 10 类（`src/core/db/store.ts` 的 `SearchResults`、新增 `src/core/search/match.ts`），
 > 上面 7.1-C 等那批改动落地后要对一遍，别重复做。
@@ -116,7 +116,7 @@
 ### 7.4 需要用户拍板 / 明确不做
 
 - **全局快捷键**：外部调研建议加，但 [PROJECT-NOTES.md](PROJECT-NOTES.md) §5「桌面托盘常驻」记着当初明确要求"**不要全局快捷键，不能影响其它软件**"。要翻案由用户定，AI 不自行推翻。
-- **训练的动作库自定义 / 负荷趋势**：TRAINING-MODULE 里是刻意划出的边界（不做），翻不翻案先定方向再动手。
+- **训练负荷趋势 / PR / 组间计时**：暂不做；个人动作库与稳定动作标签已按 2026-12-07 的用户指示完成，边界与验收见 [TRAINING-EXPERIENCE.md](TRAINING-EXPERIENCE.md) §18。
 - **双向家庭共享（账号 + 服务器）**：顺序仍是 APK → 健康 → 账户，当前不做（§4 已定）。
 - **首页简化（长辈关怀的信息密度收缩）**：已于 2026-11-04 落地。长辈关怀首页突出日记、健康、收支、日历四个大入口，二维码接收保留为次级入口；字体缩放可独立启用。
 

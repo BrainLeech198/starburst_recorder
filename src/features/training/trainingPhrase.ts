@@ -3,7 +3,7 @@
  *
  * 提示词与解析都是纯函数，请求走 aiClient；解析结果先回填到表单里让用户改，确认后才落库。
  */
-import type { HealthTraining, TrainingKind } from '@/core/db/schema'
+import type { HealthTraining, TrainingExerciseTag, TrainingKind } from '@/core/db/schema'
 import { pickExercises } from '@/core/db/normalize'
 import { newCode, newId } from '@/core/utils/id'
 import { isDateKey, todayKey } from '@/core/utils/dateKey'
@@ -12,6 +12,7 @@ import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 import { canonicalizeExercises } from './exerciseLibrary'
+import { exerciseTagOf } from './exerciseTags'
 
 export interface PhraseResult {
   ok: boolean
@@ -22,7 +23,16 @@ export interface PhraseResult {
 const KINDS: TrainingKind[] = ['strength', 'cardio', 'mobility', 'sport', 'other']
 const MUSCLES = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'fullBody', 'cardio', 'other']
 
-export function buildPhrasePrompt(today: string): { system: string; user: string } {
+export function buildPhrasePrompt(
+  today: string,
+  exerciseTags: TrainingExerciseTag[] = [],
+): { system: string; user: string } {
+  const personalActions = exerciseTags.slice(-100).map(({ id, name, kind, muscle }) => ({
+    id,
+    name,
+    kind,
+    muscle,
+  }))
   return {
     system: `你在帮用户把一句话记成一次训练。只做一件事：拆出动作、组数和数字。
 
@@ -32,6 +42,8 @@ export function buildPhrasePrompt(today: string): { system: string; user: string
 - kind 只能是：strength（力量）、cardio（有氧）、mobility（拉伸）、sport（球类）、other（其他）
 - muscle 只能是：${MUSCLES.join(' / ')}
 - 每个动作：{"name":"卧推","kind":"strength","muscle":"chest","sets":[{"reps":8,"weightKg":40,"durationSec":null,"restSec":null,"rpe":null}],"durationMin":null,"distanceKm":null,"note":""}
+- 用户已有的个人动作库和历史自定义动作候选（只在动作确实相同时复用；命中时照抄 name、kind、muscle 和 id 到 tagId）：${JSON.stringify(personalActions)}
+- 不属于个人动作库的动作，tagId 填 null；不要把不同动作合并，也不要自行编造 tagId
 - 动作名尽量用常见标准叫法（卧推 / 上斜卧推 / 深蹲 / 硬拉 / 引体向上 / 划船 / 高位下拉 / 推举 / 弯举 / 跑步 / 骑行 等），别自造修饰词；同一动作用户历史都记标准名，方便对比进步
 - 「3 组 8/8/6」要拆成三组，reps 分别是 8、8、6
 - 「3 组 12 次 40kg」拆成三组，每组 reps 12、weightKg 40
@@ -42,7 +54,7 @@ export function buildPhrasePrompt(today: string): { system: string; user: string
 - 只输出一个 JSON 对象，不要代码块、不要解释、不要开场白
 
 格式：
-{"dateKey":"${today}","time":"","kind":"strength","title":"","exercises":[...],"durationMin":null,"kcalBurned":null,"feeling":null,"note":""}`,
+{"dateKey":"${today}","time":"","kind":"strength","title":"","exercises":[{"name":"卧推","tagId":null,"kind":"strength","muscle":"chest","sets":[],"durationMin":null,"distanceKm":null,"note":""}],"durationMin":null,"kcalBurned":null,"feeling":null,"note":""}`,
     user: '',
   }
 }
@@ -61,7 +73,11 @@ function nullablePositive(value: unknown, max: number): number | null {
     : null
 }
 
-export function parseTrainingPhrase(reply: string, today = todayKey()): PhraseResult {
+export function parseTrainingPhrase(
+  reply: string,
+  today = todayKey(),
+  exerciseTags: TrainingExerciseTag[] = [],
+): PhraseResult {
   const json = stripFence(reply).match(/\{[\s\S]*\}/)?.[0]
   if (!json) return { ok: false, errorKey: 'training.phraseEmpty' }
 
@@ -72,7 +88,24 @@ export function parseTrainingPhrase(reply: string, today = todayKey()): PhraseRe
     return { ok: false, errorKey: 'training.phraseEmpty' }
   }
 
-  const exercises = canonicalizeExercises(pickExercises(data.exercises))
+  const exercises = pickExercises(data.exercises).map((exercise) => {
+    const suggested = exercise.tagId
+      ? exerciseTags.find((tag) => tag.id === exercise.tagId)
+      : undefined
+    const matched = suggested ?? exerciseTagOf(exercise.name, exerciseTags)
+    if (matched) {
+      return {
+        ...exercise,
+        name: matched.name,
+        kind: matched.kind,
+        muscle: matched.muscle,
+        tagId: matched.id,
+      }
+    }
+    const withoutTag = { ...exercise }
+    delete withoutTag.tagId
+    return canonicalizeExercises([withoutTag])[0]
+  })
   if (exercises.length === 0) return { ok: false, errorKey: 'training.phraseEmpty' }
 
   const kind = KINDS.includes(data.kind as TrainingKind) ? (data.kind as TrainingKind) : 'other'
@@ -111,8 +144,9 @@ export async function analyzeTrainingPhrase(
   config: AiConfig,
   phrase: string,
   today = todayKey(),
+  exerciseTags: TrainingExerciseTag[] = [],
 ): Promise<PhraseAnalysis> {
-  const prompt = buildPhrasePrompt(today)
+  const prompt = buildPhrasePrompt(today, exerciseTags)
   const result = await chat({
     baseUrl: config.baseUrl.trim(),
     apiKey: config.apiKey.trim(),
@@ -128,7 +162,7 @@ export async function analyzeTrainingPhrase(
     return { ok: false, training: null, error: explainFailure(result, config.baseUrl) }
   }
 
-  const parsed = parseTrainingPhrase(pickReply(result.body), today)
+  const parsed = parseTrainingPhrase(pickReply(result.body), today, exerciseTags)
   if (!parsed.ok || !parsed.training) {
     return {
       ok: false,

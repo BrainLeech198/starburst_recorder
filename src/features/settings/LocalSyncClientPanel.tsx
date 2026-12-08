@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import SettingCard, { SettingGroup } from '@/shared/ui/SettingCard'
 import { OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { useI18n } from '@/shared/i18n/context'
+import { scanQrCode } from '@/platform/scanCode'
 import {
   getAndroidLocalServerTrust,
   pickAndroidLocalServerRoot,
@@ -38,6 +39,7 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
   const [trusted, setTrusted] = useState<{ origin: string; fingerprint: string } | null>(null)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<'certificate' | 'trust' | null>(null)
+  const [addressError, setAddressError] = useState(false)
 
   const originInput = originDraft ?? (selection?.kind === 'local' ? selection.origin : '')
   const normalizedOrigin = useMemo(() => {
@@ -86,6 +88,26 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
       setExpectedFingerprint('')
     } catch {
       setError('certificate')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function scanServerAddress() {
+    if (!canUseLocal || working || disabled) return
+    setWorking(true)
+    setAddressError(false)
+    try {
+      const scanned = await scanQrCode()
+      if (!scanned) return
+      const origin = normalizeLocalPairingServiceOrigin(scanned)
+      setOriginDraft(origin)
+      setSelectedCertificate(null)
+      setExpectedFingerprint('')
+      setTrusted(null)
+      setError(null)
+    } catch {
+      setAddressError(true)
     } finally {
       setWorking(false)
     }
@@ -171,11 +193,19 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
                 setExpectedFingerprint('')
                 setTrusted(null)
                 setError(null)
+                setAddressError(false)
               }}
               placeholder="https://192.168.1.20:48375"
               className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg"
             />
+            <button
+              type="button"
+              disabled={disabled || working}
+              onClick={() => void scanServerAddress()}
+              className={`${OUTLINE_BUTTON} mt-2`}
+            >{working ? t('localServer.loading') : t('localServer.clientScanAddress')}</button>
             <p className="mt-1 text-xs text-muted">{t('localServer.clientOriginHint')}</p>
+            {addressError && <p role="alert" className="mt-2 text-xs text-danger">{t('localServer.clientScanAddressError')}</p>}
             {originInput.trim() && !normalizedOrigin && (
               <p role="alert" className="mt-2 text-xs text-danger">{t('localServer.clientInvalidOrigin')}</p>
             )}

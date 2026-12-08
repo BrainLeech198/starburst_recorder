@@ -320,10 +320,11 @@ describe('备份读写的兼容口径', () => {
       ...emptyProfile(),
       trainingPlan: {
         enabled: false, weeklyDays: [], time: '20:00', nudgeAfterDays: 3,
+        exerciseTags: [{ id: 'tag-pushup', name: '窄距俯卧撑', kind: 'strength', muscle: 'chest' }],
         templates: [{
           id: 'template-push', name: '推日', kind: 'strength', title: '推', durationMin: null,
           exercises: [{
-            id: 'ex1', name: '俯卧撑', kind: 'strength', muscle: 'chest',
+            id: 'ex1', tagId: 'tag-pushup', name: '窄距俯卧撑', kind: 'strength', muscle: 'chest',
             sets: [{ reps: 10, weightKg: null, durationSec: null, restSec: null, rpe: null }],
             durationMin: null, distanceKm: null, note: '',
           }],
@@ -334,6 +335,8 @@ describe('备份读写的兼容口径', () => {
     const read = readBackup(file.content)
     expect(read.ok).toBe(true)
     expect(read.payload.profile?.trainingPlan?.templates).toEqual(payload.profile.trainingPlan?.templates)
+    expect(read.payload.profile?.trainingPlan?.exerciseTags).toEqual(payload.profile.trainingPlan?.exerciseTags)
+    expect(read.payload.profile?.trainingPlan?.templates?.[0].exercises[0].tagId).toBe('tag-pushup')
 
     const broken = JSON.parse(file.content) as { sections: { health: { profile: Record<string, unknown> } } }
     const plan = broken.sections.health.profile.trainingPlan as Record<string, unknown>
@@ -505,6 +508,7 @@ describe('备份读写的兼容口径', () => {
         exercises: [
           {
             id: 'x1',
+            tagId: 'tag-battle-rope',
             name: '卧推',
             kind: 'strength',
             muscle: 'chest',
@@ -542,6 +546,7 @@ describe('备份读写的兼容口径', () => {
     expect(read.payload.trainings[0].exercises[0].sets).toEqual([
       { reps: 8, weightKg: 60, durationSec: null, restSec: 90, rpe: 8 },
     ])
+    expect(read.payload.trainings[0].exercises[0].tagId).toBe('tag-battle-rope')
 
     const legacyRaw = JSON.parse(buildBackup(payload).content) as {
       sections: { health: Record<string, unknown>; training?: Record<string, unknown> }

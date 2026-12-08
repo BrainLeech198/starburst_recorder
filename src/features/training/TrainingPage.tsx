@@ -105,8 +105,10 @@ export default function TrainingPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const dateParam = searchParams.get('date')
   const dayKey = isDateKey(dateParam) ? dateParam : todayKey()
+  const [form, setForm] = useState<{ training: HealthTraining | null; copied?: boolean } | null>(null)
 
   const profile = useLiveQuery(() => healthProfile(), [])
+  const exerciseTags = planOfProfile(profile).exerciseTags ?? []
   const dayTrainings = useLiveQuery(() => trainingOfDay(dayKey), [dayKey])
   const range = weekRange(dayKey)
   const fortnight = useLiveQuery(
@@ -117,8 +119,11 @@ export default function TrainingPage() {
     () => trainingsBetween(shiftDay(dayKey, -29), dayKey),
     [dayKey],
   )
+  const trainingHistory = useLiveQuery(
+    () => form ? trainingsBetween('0001-01-01', dayKey) : Promise.resolve([]),
+    [form !== null, dayKey],
+  )
 
-  const [form, setForm] = useState<{ training: HealthTraining | null; copied?: boolean } | null>(null)
   const [detail, setDetail] = useState<HealthTraining | null>(null)
   const [postcardTraining, setPostcardTraining] = useState<HealthTraining | null>(null)
   const [pendingDelete, setPendingDelete] = useState<HealthTraining | null>(null)
@@ -215,7 +220,7 @@ export default function TrainingPage() {
   }
 
   function handleTrainingSaved(saved: HealthTraining, updated: boolean) {
-    const comparison = compareTrainingWithHistory(saved, monthTrainings ?? [])[0]
+    const comparison = compareTrainingWithHistory(saved, monthTrainings ?? [], exerciseTags)[0]
     const oldReps = comparison?.previousMaxReps
     const newReps = comparison?.currentMaxReps
     const oldLoad = comparison?.previousMaxLoadKg
@@ -503,7 +508,9 @@ export default function TrainingPage() {
         </section>
       )}
 
-      {!batch.active && <TrainingProgressPanel trainings={monthTrainings ?? []} />}
+      {!batch.active && (
+        <TrainingProgressPanel trainings={monthTrainings ?? []} exerciseTags={exerciseTags} />
+      )}
 
       {batch.active ? (
         <>
@@ -603,6 +610,7 @@ export default function TrainingPage() {
           dateKey={dayKey}
           training={form.training}
           copied={form.copied}
+          trainingHistory={trainingHistory ?? []}
           onSaved={handleTrainingSaved}
           onClose={() => {
             setForm(null)

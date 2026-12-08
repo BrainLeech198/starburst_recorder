@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { HealthTraining } from '@/core/db/schema'
+import type { HealthTraining, TrainingExerciseTag } from '@/core/db/schema'
 import { formatDate } from '@/core/utils/dateKey'
 import { useI18n } from '@/shared/i18n/context'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
@@ -9,12 +9,17 @@ const MUSCLES = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'fullBody
 
 export default function TrainingProgressPanel({
   trainings,
+  exerciseTags = [],
 }: {
   trainings: HealthTraining[]
+  exerciseTags?: TrainingExerciseTag[]
 }) {
   const { t } = useI18n()
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({})
-  const progress = exerciseProgressOf(trainings)
+  const [showAll, setShowAll] = useState(false)
+  const progress = exerciseProgressOf(trainings, exerciseTags)
+  const visibleProgress = showAll ? progress : progress.slice(0, 3)
+  const hiddenCount = Math.max(0, progress.length - visibleProgress.length)
   const counts: Record<string, number> = {}
   for (const training of trainings) {
     if (training.deletedAt !== null) continue
@@ -25,15 +30,22 @@ export default function TrainingProgressPanel({
 
   return (
     <section className="mt-3 rounded-2xl border border-line bg-surface p-4">
-      <h2 className="m-0 text-sm font-medium text-fg">{t('training.progressTitle')}</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="m-0 text-sm font-medium text-fg">{t('training.progressTitle')}</h2>
+        {progress.length > 0 && (
+          <span className="shrink-0 rounded-full bg-surface-2 px-2 py-1 text-[11px] text-muted">
+            {t('training.exerciseCount', { n: progress.length })}
+          </span>
+        )}
+      </div>
       <p className="m-0 mt-1 text-xs text-muted">{t('training.progressRange', { n: 30 })}</p>
 
       <div className="mt-3">
         <h3 className="m-0 text-xs font-medium text-fg">{t('training.coverageTitle')}</h3>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {MUSCLES.map((muscle) => (
+          {MUSCLES.filter((muscle) => (counts[muscle] ?? 0) > 0).map((muscle) => (
             <span key={muscle} className="rounded-full bg-surface-2 px-2 py-1 text-[11px] text-muted">
-              {t(`training.muscle.${muscle}` as MessageKey)} {counts[muscle] ?? 0}
+              {t(`training.muscle.${muscle}` as MessageKey)} {counts[muscle]}
             </span>
           ))}
           {(counts.other ?? 0) > 0 && (
@@ -44,10 +56,10 @@ export default function TrainingProgressPanel({
         </div>
       </div>
 
-      <div className="mt-4 space-y-3">
+      <div className="mt-4 space-y-2">
         {progress.length === 0 ? (
           <p className="m-0 py-3 text-center text-xs text-muted">{t('training.progressEmpty')}</p>
-        ) : progress.map((item) => {
+        ) : visibleProgress.map((item) => {
           const reps = item.points.map((point) => point.reps).filter((value): value is number => value !== null)
           const maxReps = reps.length ? Math.max(...reps) : null
           const loads = item.points.map((point) => point.loadKg).filter((value): value is number => value !== null)
@@ -61,16 +73,18 @@ export default function TrainingProgressPanel({
             return `${x},${y}`
           })
           return (
-            <article key={item.name} className="rounded-xl border border-line p-3">
-              <div className="flex items-start justify-between gap-2">
+            <details key={item.name} className="group rounded-xl border border-line px-3 py-2">
+              <summary className="cursor-pointer">
                 <div className="min-w-0">
-                  <h3 className="m-0 truncate text-sm font-medium text-fg">{item.name}</h3>
-                  <p className="m-0 mt-1 text-[11px] text-muted">
-                    {t('training.maxReps')}: {maxReps ?? '—'} · {t('training.maxLoad')}: {maxLoad === null ? t('training.volumeUnavailable') : `${maxLoad} kg`}
+                  <span className="inline-flex max-w-full truncate rounded-full bg-brand/10 px-2.5 py-1 text-sm font-medium text-brand">
+                    {item.name}
+                  </span>
+                  <p className="m-0 mt-1 break-words text-[11px] text-muted">
+                    {t('training.maxReps')}: {maxReps ?? '—'} · {t('training.maxLoad')}:{' '}
+                    {maxLoad === null ? t('training.volumeUnavailable') : `${maxLoad} kg`}
                   </p>
                 </div>
-                <span className="shrink-0 text-[11px] text-muted">{item.points.length}</span>
-              </div>
+              </summary>
               {coordinates.length > 1 && (
                 <svg viewBox="0 0 100 34" role="img" aria-label={t('training.progressTitle')} className="mt-2 h-12 w-full">
                   <polyline points={coordinates.join(' ')} fill="none" stroke="currentColor" strokeWidth="2" className="text-brand" />
@@ -95,10 +109,29 @@ export default function TrainingProgressPanel({
                   </button>
                 </div>
               )}
-            </article>
+            </details>
           )
         })}
       </div>
+
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="mt-2 w-full rounded-lg border border-line py-2 text-xs text-muted transition-colors hover:text-fg"
+        >
+          {t('training.progressMore', { n: hiddenCount })}
+        </button>
+      )}
+      {showAll && progress.length > 3 && (
+        <button
+          type="button"
+          onClick={() => setShowAll(false)}
+          className="mt-2 w-full rounded-lg py-2 text-xs text-muted transition-colors hover:text-fg"
+        >
+          {t('training.progressLess')}
+        </button>
+      )}
     </section>
   )
 }

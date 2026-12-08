@@ -1,4 +1,27 @@
-本地优先的个人记录工具，内置 AI：随手记一句今天，AI 会把它整理成一篇完整的日记。不用注册、没有云端，每一条记录都留在这台设备上。AI 用的是你自己准备的模型和 Key。
+本地优先的个人记录工具，内置 AI：记录默认保存在本机，无需注册；云同步尚未开放。AI 使用你自己准备的模型和 Key。
+
+## 0.26.0 · 2026-12-08
+
+训练记录可以保存模板、复用上一场并查看动作进步；安卓备份导出会显示文件写入进度。Windows 局域网服务器新增连接二维码和地址复制，Android 可扫码填入服务器地址。
+
+### 新增
+
+- **训练模板和动作进步**：保存常用训练后可以再次套用；查看近 30 天动作趋势和与上次的比较。自定义动作可以建立个人标签，旧记录也能接续到对应动作。
+- **复用训练记录**：从最近训练快速开始，减少重复填写动作和组数。
+- **局域网连接快捷操作**：Windows 服务器页按地址显示二维码并提供复制，Android 扫码后自动填入地址；证书指纹核对和一次性配对仍需完成。
+
+### 改进
+
+- **安卓备份导出进度**：选择保存位置后，可以看到备份文件的写入大小；完成、取消或失败都会给出结果。ZIP 格式不变，旧版 JSON 仍可导入。
+
+### 当前限制
+
+- **同步功能仍在验收**：局域网同步需要两台设备完成配对、上传和恢复验证，不能作为唯一备份。官方云服务尚未开放；记录不会自动上传到官方云端。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.26.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0-setup.exe)
+- Android 10 以上：[starburst-recorder-0.26.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0.apk)
 
 ## 0.25.1 · 2026-12-05
 

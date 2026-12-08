@@ -6,6 +6,7 @@ import { Icon } from '@/shared/ui/icons'
 import { useToast } from '@/app/providers/ToastProvider'
 import { useI18n } from '@/shared/i18n/context'
 import { INPUT } from '@/shared/ui/inputStyles'
+import { copyTextToClipboard } from '@/platform/clipboard'
 import { describeSave, saveBinaryFile, saveTextFile } from '@/platform/saveFile'
 import { encryptText } from '@/features/settings/secretBox'
 import type { AiModel } from './aiConfig'
@@ -35,26 +36,6 @@ async function svgToPng(svg: string): Promise<Uint8Array> {
   } finally {
     URL.revokeObjectURL(url)
   }
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // Fall through to the legacy clipboard path.
-  }
-  const area = document.createElement('textarea')
-  area.value = text
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  document.body.appendChild(area)
-  area.select()
-  const ok = document.execCommand('copy')
-  document.body.removeChild(area)
-  return ok
 }
 
 function safeName(value: string): string {
@@ -138,7 +119,7 @@ export default function AiModelShareDialog({
   }
 
   async function handleCopy() {
-    const ok = await copyText(code)
+    const ok = await copyTextToClipboard(code)
     showToast({ message: t(ok ? 'share.copied' : 'share.copyFailed') })
   }
 
@@ -201,7 +182,7 @@ export default function AiModelShareDialog({
       {error && <p role="alert" className="m-0 mt-2 text-xs text-danger">{error}</p>}
 
       {qr?.kind === 'ready' && (
-        <div className="mt-3 mx-auto w-full max-w-[240px] [&_svg]:h-auto [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: qr.svg }} />
+        <div className="mt-3 mx-auto w-full max-w-[280px] [&_svg]:h-auto [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: qr.svg }} />
       )}
       {qr?.kind === 'tooLarge' && <p className="m-0 mt-3 text-xs text-muted">{t('share.qrTooLarge')}</p>}
       {code && (
@@ -210,6 +191,7 @@ export default function AiModelShareDialog({
           value={code}
           readOnly
           rows={4}
+          onFocus={(event) => event.currentTarget.select()}
           className={`${INPUT} mt-3 font-mono text-[11px]`}
         />
       )}

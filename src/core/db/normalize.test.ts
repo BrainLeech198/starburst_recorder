@@ -132,14 +132,21 @@ describe('训练计划档案', () => {
       weeklyDays: [1],
       time: '20:00',
       nudgeAfterDays: 3,
+      exerciseTags: [
+        { id: 'tag-1', name: '战绳', kind: 'sport', muscle: 'fullBody' },
+        { id: 'tag-2', name: ' 战绳 ', kind: 'other', muscle: 'other' },
+        { id: '', name: '坏标签', kind: 'strength', muscle: 'arms' },
+      ],
       templates: [
-        { id: 't1', name: ' 推日 ', kind: 'strength', exercises: [{ id: 'e1', name: '俯卧撑' }] },
+        { id: 't1', name: ' 推日 ', kind: 'strength', exercises: [{ id: 'e1', tagId: 'tag-1', name: '俯卧撑' }] },
         { id: 't2', name: '空模板', exercises: [] },
         { id: '', name: '无 id', exercises: [{ id: 'e2', name: '深蹲' }] },
       ],
     })
     expect(plan?.templates).toHaveLength(1)
     expect(plan?.templates?.[0]).toMatchObject({ id: 't1', name: '推日', kind: 'strength' })
+    expect(plan?.templates?.[0].exercises[0].tagId).toBe('tag-1')
+    expect(plan?.exerciseTags).toEqual([{ id: 'tag-1', name: '战绳', kind: 'sport', muscle: 'fullBody' }])
     expect(pickTrainingPlan({ enabled: false, weeklyDays: [], templates: [{ id: 't3', name: '短跑', durationMin: 20 }] })?.templates).toMatchObject([
       { id: 't3', name: '短跑', durationMin: 20 },
     ])
@@ -356,6 +363,15 @@ describe('收支行：旧数据按支出读，金额收回正数', () => {
 
   it('训练没有明确时刻时保持为空', () => {
     expect(pickTraining({ id: 't1', dateKey: '2026-10-31' })?.time).toBe('')
+  })
+
+  it('动作标签 ID 可选，保留新记录标识并兼容旧记录', () => {
+    expect(pickTraining({
+      id: 't1', dateKey: '2026-10-31', exercises: [{ id: 'e1', name: '战绳', tagId: 'tag-rope' }],
+    })?.exercises[0].tagId).toBe('tag-rope')
+    expect(pickTraining({
+      id: 't2', dateKey: '2026-10-31', exercises: [{ id: 'e2', name: '旧动作' }],
+    })?.exercises[0].tagId).toBeUndefined()
   })
 
   it('只认 income，其余都算支出；金额统一取绝对值', () => {

@@ -1,3 +1,26 @@
+## 0.26.0 · 2026-12-08
+
+Training adds reusable templates, recent-workout copies, and 30-day exercise progress. Android backup export shows file-writing progress. The Windows LAN server now displays connection QR codes and copyable addresses for Android clients.
+
+### New
+
+- **Training templates and progress** — save common workouts, reuse movements and sets, review 30-day exercise trends, and compare with the previous session. Personal movement tags keep older records linked to the same exercise.
+- **Reuse a recent workout** — start with the last session and edit it before saving.
+- **Quick LAN connection** — Windows shows a QR code for each server address and lets you copy it. Android scanning fills in the address; certificate fingerprint verification and one-time pairing are still required.
+
+### Improved
+
+- **Android backup progress** — after you choose a save location, the app shows the written file size and reports completion, cancellation, or failure. ZIP remains the default, and older JSON backups are still importable.
+
+### Availability
+
+- **Sync is still being validated** — LAN pairing, upload, and restore need two-device verification, so do not rely on it as your only backup. The official cloud service is not open; records are not automatically uploaded there.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.26.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0-setup.exe)
+- Android 10+: [starburst-recorder-0.26.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.0/starburst-recorder-0.26.0.apk)
+
 ## 0.25.1 · 2026-12-05
 
 Creating a diary, opening searched notes, setting weekly schedules, and using the floating assistant now behave more predictably.

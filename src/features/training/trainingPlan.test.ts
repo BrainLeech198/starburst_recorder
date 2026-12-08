@@ -72,7 +72,14 @@ describe('设置兜底', () => {
   it('坏的周几与时刻被清掉', () => {
     expect(
       normalizePlan({ enabled: true, weeklyDays: [0, 1, 8, 1], time: '25:00', nudgeAfterDays: 99 }),
-    ).toEqual({ enabled: true, weeklyDays: [1], time: '20:00', nudgeAfterDays: 3, templates: [] })
+    ).toEqual({
+      enabled: true,
+      weeklyDays: [1],
+      time: '20:00',
+      nudgeAfterDays: 3,
+      templates: [],
+      exerciseTags: [],
+    })
   })
 
   it('Capacitor 的 weekday 从周日算起', () => {

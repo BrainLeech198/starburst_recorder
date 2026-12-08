@@ -347,12 +347,19 @@ function LegacyCard() {
   )
 }
 
+function formatExportProgress(bytes: number) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.floor(bytes / 1024))} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 /** 一块数据的勾选项：左边方框，右边名字 + 数量 */
 function SectionPicker({
   title,
   description,
   payload,
   selected,
+  busy = false,
+  feedback = null,
   onToggle,
   onCancel,
   onConfirm,
@@ -364,6 +371,8 @@ function SectionPicker({
   description: string
   payload: BackupPayload
   selected: Set<BackupSection>
+  busy?: boolean
+  feedback?: OperationFeedback | null
   onToggle: (section: BackupSection) => void
   onCancel: () => void
   onConfirm: () => void
@@ -419,10 +428,11 @@ function SectionPicker({
     <Modal
       size="sm"
       label={title}
-      onClose={onCancel}
+      onClose={busy ? undefined : onCancel}
     >
       <p className="m-0 text-sm text-fg">{title}</p>
       <p className="m-0 mt-1 text-xs text-muted">{description}</p>
+      {feedback && <OperationFeedbackNote feedback={feedback} />}
 
       <div className="mt-3 space-y-2">
         {rows.map((row) => {
@@ -435,7 +445,7 @@ function SectionPicker({
               type="button"
               role="checkbox"
               aria-checked={checked && !empty}
-              disabled={empty}
+              disabled={empty || busy}
               onClick={() => onToggle(row.section)}
               className={`flex w-full items-start gap-2 rounded-lg border p-2 text-left transition-colors ${
                 empty
@@ -468,12 +478,12 @@ function SectionPicker({
       {hint && <p className="m-0 mt-2 text-xs text-danger">{hint}</p>}
 
       <div className="mt-3 flex gap-2">
-        <button type="button" onClick={onCancel} className={`${OUTLINE_BUTTON} flex-1`}>
+        <button type="button" onClick={onCancel} disabled={busy} className={`${OUTLINE_BUTTON} flex-1`}>
           {t('common.cancel')}
         </button>
         <button
           type="button"
-          disabled={selected.size === 0}
+          disabled={busy || selected.size === 0}
           onClick={onConfirm}
           className={`${SOLID_BUTTON} flex-1`}
         >
@@ -654,6 +664,7 @@ export default function DataPage() {
   const navigate = useNavigate()
   const trayAction = (location.state as { trayAction?: unknown } | null)?.trayAction
   const fileRef = useRef<HTMLInputElement>(null)
+  const exportRunningRef = useRef(false)
   /** 点的是「融合」还是「替换」；文件选择框是同一个，用 ref 带过去 */
   const pickModeRef = useRef<ImportMode>('merge')
   const counts = useLiveQuery(() => totals(), [])
@@ -783,7 +794,8 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
   }
 
   async function runExport(passphrase: string) {
-    if (!exportData || exportSelected.size === 0) return
+    if (!exportData || exportSelected.size === 0 || exportRunningRef.current) return
+    exportRunningRef.current = true
     setSecretMode(null)
     setBusy(true)
     setBackupFeedback({ kind: 'progress', message: t('data.exportPreparing') })
@@ -815,7 +827,12 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
       } else {
         file = buildBackupZip(payload, t('data.backupFileBase'), sections)
       }
-      const outcome = await saveBinaryStreamFile(file)
+      const outcome = await saveBinaryStreamFile(file, (writtenBytes) => {
+        setBackupFeedback({
+          kind: 'progress',
+          message: t('data.exportWriting', { size: formatExportProgress(writtenBytes) }),
+        })
+      })
       const detail = t('data.savedSections', {
         detail: describePayload(exportData, exportSelected, t),
       })
@@ -836,6 +853,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
         }),
       })
     } finally {
+      exportRunningRef.current = false
       setBusy(false)
     }
   }
@@ -1671,6 +1689,8 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
           description={t('data.exportRangeDesc')}
           payload={exportData}
           selected={exportSelected}
+          busy={busy}
+          feedback={backupFeedback}
           onToggle={(section) => setExportSelected(toggleIn(exportSelected, section))}
           onCancel={() => {
             setExportData(null)

@@ -164,16 +164,27 @@ export async function saveBinaryFile(file: BinaryFile): Promise<SaveOutcome> {
  * 保存流式二进制文件。安卓每次只把一小块 Base64 送过 Capacitor 桥；
  * 浏览器把分块交给 Blob，避免再造一份完整 Uint8Array。
  */
-export async function saveBinaryStreamFile(file: BinaryStreamFile): Promise<SaveOutcome> {
+export async function saveBinaryStreamFile(
+  file: BinaryStreamFile,
+  onProgress?: (writtenBytes: number) => void,
+): Promise<SaveOutcome> {
   if (inAndroidShell()) {
     const begun = await nativeSave.begin({ filename: file.filename, mime: file.mime })
     if (begun.canceled || begun.token === undefined) return { kind: 'canceled' }
+    let writtenBytes = 0
+    let lastReportedBytes = 0
     try {
       for await (const chunk of file.chunks) {
         for (const piece of base64Chunks(chunk)) {
           await nativeSave.chunk({ token: begun.token, data: piece })
         }
+        writtenBytes += chunk.byteLength
+        if (writtenBytes - lastReportedBytes >= 1024 * 1024) {
+          lastReportedBytes = writtenBytes
+          onProgress?.(writtenBytes)
+        }
       }
+      if (writtenBytes > lastReportedBytes) onProgress?.(writtenBytes)
       const done = await nativeSave.end({ token: begun.token })
       return done.saved ? { kind: 'saved' } : { kind: 'canceled' }
     } catch (error) {
