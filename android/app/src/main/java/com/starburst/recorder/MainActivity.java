@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SaveFilePlugin.class);
         registerPlugin(CloudCredentialPlugin.class);
         registerPlugin(LocalServerTrustPlugin.class);
+        registerPlugin(LocalServerHttpPlugin.class);
         registerPlugin(UpdatePlugin.class);
         registerPlugin(CachePlugin.class);
         registerPlugin(ScheduleReminderPlugin.class);

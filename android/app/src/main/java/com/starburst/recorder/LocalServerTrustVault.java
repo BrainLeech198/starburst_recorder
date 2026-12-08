@@ -127,7 +127,7 @@ final class LocalServerTrustVault {
         }
     }
 
-    private static String normalizeOrigin(String value) throws GeneralSecurityException {
+    static String normalizeOrigin(String value) throws GeneralSecurityException {
         if (value == null || value.isEmpty() || value.length() > 128) {
             throw new GeneralSecurityException("LOCAL_SERVER_ORIGIN_INVALID");
         }
