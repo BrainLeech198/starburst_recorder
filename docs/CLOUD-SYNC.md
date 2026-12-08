@@ -1,9 +1,9 @@
 # 云同步服务（Cloudflare）开发与运行规范
 
-> 状态：本地 Worker 支持邮箱/手机号 OTP 模拟、可选身份绑定、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。完整快照列表与清单携带其 sourceEpoch/revision。副设备首次接入会校验最新同代次快照并与本机数据合并；已有游标时按有界增量同步。两种路径都逐条处理同键分支、应用前导出本机 ZIP 并确认、成功后记录精确游标；也支持“同步后成为主源”。本机成为主源后由现有自动推送流程上传修改。冲突选项出现前不读取整份本机数据，应用前会复核冲突相关的本机修改，待同步队列达到扫描上限时暂停。Worker 已加入 SMTP 隐式 TLS/STARTTLS 邮件发送器、远端邮箱 OTP 代码路径和 D1 每日 50 封（北京时间）硬上限。2026-12-07 曾单独验证网易 SMTP 单封投递，用户确认邮件送达其 163 邮箱。其后使用 `wrangler dev --remote` 和仅认证接口的一次性 harness，对独立 APAC D1 完成远端 OTP 邮件发送、验证码校验、会话查询、设备登记、登出及撤销后拒绝旧会话；六张认证表在测试前后均为 0 行。该次开发会话只绑定隔离测试 D1，监听本机回环地址，未配置 Worker 路由或预览 URL；预览基础区中的三把随机 HMAC 密钥已移除，生产 SMTP Secrets 保留，生产 Worker 仍为 `CLOUD_SYNC_MODE=disabled`。没有上传日记或其他真实用户数据。此冒烟不等于正式 Preview 部署或云同步正式开放。备用路径（自有域名 + 邮件服务商、Cloudflare Email Service 或维持本地）已记录。短信、B2 账户与生产 Cron 尚未配置，真实用户数据不得进入当前试点。
-> 更新：2026-12-07
+> 状态：本地 Worker 支持邮箱/手机号 OTP 模拟、可选身份绑定、设备/主源接口、revision 条件上传、七槽轮换、30 天回收站、完整快照与独立增量 ZIP 批次上传/索引/流式下载；增量断档会要求完整快照。完整快照列表与清单携带其 sourceEpoch/revision。副设备首次接入会校验最新同代次快照并与本机数据合并；已有游标时按有界增量同步。两种路径都逐条处理同键分支、应用前导出本机 ZIP 并确认、成功后记录精确游标；也支持“同步后成为主源”。本机成为主源后由现有自动推送流程上传修改。冲突选项出现前不读取整份本机数据，应用前会复核冲突相关的本机修改，待同步队列达到扫描上限时暂停。Worker 已加入 SMTP 隐式 TLS/STARTTLS 邮件发送器、远端邮箱 OTP 代码路径和 D1 每日 50 封（北京时间）硬上限。2026-12-07 曾单独验证网易 SMTP 单封投递，用户确认邮件送达其 163 邮箱。其后使用 `wrangler dev --remote` 和仅认证接口的一次性 harness，对独立 APAC D1 完成远端 OTP 邮件发送、验证码校验、会话查询、设备登记、登出及撤销后拒绝旧会话；六张认证表在测试前后均为 0 行。该次开发会话只绑定隔离测试 D1，监听本机回环地址，未配置 Worker 路由或预览 URL；预览基础区中的三把随机 HMAC 密钥已移除，生产 SMTP Secrets 保留，生产 Worker 仍为 `CLOUD_SYNC_MODE=disabled`。没有上传日记或其他真实用户数据。此冒烟不等于正式云同步开放。备用路径（自有域名 + 邮件服务商、Cloudflare Email Service 或维持本地）已记录。短信与 B2 账户仍未配置；生产 Cron 已部署但因模式禁用而空转，真实用户数据不得进入当前试点。
+> 更新：2026-12-08
 
-> B2 对象安全补充：本地代码与测试已加入迁移 `0011_b2_object_versions.sql`，将上传完成时返回的对象版本 ID 保存到 `snapshot_uploads.object_version_id`。B2 下载、永久删除与删除后确认都按该 ID 定位具体对象版本；缺少版本 ID 时拒绝读取/清理，并保留配额。迁移尚未应用到任何远端 D1，B2 桶与凭据也尚未创建/配置。
+> B2 对象安全补充：代码与测试加入了迁移 `0011_b2_object_versions.sql`，将上传完成时返回的对象版本 ID 保存到 `snapshot_uploads.object_version_id`。B2 下载、永久删除与删除后确认都按该 ID 定位具体对象版本；缺少版本 ID 时拒绝读取/清理，并保留配额。生产 D1 已应用到 `0012`；B2 桶与凭据仍未创建/配置。
 
 ## 1. 当前架构与文件边界
 
@@ -34,14 +34,14 @@
 | `worker/cloud-sync/migrations/` | D1 正向迁移 |
 | `worker/cloud-sync/package.json` | Worker 独立依赖和适配器测试命令 |
 | `worker/cloud-sync/test/local-upload-smoke.mjs` | 虚构 ZIP 的本地上传冒烟流程 |
-| `worker/cloud-sync/wrangler.jsonc` | 远端 Worker 配置；绑定 APAC D1，选择 B2 适配器但无 B2 凭据，公开路由、日志与 Cron 暂时关闭 |
+| `worker/cloud-sync/wrangler.jsonc` | 远端 Worker 配置；绑定 APAC D1，`workers_dev` 与 Preview URL 关闭、无 route，Cron 每日 04:00/16:00 UTC 运行；云同步仍为 `disabled`，B2 凭据未设置 |
 | `worker/cloud-sync/wrangler.local.jsonc` | 本地专用 D1/R2 模拟器配置 |
 | `worker/cloud-sync/wrangler.auth-preview-migrations.jsonc` | 认证端到端测试专用 D1 迁移配置；只指向隔离测试库，不是 Worker 部署配置 |
 | `docs/CLOUD-SYNC-DESIGN.md` | 产品边界、账户/设备/分支及七个恢复槽设计 |
 
 现有 PWA 与 Web Push Worker 不在本目录，也不得在本目录配置中覆盖它们。
 
-当前远端 D1 使用 `--location=apac` 创建，确认位置为 APAC，尚无用户记录。Worker 版本已上传至 Cloudflare，但没有部署目标 (`workers_dev=false`、无 route)，无外部请求可到达；无 R2 binding、B2 凭据、日志和 Cron。Cloudflare 将 `--location` 定义为位置提示而非固定机房或数据驻留保证；任何真实用户数据试点前，都要重新评估数据位置、服务可达性与用户告知。
+当前远端 D1 使用 `--location=apac` 创建，确认位置为 APAC；迁移已应用到 `0012`，账户、上传和验证码记录均为 0。Worker 已部署，`workers_dev=false`、Preview URL 关闭且没有 route，无公开请求可达。每日 Cron 已配置并部署为 `0 4,16 * * *`（北京时间 12:00 与 00:00）；当前 `CLOUD_SYNC_MODE=disabled`，处理器会立即返回，不读写 D1 或对象存储。远端没有对象存储 binding、B2 桶/凭据或日志。Cloudflare 将 `--location` 定义为位置提示而非固定机房或数据驻留保证；任何真实用户数据试点前，都要重新评估数据位置、服务可达性与用户告知。
 
 ```text
 当前已实现：本地调用方 → CloudSync Worker → 本地 D1 + 本地 R2 模拟器
@@ -98,9 +98,9 @@
 
 本地模式支持邮箱/手机号验证码与会话 API，但它只是**本地模拟认证**：不连接邮件或短信供应商、不建立真实用户账号。设置页已接入邮箱/手机号选择、账户身份列表和登录后验证绑定。邮箱按去空格并转小写规范化，手机号仍须 E.164 格式；旧 `{ phone }` 请求形状暂时兼容。一个账户每种通道最多绑定一个身份；用户先登录，再验证另一身份才能绑定。未绑定的邮箱和手机号分别创建两个账户；已属于另一个账户的身份会拒绝绑定，不自动合并账户、设备或备份数据。D1 只保存带通道区分的 HMAC 身份键，不保存邮箱、手机号或验证码明文。身份映射与验证码通道由 `0008_account_identity_channels.sql` 建立。
 
-`emailDelivery.js` 提供 SMTP 发送器：465 使用隐式 TLS，587/2525 使用 STARTTLS；默认端口为 587。Cloudflare Worker 出站端口 25 被禁止。远端 OTP 代码路径只接受邮箱，写入验证码摘要后才发送；发送失败会立即消费该挑战，但仍保留限流计数。邮件发送方会收到用户邮箱和验证码，D1 不保存明文验证码。Worker 已配置网易 SMTP 主机 `smtp.163.com` 和端口 `465`，生产发件人、用户名和客户端授权码 Secrets 已配置。2026-12-07 用户确认收到一封验证码邮件；随后在本机 Wrangler Worker 上绑定隔离远端 D1，完整验证了请求验证码、登录、会话、设备登记、登出和旧会话拒绝，并清理了测试行。此验证未调用生产 Worker；`index.js` 的生产远端闸门仍关闭，生产 D1 尚未应用认证迁移。开放生产认证前仍需审查会话生命周期、远端迁移和限流表部署，不能仅设置 App 开关。
+`emailDelivery.js` 提供 SMTP 发送器：465 使用隐式 TLS，587/2525 使用 STARTTLS；默认端口为 587。Cloudflare Worker 出站端口 25 被禁止。远端 OTP 代码路径只接受邮箱，写入验证码摘要后才发送；发送失败会立即消费该挑战，但仍保留限流计数。邮件发送方会收到用户邮箱和验证码，D1 不保存明文验证码。Worker 已配置网易 SMTP 主机 `smtp.163.com` 和端口 `465`，生产发件人、用户名和客户端授权码 Secrets 已配置。2026-12-07 用户确认收到一封验证码邮件；随后在本机 Wrangler Worker 上绑定隔离远端 D1，完整验证了请求验证码、登录、会话、设备登记、登出和旧会话拒绝，并清理了测试行。此验证未调用生产 Worker；生产模式闸门仍关闭。生产 D1 schema 现已应用到 `0012`，但这不代表生产认证入口已启用。开放生产认证前仍需审查会话生命周期、密钥配置和端到端路由。
 
-**2026-12-07 隔离认证链路验证**：第一次远端预览请求因本机 HMAC 密钥没有进入远端 Worker 而在写库/发信前失败；测试 D1 当时仍为零行，也没有把这些随机密钥上传到 Cloudflare。随后改为本机 Wrangler Worker、仅将 `DB` 绑定到 `starburst-cloud-sync-auth-preview`（D1 `remote: true`），在本机加载测试 HMAC 密钥和本地调试 OTP。请求验证码、验证登录、读取会话、登记设备、登出及确认旧会话被拒绝均通过；验证码和令牌没有输出。测试后删除了本次创建的验证码、账户、设备和会话行，复核计数均为零，保留测试库 schema。这个结果验证了认证逻辑与隔离远程 D1 的交互，不代表远端 Worker 认证入口已通过或启用；生产 Worker 仍关闭，生产 D1 未迁移。以后运行同类本机 Worker + 远程 D1 测试时，Wrangler 配置需在 `secrets.required` 声明本机密钥名称，服务只监听 `127.0.0.1`，并显式绑定认证测试库。
+**2026-12-07 隔离认证链路验证**：第一次远端预览请求因本机 HMAC 密钥没有进入远端 Worker 而在写库/发信前失败；测试 D1 当时仍为零行，也没有把这些随机密钥上传到 Cloudflare。随后改为本机 Wrangler Worker、仅将 `DB` 绑定到 `starburst-cloud-sync-auth-preview`（D1 `remote: true`），在本机加载测试 HMAC 密钥和本地调试 OTP。请求验证码、验证登录、读取会话、登记设备、登出及确认旧会话被拒绝均通过；验证码和令牌没有输出。测试后删除了本次创建的验证码、账户、设备和会话行，复核计数均为零，保留测试库 schema。这个结果验证了认证逻辑与隔离远程 D1 的交互，不代表远端 Worker 认证入口已通过或启用；生产 Worker 仍关闭。生产 D1 的迁移状态见 §6。以后运行同类本机 Worker + 远程 D1 测试时，Wrangler 配置需在 `secrets.required` 声明本机密钥名称，服务只监听 `127.0.0.1`，并显式绑定认证测试库。
 
 #### 无自有域名的小规模邮件试点
 
@@ -141,7 +141,7 @@
 - 账户设备列表、当前主源和 `sourceEpoch`；切主源必须使旧主源代次失效。
 - 变更级同步使用持久化 outbox、`changeId` 幂等键、`baseRevision` 冲突检测和明确的本机分支处理。ZIP 只作为完整恢复点，不能拿每次全库 ZIP 冒充增量同步。
 
-在上述能力没有完成前，远端数据路由保持关闭，不得让真实用户登录或上传真实记录。生产 D1 `starburst-cloud-sync-pilot` 仍只应用 `0001_upload_protocol.sql`；隔离认证预览 D1 已应用 `0001` 至 `0009`，仅供假数据验证。恢复点索引迁移 `0010_logical_recovery_points.sql` 只在 Worker 合同测试的内存 SQLite 中验证，尚未应用到任何远端 D1。本地测试通过不代表可以直接推送迁移或开启路由。
+在上述能力没有完成前，远端数据路由保持关闭，不得让真实用户登录或上传真实记录。生产 D1 `starburst-cloud-sync-pilot` 已应用 `0001` 至 `0012`；隔离认证预览 D1 已应用 `0001` 至 `0009`，仅供假数据验证。本地测试通过不代表可以开启路由。
 
 ## 5. Cloudflare 资源创建、迁移与部署闸门
 
@@ -154,11 +154,11 @@
 即使 B2 首 10 GB 存储免费，Cloudflare Worker / D1 与 B2 超出额度的计费仍需分别核查。应用中的 5 GiB / 读写次数上限不是平台费用上限。继续前必须确认：
 
 - B2 免费额度如何按当前账号结算，容量和下载是否按月平均值计算；
-- B2 每日费用上限覆盖哪些类别、超限是否拒绝相关请求以及零费用设置是否可用；
+- B2 官方每日费用上限覆盖存储、下载和 A/B/C 类交易，但不覆盖 D 类交易；上限更新最长可能延迟 10 分钟。因此它不是可验证的全账户“绝对零账单”开关。开通前要在控制台核实具体上限值和账户付款要求；未设上限时账户用量不受限；
 - Workers、D1 各自超限时的真实行为，以及 Cloudflare 是否需要支付方式；
 - 短信、域名、日志等其他成本是否为零或另有预算。
 
-如果只有告警而无平台硬停，先停止在创建/绑定可计费服务这一步，向账户所有者说明可能费用，再由账户所有者决定是否继续。不得自行切换付费 Workers 计划。
+如果平台不能证明费用上限覆盖预期计费项，先不启用真实云同步；即使开通免费试点，也保留 `CLOUD_SYNC_MODE=disabled`。不得自行切换付费 Workers 计划。
 
 **2026-12-05 选型更新**：Cloudflare R2 开通需要账户主支付方式，且当前消费管理不覆盖 R2，因此这次将对象存储适配目标改为 B2；Cloudflare 仍只承载 Worker 与 D1。Backblaze 公开价格页写明首 10 GB 存储免费，B2 提供分类每日费用上限；这仍不等于可验证的全账户账单绝对封顶。开通前需在控制台逐项核对。资料：[B2 定价](https://www.backblaze.com/cloud-storage/pricing)、[B2 Caps & Alerts](https://www.backblaze.com/docs/en/cloud-storage-create-and-manage-caps-and-alerts)、[Cloudflare R2 结算要求](https://developers.cloudflare.com/r2/get-started/) 和 [Cloudflare Spend Management 范围](https://developers.cloudflare.com/billing/manage/spend-management/)。
 
@@ -170,7 +170,7 @@
 4. Worker 部署先核对 diff、资源绑定和 Secret 名称，再执行 dry-run；生产部署需独立确认并在部署后检查 `/health`、日志、绑定及默认关闭状态。
 5. Worker 回滚不等于 D1 回滚。schema 迁移必须与新旧 Worker 兼容，不能依赖部署撤回恢复已删数据。
 
-远端配置中的 D1 ID 指向已建的 APAC 试点库；本地配置中的 ID 是本地占位符。2026-12-06 只读核对发现 Cloudflare 上有一个上传版本，但仍关闭 `workers_dev` 且没有 route，因此没有公开入口；远端配置也未启用日志或 Cron。不要为了让部署成功而开通付费计划或启用数据路由。B2 的 S3 兼容 multipart 接口已由 mock 测试覆盖，但还未连接真实 B2 账户；启用前必须创建私有桶、配置七天未完成分块清理规则并用非敏感合成文件进行端到端验证。B2 的普通 key 删除会创建删除标记而保留旧版本，因此本地 Worker 已改为记录 `versionId` 并按版本读取/永久删除；迁移 0011 尚未应用到远端。生命周期规则只用于中止未完成的大文件上传；不要配置会在 30 天内清除仍受回收站或恢复点引用的对象版本的规则。
+远端配置中的 D1 ID 指向 APAC 试点库；本地配置中的 ID 是本地占位符。Cloudflare Workers 账号当前保持 Free 计划，生产 Worker 关闭 `workers_dev` 和 Preview URL 且没有 route，因此没有公开入口；日志关闭，Cron 已部署但在 `CLOUD_SYNC_MODE=disabled` 时空转。不要为了部署而开通付费计划或启用数据路由。B2 的 S3 兼容 multipart 接口已由 mock 测试覆盖，但还未连接真实 B2 账户；启用前必须创建私有桶、配置七天未完成分块清理规则并用非敏感合成文件进行端到端验证。B2 的普通 key 删除会创建删除标记而保留旧版本，因此本地 Worker 已改为记录 `versionId` 并按版本读取/永久删除；生产 D1 已应用 `0001` 至 `0012`，状态与恢复点见 §6。生命周期规则只用于中止未完成的大文件上传；不要配置会在 30 天内清除仍受回收站或恢复点引用的对象版本的规则。
 
 ## 6. 服务结构与迁移记录
 
@@ -223,11 +223,11 @@
 
 上传创建时，D1 触发器原子校验设备仍为当前主源且版本与账户一致；完成时再次校验，只有基于当前 revision 完成的快照才会推进 revision。上传期间发生切主源或另一备份先完成时，迟到的上传会返回 409，留在临时状态并按过期清理，不会出现在恢复点列表。
 
-七个恢复槽由即时点、五个定时逻辑点和一个手动完整 ZIP 组成。逻辑点引用一个完整 ZIP 基线和连续增量 revision，不复制 ZIP 字节。新完整 ZIP 校验并登记成功时，物理完整 ZIP 槽位指针会原子切换；被替换的旧 ZIP 进入 30 天回收站。增量 ZIP 写入独立批次表，不触发物理槽位轮换、不进入用户回收站。对象到期后 Worker 先在 D1 取得短期清理租约并确认没有活动恢复点引用，再按 B2 `object_version_id` 永久删除精确版本并复核该版本已不存在，最后标记 purged、释放额度；R2 测试适配器继续按 key 操作。缺少 B2 版本 ID 或任何存储/D1 错误都会保留数据库记录和额度，不会提前算作释放。新完整快照成为基线后，覆盖范围内的增量批次会标记为退役；只要恢复点仍引用它们就不会清理。UTC+8 Cron 处理器已实现，但没有配置触发器，自动定时点尚未运行。
+七个恢复槽由即时点、五个定时逻辑点和一个手动完整 ZIP 组成。逻辑点引用一个完整 ZIP 基线和连续增量 revision，不复制 ZIP 字节。新完整 ZIP 校验并登记成功时，物理完整 ZIP 槽位指针会原子切换；被替换的旧 ZIP 进入 30 天回收站。增量 ZIP 写入独立批次表，不触发物理槽位轮换、不进入用户回收站。对象到期后 Worker 先在 D1 取得短期清理租约并确认没有活动恢复点引用，再按 B2 `object_version_id` 永久删除精确版本并复核该版本已不存在，最后标记 purged、释放额度；R2 测试适配器继续按 key 操作。缺少 B2 版本 ID 或任何存储/D1 错误都会保留数据库记录和额度，不会提前算作释放。新完整快照成为基线后，覆盖范围内的增量批次会标记为退役；只要恢复点仍引用它们就不会清理。Cron 已部署为 `0 4,16 * * *`，分别对应北京时间 12:00 与 00:00；当前远端处于 `disabled`，所以定时处理器立即返回，尚未生成远端定时恢复点。
 
 下载路由不把对象 URL 暴露给客户端。App 传输客户端已在流式下发前验证分块 SHA-256；ZIP CRC32 验证、本机快照安全闸和恢复 UI/数据库导入已经连接。逻辑恢复点由完整 ZIP 基线和连续 revision 增量构成；App 先对每个对象执行分块摘要和 ZIP 校验，再核对 sourceEpoch、baseRevision、目标 revision 与 ZIP 元数据。链条完整后才要求保存本机全量 ZIP，随后替换本机全量数据；任一段缺失、错序或坏记录都在本机写入前拒绝。下载逻辑恢复点时，App 将验证后的链在本机组装为带目标 revision 标记的独立完整 ZIP，不修改云端或本机数据。旧 Worker 若尚无恢复点列表接口，App 仍显示原有完整 ZIP 快照。
 
-App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；云端 ZIP 还会在 `backup.json.cloudSync` 写入生成时间、主源代次和 revision 边界，恢复前核对服务端 revision；旧 ZIP 仍可读取。未完成上传检查点记录此标记版本，新版本能精确重建新 ZIP；没有标记的旧检查点继续以旧字节续传。`cloudSyncRestore.ts` 提供完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认；`cloudRecoveryPointRestore.ts` 按服务端连续 revision 顺序验证完整基线和增量，并在所有对象验证后才进入相同快照闸门，也可将验证后的逻辑点组装成独立完整 ZIP。设置页已接入邮箱/手机号登录与绑定、设备撤销、云端 ZIP 查看/保存/整库恢复、逻辑恢复点恢复和下载、副本同步；跨数据库与 localStorage 无法提供单事务回滚，失败时游标不前进，用户可用刚保存的本机 ZIP 恢复。邮箱 SMTP Secret 已配置，隔离远端 D1 的邮箱 OTP 链路已通过本机 Worker 验证；生产 Worker 入口仍关闭、生产 D1 认证迁移未运行。短信、B2 凭据/桶和 Cron 定时恢复点仍未配置。
+App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提供 HTTPS Worker 地址及当前会话令牌，客户端不保存令牌；下载接口先读 manifest，再流式读取 ZIP，每个 8 MiB 分块校验通过后才发给下游，并核对总长度、ETag 和 manifest。`readBackupZipStream` 可直接读取该流，并在返回数据前核对 ZIP 目录结束记录、归档清单和每个文件 CRC32；云端 ZIP 还会在 `backup.json.cloudSync` 写入生成时间、主源代次和 revision 边界，恢复前核对服务端 revision；旧 ZIP 仍可读取。未完成上传检查点记录此标记版本，新版本能精确重建新 ZIP；没有标记的旧检查点继续以旧字节续传。`cloudSyncRestore.ts` 提供完整本机 ZIP 快照闸门，并要求浏览器下载 / iOS 分享由调用方获得用户保存确认；`cloudRecoveryPointRestore.ts` 按服务端连续 revision 顺序验证完整基线和增量，并在所有对象验证后才进入相同快照闸门，也可将验证后的逻辑点组装成独立完整 ZIP。设置页已接入邮箱/手机号登录与绑定、设备撤销、云端 ZIP 查看/保存/整库恢复、逻辑恢复点恢复和下载、副本同步；跨数据库与 localStorage 无法提供单事务回滚，失败时游标不前进，用户可用刚保存的本机 ZIP 恢复。邮箱 SMTP Secret 已配置，隔离远端 D1 的邮箱 OTP 链路已通过本机 Worker 验证；生产 D1 schema 已到 `0012`，目前账户、上传和验证码记录为 0。Worker 已部署但没有公开入口，云同步仍为 `disabled`；Cron 已配置但空转。手机号验证码、B2 桶/凭据、生产 HMAC secrets 和 App Worker 地址仍未配置。
 
 ### D1 数据与对象映射
 
@@ -248,7 +248,7 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 
 当前对象 key 格式为 `uploads/{accountId}/{snapshotId}.zip`。备份数据只在对象存储里作为完整 ZIP；D1 记录其索引和校验清单。Worker 本地迁移 `0010` 新增逻辑恢复点索引和对象清理租约；仅凭连续 revision 找出增量链，D1 不存 ZIP 内容。本地迁移已建立账户设备主源版本、七槽指针、回收站、增量批次、双身份映射、邮件验证码每日限额和恢复点索引。
 
-2026-12-07 为邮箱 OTP 端到端验证新建隔离 D1 `starburst-cloud-sync-auth-preview`，位置设置为 APAC 提示；`0001` 至 `0009` 已全部应用。其数据库 ID 只记录在 `wrangler.auth-preview-migrations.jsonc`，该文件没有 Worker 部署设置。测试库目前只有 schema 和 D1 迁移记录，没有账户、验证码、设备或备份数据。生产 D1 `starburst-cloud-sync-pilot` 仍只应用 `0001_upload_protocol.sql`；不要对生产库运行认证迁移或 OTP 测试。
+2026-12-07 为邮箱 OTP 端到端验证新建隔离 D1 `starburst-cloud-sync-auth-preview`，位置设置为 APAC 提示；`0001` 至 `0009` 已全部应用。其数据库 ID 只记录在 `wrangler.auth-preview-migrations.jsonc`，该文件没有 Worker 部署设置。测试库目前只有 schema 和 D1 迁移记录，没有账户、验证码、设备或备份数据。生产 D1 `starburst-cloud-sync-pilot`（`4909e147-4b3d-4d02-a9d2-208d04d50098`）于 2026-12-07 应用 `0002` 至 `0011`；`wrangler d1 migrations list --remote` 复核为无待迁移，SQLite 只读核对共列出 15 张表（含 D1 迁移表和 Cloudflare 内部 `_cf_KV` 表）。迁移前创建的 Time Travel bookmark 为 `00000006-00000000-0000513a-835328dfb5167efef10ca630dc030405`。迁移后只读核对确认 `cloud_accounts`、`auth_sessions`、`otp_challenges`、`cloud_devices`、`cloud_recovery_points`、`snapshot_uploads`、`snapshot_upload_parts`、`cloud_change_batches` 均为 0 行；迁移只改变 schema，没有写入用户资料或备份。
 
 ### 配置与凭据清单
 
@@ -268,9 +268,9 @@ App 客户端位于 `src/features/cloudSync/cloudSyncClient.ts`：调用方提�
 | `EMAIL_SMTP_USERNAME` / `EMAIL_SMTP_PASSWORD` | Wrangler secrets | 已在生产环境配置；用户名为完整邮箱地址，密码为网易客户端授权码；仅 Worker 运行时可读，绝不放进 App 构建变量；临时预览副本已删除 |
 | `APP_ALLOWED_ORIGINS` | Wrangler vars | 远端仅 `https://starburst-recorder.pages.dev` 与 Android `https://localhost`；本地另外允许 Vite 的 `http://localhost:5173`、`http://127.0.0.1:5173` |
 | `VITE_CLOUD_SYNC_API` | 本机 `.env.local` / 构建环境 | App 云同步入口使用的 Worker HTTPS 地址；默认空值，未配置时页面明确显示不可连接；不得把 Token 或密钥放进前端变量 |
-| D1 数据库名与 ID | `worker/cloud-sync/wrangler.jsonc` | 远端试点已建；ID 不是凭据，但迁移时必须记录目标环境 |
+| D1 数据库名与 ID | `worker/cloud-sync/wrangler.jsonc` | 远端 APAC 试点已建，schema 到 `0012`，当前无用户数据；ID 不是凭据 |
 
-当前没有配置 Cron Trigger。Worker 里有 `scheduled()` 清理入口，但部署配置未设置触发时间，所以不能认为过期上传正在由云端定时清理；未来启用前必须按产品约定配置 Cron，并同时保留 B2 七天未完成 multipart 生命周期规则。
+远端 Cron Trigger 已配置并部署，表达式为 `0 4,16 * * *`；`scheduled()` 已允许 `local` 与 `remote` 模式，并按 `controller.scheduledTime` 生成北京时间逻辑恢复点。当前生产变量保持 `CLOUD_SYNC_MODE=disabled`，定时调用立即返回。只有在 B2 桶与凭据、远端 HMAC secrets 和 App API 地址准备完成并验证后，才可把模式切到 `remote`、开放 API 入口并启用 App 端登录；切换前须再次确认对象存储与费用限制，继续保留 B2 七天未完成 multipart 生命周期规则。
 
 ### 更换服务商的迁移顺序
 
