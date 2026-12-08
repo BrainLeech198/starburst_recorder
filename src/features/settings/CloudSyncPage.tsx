@@ -8,7 +8,11 @@ import { useToast } from '@/app/providers/ToastProvider'
 import { store } from '@/core/db'
 import { getCloudSyncDeviceId } from '@/features/cloudSync/cloudSyncDevice'
 import { createCloudSyncStateNamespace } from '@/features/cloudSync/cloudSyncStateNamespace'
-import { createCloudSyncEndpointRuntime, loadCloudSyncEndpointSelection } from '@/features/cloudSync/cloudSyncEndpoint'
+import {
+  createCloudSyncEndpointRuntime,
+  loadCloudSyncEndpointSelection,
+  saveCloudSyncEndpointSelection,
+} from '@/features/cloudSync/cloudSyncEndpoint'
 import type { CloudSyncEndpointSelection } from '@/features/cloudSync/cloudSyncEndpoint'
 import type { CloudSyncLoginSummary } from '@/features/cloudSync/cloudSyncAuth'
 import type {
@@ -43,6 +47,8 @@ import { applyPrefs } from '@/features/settings/userPrefs'
 import { importChatSessions } from '@/features/assistant/assistantChatStore'
 import { saveBinaryStreamFile, describeSave } from '@/platform/saveFile'
 import { desktopBridge } from '@/platform/desktop'
+import { getAndroidLocalServerTrust } from '@/platform/localServerTrust'
+import LocalSyncClientPanel from './LocalSyncClientPanel'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 import {
   notifyCloudSyncStateChanged,
@@ -146,6 +152,7 @@ export default function CloudSyncPage() {
   const [authChannel, setAuthChannel] = useState<CloudSyncIdentityChannel>('email')
   const [identifier, setIdentifier] = useState('')
   const [code, setCode] = useState('')
+  const [localPairingCode, setLocalPairingCode] = useState('')
   const [identities, setIdentities] = useState<CloudSyncIdentitySummary[]>([])
   const [linkChannel, setLinkChannel] = useState<CloudSyncIdentityChannel | null>(null)
   const [linkIdentifier, setLinkIdentifier] = useState('')
@@ -247,7 +254,7 @@ export default function CloudSyncPage() {
       notifyCloudSyncStateChanged()
       if (!next) {
         setSession(null); setDevices(null); setSnapshots([]); setRecoveryPoints([]); setTrash([]); setIdentities([])
-        setIdentifier(''); setChallenge(null); setCode(''); cancelIdentityLink()
+        setIdentifier(''); setChallenge(null); setCode(''); setLocalPairingCode(''); cancelIdentityLink()
       }
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
@@ -255,7 +262,7 @@ export default function CloudSyncPage() {
   }
 
   async function requestCode() {
-    if (!runtime || operationBusy) return
+    if (!runtime || endpointSelection?.kind === 'local' || operationBusy) return
     setBusy(true)
     try {
       if (authChannel === 'phone' && !PHONE_OTP_ENABLED) throw new ClientError('otp_channel_unavailable', 503)
@@ -268,10 +275,21 @@ export default function CloudSyncPage() {
   }
 
   async function signIn() {
-    if (!runtime || !challenge || !deviceId || operationBusy) return
+    const localPairing = endpointSelection?.kind === 'local'
+    if (
+      !runtime || !deviceId || operationBusy ||
+      (localPairing ? !/^\d{8}$/.test(localPairingCode) : !challenge)
+    ) return
     setBusy(true)
     try {
-      const login = await runtime.auth.verifyOtp(authChannel, identifier, challenge.challengeId, code, {
+      if (localPairing && endpointSelection?.kind === 'local') {
+        const trust = await getAndroidLocalServerTrust(endpointSelection.origin)
+        if (!trust.trusted) {
+          showToast({ message: t('localServer.clientTrustError') })
+          return
+        }
+      }
+      const device = {
         deviceId,
         deviceName: t(devicePlatform() === 'desktop'
           ? 'cloudSync.deviceNameDesktop'
@@ -279,12 +297,16 @@ export default function CloudSyncPage() {
             ? 'cloudSync.deviceNameAndroid'
             : 'cloudSync.deviceNameWeb'),
         platform: devicePlatform(),
-      })
+      }
+      const login = localPairing
+        ? await runtime.auth.verifyLocalPairing(localPairingCode, device)
+        : await runtime.auth.verifyOtp(authChannel, identifier, challenge!.challengeId, code, device)
       setSession(login)
       notifyCloudSyncSessionChanged(login)
       setChallenge(null)
       setIdentifier('')
       setCode('')
+      setLocalPairingCode('')
       await refresh()
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
@@ -297,7 +319,7 @@ export default function CloudSyncPage() {
     try {
       await runtime.auth.logout()
       setSession(null); setDevices(null); setSnapshots([]); setRecoveryPoints([]); setTrash([]); setIdentities([])
-      setIdentifier(''); setChallenge(null); setCode(''); cancelIdentityLink()
+      setIdentifier(''); setChallenge(null); setCode(''); setLocalPairingCode(''); cancelIdentityLink()
       notifyCloudSyncSessionChanged(null)
     } catch (error) {
       showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
@@ -352,6 +374,33 @@ export default function CloudSyncPage() {
     setLinkIdentifier('')
     setLinkChallenge(null)
     setLinkCode('')
+  }
+
+  async function activateEndpoint(selection: CloudSyncEndpointSelection) {
+    if (operationBusy || endpointSelection === null) return
+    setBusy(true)
+    try {
+      await saveCloudSyncEndpointSelection(store, selection)
+      setEndpointSelection(selection)
+      setSession(null)
+      setDevices(null)
+      setSnapshots([])
+      setRecoveryPoints([])
+      setTrash([])
+      setIdentities([])
+      setChallenge(null)
+      setIdentifier('')
+      setCode('')
+      setLocalPairingCode('')
+      cancelIdentityLink()
+      notifyCloudSyncSessionChanged(null)
+      notifyCloudSyncStateChanged()
+      showToast({ message: t('localServer.clientTargetChanged') })
+    } catch (error) {
+      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function upload(slot: RecoverySlot) {
@@ -706,11 +755,29 @@ export default function CloudSyncPage() {
   }
 
   return (
-    <PageShell title={t('cloudSync.title')} description={t('cloudSync.description')} backTo="/me/settings" backLabel={t('common.settings')}>
+    <PageShell
+      title={endpointSelection?.kind === 'local' ? t('localServer.clientTitle') : t('cloudSync.title')}
+      description={endpointSelection?.kind === 'local' ? t('localServer.clientDescription') : t('cloudSync.description')}
+      backTo="/me/settings"
+      backLabel={t('common.settings')}
+    >
+      {devicePlatform() === 'android' && (
+        <LocalSyncClientPanel
+          selection={endpointSelection}
+          officialAvailable={Boolean(CLOUD_API)}
+          disabled={operationBusy || endpointSelection === null}
+          onActivate={activateEndpoint}
+        />
+      )}
+
       <SettingGroup label={t('cloudSync.status')}>
         <SettingCard>
-          {!CLOUD_API ? (
-            <p className="text-sm text-muted">{t('cloudSync.endpointUnavailable')}</p>
+          {!enabledLoaded || endpointSelection === null ? (
+            <p className="text-sm text-muted">{t('localServer.loading')}</p>
+          ) : !runtime ? (
+            <p className="text-sm text-muted">
+              {endpointSelection.kind === 'local' ? t('localServer.clientUnsupported') : t('cloudSync.endpointUnavailable')}
+            </p>
           ) : (
             <>
               <p className="text-sm text-fg">{enabled ? t('cloudSync.enabled') : t('cloudSync.disabled')}</p>
@@ -723,7 +790,35 @@ export default function CloudSyncPage() {
         </SettingCard>
       </SettingGroup>
 
-      {CLOUD_API && enabled && !session && (
+      {runtime && enabled && !session && devicePlatform() === 'android' && endpointSelection?.kind === 'local' && (
+        <SettingGroup label={t('localServer.pairing')}>
+          <SettingCard>
+            <p className="text-xs text-muted">{t('localServer.clientPairingHint')}</p>
+            <label className="mt-3 block text-sm font-medium text-fg" htmlFor="local-sync-pairing-code">
+              {t('localServer.clientPairingCode')}
+            </label>
+            <input
+              id="local-sync-pairing-code"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={8}
+              value={localPairingCode}
+              disabled={busy}
+              onChange={(event) => setLocalPairingCode(event.target.value.replace(/\D/g, '').slice(0, 8))}
+              className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 font-mono text-lg tracking-[0.2em] text-fg"
+            />
+            <button
+              type="button"
+              disabled={operationBusy || localPairingCode.length !== 8}
+              onClick={() => void signIn()}
+              className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >{t('localServer.clientPair')}</button>
+          </SettingCard>
+        </SettingGroup>
+      )}
+
+      {runtime && enabled && !session && endpointSelection?.kind !== 'local' && (
         <SettingGroup label={t('cloudSync.signIn')}>
           <SettingCard>
             <div className="grid grid-cols-2 gap-2" role="group" aria-label={t('cloudSync.loginChannel')}>
@@ -778,7 +873,7 @@ export default function CloudSyncPage() {
             <SettingCard>
               <p className="text-sm text-fg">{session.deviceName} · {session.deviceId === devices.primaryDeviceId ? t('cloudSync.primary') : t('cloudSync.secondary')}</p>
               <p className="mt-2 text-xs text-muted">{t('cloudSync.revision')}: {devices.revision}</p>
-              <div className="mt-3 border-t border-line pt-2">
+              {endpointSelection?.kind !== 'local' && <div className="mt-3 border-t border-line pt-2">
                 <p className="mb-1 text-xs text-muted">{t('cloudSync.accountIdentities')}</p>
                 {identities.length === 0 ? <p className="text-xs text-muted">{t('cloudSync.noBoundIdentity')}</p> : identities.map((identity) => (
                   <div key={identity.channel} className="flex items-center gap-2 py-1 text-xs">
@@ -829,7 +924,7 @@ export default function CloudSyncPage() {
                   </div>
                 )}
                 {!PHONE_OTP_ENABLED && !identities.some(({ channel }) => channel === 'phone') && <p className="mt-2 text-xs text-muted">{t('cloudSync.phoneUnavailable')}</p>}
-              </div>
+              </div>}
               {autoSyncStatus !== 'idle' && (
                 <p className="mt-2 text-xs text-muted" role="status" aria-live="polite">
                   {autoSyncStatus === 'working' ? t('cloudSync.autoSyncRunning')
