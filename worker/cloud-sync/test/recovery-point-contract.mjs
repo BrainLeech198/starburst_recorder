@@ -111,6 +111,8 @@ test('Beijing schedule uses the fixed UTC+8 points and keeps only the five selec
 
 test('remote Worker Cron runs at Beijing midnight and noon', () => {
   const config = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'))
+  assert.equal(config.workers_dev, false)
+  assert.equal(config.preview_urls, false)
   assert.deepEqual(config.triggers?.crons, ['0 4,16 * * *'])
 })
 
