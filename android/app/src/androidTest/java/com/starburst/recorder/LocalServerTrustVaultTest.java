@@ -71,6 +71,14 @@ public class LocalServerTrustVaultTest {
     }
 
     @Test
+    public void inspectsCertificateFingerprintWithoutSavingTrust() throws Exception {
+        String fingerprint = fingerprintOfFixture();
+
+        assertEquals(fingerprint, vault.inspectRootCertificate(ROOT_CA_BASE64));
+        assertNull(vault.getTrustedRootCertificate(LOCAL_ORIGIN));
+    }
+
+    @Test
     public void acceptsOnlyCanonicalPrivateHttpsOriginsWithExplicitServerPorts() throws Exception {
         for (String origin : new String[] {
                 "https://cloud.example:48375",

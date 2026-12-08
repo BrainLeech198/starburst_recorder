@@ -54,6 +54,12 @@ final class LocalServerTrustVault {
         return fingerprint;
     }
 
+    String inspectRootCertificate(String certificateBase64) throws GeneralSecurityException {
+        X509Certificate certificate = parseCertificate(certificateBase64);
+        validateRootCertificate(certificate);
+        return certificateFingerprint(certificate);
+    }
+
     X509Certificate getTrustedRootCertificate(String origin) throws GeneralSecurityException {
         String normalizedOrigin = normalizeOrigin(origin);
         String scope = originScope(normalizedOrigin);
