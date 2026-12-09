@@ -69,6 +69,30 @@ describe('备份读写的兼容口径', () => {
     expect(collect()).toEqual(collect())
   })
 
+  it('导出进度覆盖 JSON 与独立图片数据并单调到达总工作量', () => {
+    const payload = sample()
+    payload.entries[0].images = [
+      { id: 'photo-1', dataUrl: 'data:image/jpeg;base64,AQIDBAUGBwg=', width: 10, height: 8 },
+    ]
+    const progress: Array<{ processedBytes: number; totalBytes: number }> = []
+    const archive = buildBackupZip(
+      payload,
+      '测试备份',
+      ALL_SECTIONS,
+      new Date('2026-12-06T04:00:00.000Z'),
+      undefined,
+      (value) => progress.push(value),
+    )
+    void [...archive.chunks] // 消费 ZIP 流即可触发与真实保存相同的生成进度。
+
+    expect(progress.length).toBeGreaterThan(0)
+    expect(progress.at(-1)?.processedBytes).toBe(progress.at(-1)?.totalBytes)
+    for (let index = 1; index < progress.length; index += 1) {
+      expect(progress[index].processedBytes).toBeGreaterThanOrEqual(progress[index - 1].processedBytes)
+      expect(progress[index].totalBytes).toBe(progress[index - 1].totalBytes)
+    }
+  })
+
   it('食物标签随健康分区导出并读回', () => {
     const payload = sample()
     payload.foods = [{
@@ -105,7 +129,12 @@ describe('备份读写的兼容口径', () => {
         deepMinutes: 119,
         lightMinutes: 300,
         remMinutes: 58,
-        wakeEvents: [{ time: '03:20', minutes: 5 }],
+        wakeEvents: [{ time: '03:20', minutes: 5, estimated: true }],
+        stageEvents: [
+          { start: '23:10', end: '01:09', stage: 'deep' },
+          { start: '01:09', end: '01:14', stage: 'awake', estimated: true },
+          { start: '01:14', end: '07:07', stage: 'light' },
+        ],
         naps: [],
         wakeCount: null,
         wakeMinutes: null,
@@ -120,6 +149,8 @@ describe('备份读写的兼容口径', () => {
     expect(read.payload.sleeps[0].deepMinutes).toBe(119)
     expect(read.payload.sleeps[0].lightMinutes).toBe(300)
     expect(read.payload.sleeps[0].remMinutes).toBe(58)
+    expect(read.payload.sleeps[0].stageEvents).toEqual(payload.sleeps[0].stageEvents)
+    expect(read.payload.sleeps[0].wakeEvents).toEqual(payload.sleeps[0].wakeEvents)
   })
 
   it('自己导出的自己一定读得回来', () => {
@@ -641,7 +672,7 @@ describe('备份读写的兼容口径', () => {
     const parsed = JSON.parse(buildBackup(sample()).content) as Record<string, unknown>
     expect(parsed.app).toBe('starburst-recorder')
     expect(parsed.version).toBe(2)
-    expect(parsed.schemaVersion).toBe(3)
+    expect(parsed.schemaVersion).toBe(4)
   })
 
   it('v1 那种扁平摆法照样读得出来', () => {

@@ -396,7 +396,12 @@ describe('桌面端 SQLite 分块导入', () => {
       deepMinutes: 119,
       lightMinutes: 300,
       remMinutes: 58,
-      wakeEvents: [],
+      wakeEvents: [{ time: '01:09', minutes: 5, estimated: true }],
+      stageEvents: [
+        { start: '23:10', end: '01:09', stage: 'deep' },
+        { start: '01:09', end: '01:14', stage: 'awake', estimated: true },
+        { start: '01:14', end: '07:05', stage: 'light' },
+      ],
       naps,
       wakeCount: null,
       wakeMinutes: null,
@@ -423,12 +428,20 @@ describe('桌面端 SQLite 分块导入', () => {
         deepMinutes: number | null
         lightMinutes: number | null
         remMinutes: number | null
+        stageEvents: unknown
+        wakeEvents: unknown
       }>
     }>('exportAllData')
     expect(after.sleeps[0].naps).toEqual(naps)
     expect(after.sleeps[0].deepMinutes).toBe(119)
     expect(after.sleeps[0].lightMinutes).toBe(300)
     expect(after.sleeps[0].remMinutes).toBe(58)
+    expect(after.sleeps[0].stageEvents).toEqual([
+      { start: '23:10', end: '01:09', stage: 'deep' },
+      { start: '01:09', end: '01:14', stage: 'awake', estimated: true },
+      { start: '01:14', end: '07:05', stage: 'light' },
+    ])
+    expect(after.sleeps[0].wakeEvents).toEqual([{ time: '01:09', minutes: 5, estimated: true }])
   })
 
   it('训练分块往返后动作、每组数字与空值都还在', () => {

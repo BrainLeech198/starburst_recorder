@@ -227,6 +227,21 @@ export interface SleepWakeEvent {
   time: string
   /** 这次醒了几分钟；0 表示只是短暂醒来 */
   minutes: number
+  /** AI 从图表边界估出的时段；用户核对或设备提供的事件不标记 */
+  estimated?: boolean
+}
+
+/** 一段可定位到时间轴的睡眠分期；时间来自设备记录或用户核对后的 AI 识别。 */
+export type SleepStage = 'awake' | 'deep' | 'light' | 'rem'
+
+export interface SleepStageEvent {
+  /** 分期开始时刻，'HH:MM' */
+  start: string
+  /** 分期结束时刻，'HH:MM'；凌晨跨日时可以小于 start */
+  end: string
+  stage: SleepStage
+  /** AI 从分期图估出的区间；设备样本的实测时间不标记 */
+  estimated?: boolean
 }
 
 /** 一次白日小憩：开始与结束时刻，时长由两者派生（跨零点按第二天算） */
@@ -239,7 +254,8 @@ export interface SleepNap {
 
 /**
  * 一夜睡眠：一行一夜，dateKey = 起床那天（周五晚睡周六起 → 记周六）。
- * 时长是派生值不存（跨零点自动 +24h）。夜醒按事件逐条记，次数与累计分钟由事件汇总。
+ * 时长是派生值不存（跨零点自动 +24h）：完整分期取三阶段合计，不完整时扣除已知夜醒。
+ * 夜醒按事件逐条记，次数与累计分钟由事件汇总；stageEvents 可选保留逐段分期。
  * 白日小憩也挂在这一行上，可以记多次，不混进夜间时长。
  */
 export interface HealthSleep {
@@ -262,6 +278,8 @@ export interface HealthSleep {
   remMinutes: number | null
   /** 逐条夜醒记录；空数组表示没醒过，或者旧记录没补具体时间 */
   wakeEvents: SleepWakeEvent[]
+  /** 分期时间轴；旧手记和仅有汇总的记录可以没有 */
+  stageEvents?: SleepStageEvent[]
   /** 白日小憩，可以多次；空数组表示没记 */
   naps: SleepNap[]
   /** 旧口径：夜醒次数，仍保留用于读取旧备份；新记录保存时由 wakeEvents 汇总 */

@@ -43,6 +43,12 @@ export interface BackupZipFile {
   chunks: Iterable<Uint8Array>
 }
 
+export interface BackupZipProgress {
+  /** Uncompressed JSON and media bytes fed to the ZIP writer; this is a work estimate, not ZIP size. */
+  processedBytes: number
+  totalBytes: number
+}
+
 export interface BackupArchiveReadResult extends BackupReadResult {
   /** ZIP 的已解析对象；解锁加密分区时复用它，避免再拼一份大 JSON。 */
   backupRaw?: unknown
@@ -242,6 +248,29 @@ function* imageBytes(asset: MediaAsset): Generator<Uint8Array> {
   }
 }
 
+function utf8ByteLength(value: string) {
+  let bytes = 0
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code <= 0x7f) bytes += 1
+    else if (code <= 0x7ff) bytes += 2
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1)
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4
+        index += 1
+      } else bytes += 3
+    } else bytes += 3
+  }
+  return bytes
+}
+
+function mediaByteLength(asset: MediaAsset) {
+  if (!asset.base64) return utf8ByteLength(asset.data)
+  const padding = asset.data.endsWith('==') ? 2 : asset.data.endsWith('=') ? 1 : 0
+  return Math.max(0, Math.floor((asset.data.length * 3) / 4) - padding)
+}
+
 function crcTable() {
   const table = new Uint32Array(256)
   for (let value = 0; value < table.length; value += 1) {
@@ -267,6 +296,7 @@ function* createArchiveChunks(
   backupBytes: Iterable<Uint8Array>,
   assets: Map<string, MediaAsset>,
   archiveTime = new Date(),
+  progress?: { totalBytes: number; onProgress: (progress: BackupZipProgress) => void },
 ): Generator<Uint8Array> {
   const pending: Uint8Array[] = []
   let streamError: Error | null = null
@@ -275,6 +305,16 @@ function* createArchiveChunks(
     else if (chunk?.length) pending.push(chunk)
   })
   const files: ArchiveEntryMeta[] = []
+  let processedBytes = 0
+  let lastReportedBytes = 0
+  const reportProgress = (byteLength: number) => {
+    if (!progress) return
+    processedBytes += byteLength
+    if (processedBytes - lastReportedBytes >= 1024 * 1024) {
+      lastReportedBytes = processedBytes
+      progress.onProgress({ processedBytes, totalBytes: progress.totalBytes })
+    }
+  }
   const drain = function* () {
     if (streamError) throw streamError
     while (pending.length > 0) {
@@ -288,6 +328,7 @@ function* createArchiveChunks(
   yield* drain()
   for (const chunk of backupBytes) {
     backup.push(chunk)
+    reportProgress(chunk.byteLength)
     yield* drain()
   }
   backup.push(EMPTY_BYTES, true)
@@ -302,6 +343,7 @@ function* createArchiveChunks(
     yield* drain()
     for (const chunk of imageBytes(asset)) {
       entry.push(chunk)
+      reportProgress(chunk.byteLength)
       yield* drain()
     }
     entry.push(EMPTY_BYTES, true)
@@ -326,6 +368,9 @@ function* createArchiveChunks(
   yield* drain()
   archive.end()
   yield* drain()
+  if (progress && processedBytes > lastReportedBytes) {
+    progress.onProgress({ processedBytes, totalBytes: progress.totalBytes })
+  }
 }
 
 function zipName(kind: string, now: Date) {
@@ -341,6 +386,7 @@ export function buildBackupZip(
   sections: BackupSection[] = ALL_SECTIONS,
   archiveTime = new Date(),
   archiveMetadata?: Record<string, unknown>,
+  onProgress?: (progress: BackupZipProgress) => void,
 ): BackupZipFile {
   const now = archiveTime
   const document = createBackupDocument(payload, sections, now, archiveMetadata)
@@ -357,7 +403,20 @@ export function buildBackupZip(
     }
     return { [MEDIA_KEY]: asset.path, [MEDIA_MIME_KEY]: asset.mime }
   }
-  const chunks = createArchiveChunks(encodeFragments(jsonFragments(document, getMedia)), assetsByDataUrl, now)
+  let totalProgressBytes = 0
+  if (onProgress) {
+    const encoder = new TextEncoder()
+    for (const fragment of jsonFragments(document, getMedia)) {
+      totalProgressBytes += encoder.encode(fragment).byteLength
+    }
+    for (const asset of assetsByDataUrl.values()) totalProgressBytes += mediaByteLength(asset)
+  }
+  const chunks = createArchiveChunks(
+    encodeFragments(jsonFragments(document, getMedia)),
+    assetsByDataUrl,
+    now,
+    onProgress ? { totalBytes: totalProgressBytes, onProgress } : undefined,
+  )
   return { filename: zipName(kind, now), mime: ZIP_MIME, chunks }
 }
 
@@ -666,10 +725,19 @@ export function readBackupZip(file: Blob): Promise<BackupArchiveReadResult> {
 }
 
 /** 小型纯文本备份仍按流式 ZIP 写出，不额外构造整份 ZIP 字节数组。 */
-export function buildBackupZipFromJson(filename: string, json: string): BackupZipFile {
+export function buildBackupZipFromJson(
+  filename: string,
+  json: string,
+  onProgress?: (progress: BackupZipProgress) => void,
+): BackupZipFile {
   return {
     filename: filename.replace(/\.json$/i, '.zip'),
     mime: ZIP_MIME,
-    chunks: createArchiveChunks(textBytes(json), new Map()),
+    chunks: createArchiveChunks(
+      textBytes(json),
+      new Map(),
+      new Date(),
+      onProgress ? { totalBytes: utf8ByteLength(json), onProgress } : undefined,
+    ),
   }
 }

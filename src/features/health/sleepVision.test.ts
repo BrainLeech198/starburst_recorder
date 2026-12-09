@@ -39,7 +39,9 @@ describe('parseSleepReply', () => {
       remMinutes: 58,
       quality: 4,
       wakeCount: 1,
+      wakeMinutes: null,
       wakeEvents: [{ time: '03:20', minutes: 5 }],
+      stageEvents: [],
     })
   })
 
@@ -68,6 +70,28 @@ describe('parseSleepReply', () => {
     expect(guess?.remMinutes).toBe(60)
     expect(guess?.bedtime).toBe('')
     expect(guess?.lightMinutes).toBeNull()
+    expect(guess?.stageEvents).toEqual([])
+  })
+
+  it('读出图表里的清醒汇总，并从清醒区间补一条夜醒事件', () => {
+    const guess = parseSleepReply(
+      JSON.stringify({
+        bedtime: '00:18',
+        wakeTime: '09:30',
+        wakeCount: 1,
+        wakeMinutes: 68,
+        stageEvents: [
+          { start: '00:18', end: '02:00', stage: 'light', estimated: true },
+          { start: '07:46', end: '08:54', stage: 'awake', estimated: true },
+          { start: '08:54', end: '09:30', stage: 'rem', estimated: true },
+        ],
+      }),
+    )
+    expect(guess?.wakeCount).toBe(1)
+    expect(guess?.wakeMinutes).toBe(68)
+    expect(guess?.wakeEvents).toEqual([{ time: '07:46', minutes: 68, estimated: true }])
+    expect(guess?.stageEvents).toHaveLength(3)
+    expect(guess?.stageEvents[1]).toMatchObject({ stage: 'awake', estimated: true })
   })
 
   it('兼容 deep / light / rem 简写和中文时刻', () => {
@@ -102,8 +126,11 @@ describe('parseSleepReply', () => {
     expect(guess?.deepMinutes).toBeNull()
     expect(guess?.lightMinutes).toBeNull()
     expect(guess?.quality).toBeNull()
-    expect(guess?.wakeCount).toBeNull()
+    // 有效逐条夜醒事件可补出次数，即使模型给的汇总次数坏了。
+    expect(guess?.wakeCount).toBe(1)
     expect(guess?.wakeEvents).toEqual([{ time: '03:00', minutes: 5 }])
+    expect(guess?.wakeMinutes).toBeNull()
+    expect(guess?.stageEvents).toEqual([])
   })
 
   it('认不出任何睡眠信息时返回 null', () => {

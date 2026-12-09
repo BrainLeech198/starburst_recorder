@@ -40,7 +40,7 @@ import {
   weightTrendStats,
 } from './healthViz'
 import type { DetailTrendRange } from './healthViz'
-import { sleepMinutes, sleepParts, sleepWakeStats } from './sleepMath'
+import { nightSleepMinutes, sleepMinutes, sleepParts, sleepWakeStats } from './sleepMath'
 import {
   healthProfile,
   intakesBetween,
@@ -141,7 +141,7 @@ export default function WeightTrendPage() {
 
   const totals = sumMacros(intakes ?? [])
   const targets = dayTargets(intakes ?? [], profile, selectedKey === today)
-  const sleepMin = sleep ? sleepMinutes(sleep.bedtime, sleep.wakeTime) : 0
+  const sleepMin = sleep ? nightSleepMinutes(sleep) : 0
   const sleepPartsValue = sleepParts(sleepMin)
   const wakeStats = sleep ? sleepWakeStats(sleep) : null
   const wakeMessage = wakeStats ? sleepWakeMessage(wakeStats.count, wakeStats.minutes) : null

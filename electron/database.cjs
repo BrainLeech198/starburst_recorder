@@ -166,6 +166,7 @@ const SCHEMA = `
     lightMinutes INTEGER,
     remMinutes INTEGER,
     wakeEvents TEXT NOT NULL DEFAULT '[]',
+    stageEvents TEXT NOT NULL DEFAULT '[]',
     naps TEXT NOT NULL DEFAULT '[]',
     wakeCount INTEGER,
     wakeMinutes INTEGER,
@@ -547,6 +548,7 @@ function sleepRow(row) {
     lightMinutes: num(row.lightMinutes),
     remMinutes: num(row.remMinutes),
     wakeEvents: wakeEventsFromDb(row.wakeEvents),
+    stageEvents: stageEventsFromDb(row.stageEvents),
     naps: napsFromDb(row.naps),
     wakeCount: num(row.wakeCount),
     wakeMinutes: num(row.wakeMinutes),
@@ -592,7 +594,11 @@ function wakeEventsFromDb(text) {
           item.minutes >= 0 &&
           item.minutes <= 1440,
       )
-      .map((item) => ({ time: item.time, minutes: Math.floor(item.minutes) }))
+      .map((item) => ({
+        time: item.time,
+        minutes: Math.floor(item.minutes),
+        ...(item.estimated === true ? { estimated: true } : {}),
+      }))
   } catch {
     return []
   }
@@ -616,6 +622,35 @@ function napsFromDb(text) {
       )
       .slice(0, 10)
       .map((item) => ({ start: item.start, end: item.end }))
+  } catch {
+    return []
+  }
+}
+
+/** 分期时间轴：只认合法 HH:MM 与 awake / deep / light / rem，坏段单独丢弃 */
+function stageEventsFromDb(text) {
+  if (typeof text !== 'string' || text.trim() === '') return []
+  try {
+    const list = JSON.parse(text)
+    if (!Array.isArray(list)) return []
+    return list
+      .filter(
+        (item) =>
+          item &&
+          typeof item.start === 'string' &&
+          /^([01]\d|2[0-3]):[0-5]\d$/.test(item.start) &&
+          typeof item.end === 'string' &&
+          /^([01]\d|2[0-3]):[0-5]\d$/.test(item.end) &&
+          item.end !== item.start &&
+          ['awake', 'deep', 'light', 'rem'].includes(item.stage),
+      )
+      .slice(0, 120)
+      .map((item) => ({
+        start: item.start,
+        end: item.end,
+        stage: item.stage,
+        ...(item.estimated === true ? { estimated: true } : {}),
+      }))
   } catch {
     return []
   }
@@ -1053,6 +1088,8 @@ function createDatabase(file) {
     db.exec("ALTER TABLE healthSleeps ADD COLUMN wakeEvents TEXT NOT NULL DEFAULT '[]'")
   if (!sleepColumns.has('naps'))
     db.exec("ALTER TABLE healthSleeps ADD COLUMN naps TEXT NOT NULL DEFAULT '[]'")
+  if (!sleepColumns.has('stageEvents'))
+    db.exec("ALTER TABLE healthSleeps ADD COLUMN stageEvents TEXT NOT NULL DEFAULT '[]'")
   // 睡眠分期：老库补三列，缺失表示没记
   if (!sleepColumns.has('deepMinutes'))
     db.exec('ALTER TABLE healthSleeps ADD COLUMN deepMinutes INTEGER')
@@ -1471,8 +1508,8 @@ function createDatabase(file) {
     sleepDays: db.prepare('SELECT DISTINCT dateKey FROM healthSleeps WHERE deletedAt IS NULL'),
     upsertSleep: db.prepare(
       `INSERT INTO healthSleeps
-         (id, code, dateKey, bedtime, wakeTime, quality, deepMinutes, lightMinutes, remMinutes, wakeEvents, naps, wakeCount, wakeMinutes, note, createdAt, updatedAt, deletedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (id, code, dateKey, bedtime, wakeTime, quality, deepMinutes, lightMinutes, remMinutes, wakeEvents, stageEvents, naps, wakeCount, wakeMinutes, note, createdAt, updatedAt, deletedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          code = excluded.code,
          dateKey = excluded.dateKey,
@@ -1483,6 +1520,7 @@ function createDatabase(file) {
          lightMinutes = excluded.lightMinutes,
          remMinutes = excluded.remMinutes,
          wakeEvents = excluded.wakeEvents,
+         stageEvents = excluded.stageEvents,
          naps = excluded.naps,
          wakeCount = excluded.wakeCount,
          wakeMinutes = excluded.wakeMinutes,
@@ -1727,6 +1765,7 @@ function createDatabase(file) {
       num(sleep.lightMinutes),
       num(sleep.remMinutes),
       JSON.stringify(Array.isArray(sleep.wakeEvents) ? sleep.wakeEvents : []),
+      JSON.stringify(Array.isArray(sleep.stageEvents) ? sleep.stageEvents : []),
       JSON.stringify(Array.isArray(sleep.naps) ? sleep.naps : []),
       num(sleep.wakeCount),
       num(sleep.wakeMinutes),

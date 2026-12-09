@@ -30,7 +30,15 @@ import { useDaySwipe } from '@/shared/ui/useDaySwipe'
 import SleepDialog from './SleepDialog'
 import SleepBar from './SleepBar'
 import { sleepReviewKey, sleepWakeMessage } from './healthViz'
-import { sleepMinutes, sleepNapStats, sleepParts, sleepWakeStats, sortNaps, sortWakeEvents } from './sleepMath'
+import {
+  nightSleepMinutes,
+  sleepNapStats,
+  sleepParts,
+  sleepWakeEndTime,
+  sleepWakeStats,
+  sortNaps,
+  sortWakeEvents,
+} from './sleepMath'
 import {
   exportAllData,
   healthProfile,
@@ -189,7 +197,7 @@ export default function SleepsPage() {
     sleep === null || sleep === undefined
       ? null
       : sleepReviewKey(
-          sleepMinutes(sleep.bedtime, sleep.wakeTime),
+          nightSleepMinutes(sleep),
           sleep.quality,
           wakeSummary?.count ?? null,
           wakeSummary?.minutes ?? null,
@@ -199,7 +207,7 @@ export default function SleepsPage() {
   const duration =
     sleep === null || sleep === undefined
       ? null
-      : sleepParts(sleepMinutes(sleep.bedtime, sleep.wakeTime))
+      : sleepParts(nightSleepMinutes(sleep))
 
   return (
     <div
@@ -299,7 +307,7 @@ export default function SleepsPage() {
                   />
                   <span className="shrink-0 tabular-nums text-fg">{formatDate(item.dateKey, t)}</span>
                   <span className="tabular-nums text-muted">
-                    {t('health.sleepDuration', sleepParts(sleepMinutes(item.bedtime, item.wakeTime)))}
+                    {t('health.sleepDuration', sleepParts(nightSleepMinutes(item)))}
                   </span>
                   <span className="ml-auto shrink-0 tabular-nums text-muted">
                     {item.bedtime} → {item.wakeTime}
@@ -394,39 +402,15 @@ export default function SleepsPage() {
               <ul className="m-0 mt-2 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-xs tabular-nums text-muted">
                 {wakeEvents.map((event, index) => (
                   <li key={`${event.time}-${index}`}>
-                    {t('health.sleepWakeRow', { time: event.time, m: event.minutes })}
+                    {event.minutes > 0
+                      ? t('health.sleepWakeInterval', {
+                          start: event.time,
+                          end: sleepWakeEndTime(event.time, event.minutes),
+                          m: event.minutes,
+                        })
+                      : t('health.sleepWakeRow', { time: event.time, m: event.minutes })}
                   </li>
                 ))}
-              </ul>
-            )}
-            {(sleep.deepMinutes !== null ||
-              sleep.lightMinutes !== null ||
-              sleep.remMinutes !== null) && (
-              <ul className="m-0 mt-2 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-xs tabular-nums text-muted">
-                {sleep.deepMinutes !== null && (
-                  <li>
-                    {t('health.sleepStageRow', {
-                      label: t('health.sleepDeep'),
-                      m: sleep.deepMinutes,
-                    })}
-                  </li>
-                )}
-                {sleep.lightMinutes !== null && (
-                  <li>
-                    {t('health.sleepStageRow', {
-                      label: t('health.sleepLight'),
-                      m: sleep.lightMinutes,
-                    })}
-                  </li>
-                )}
-                {sleep.remMinutes !== null && (
-                  <li>
-                    {t('health.sleepStageRow', {
-                      label: t('health.sleepRem'),
-                      m: sleep.remMinutes,
-                    })}
-                  </li>
-                )}
               </ul>
             )}
             {napStats.count > 0 && (

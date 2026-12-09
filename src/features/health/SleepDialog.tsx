@@ -28,7 +28,15 @@ import {
 } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
 import { INPUT } from '@/shared/ui/inputStyles'
-import { sleepMinutes, sleepNapStats, sleepParts, sortNaps, sortWakeEvents } from './sleepMath'
+import {
+  nightSleepMinutes,
+  sleepMinutes,
+  sleepNapStats,
+  sleepParts,
+  sleepWakeStats,
+  sortNaps,
+  sortWakeEvents,
+} from './sleepMath'
 import { saveHealthSleep } from './healthRepo'
 import { analyzeSleep, type SleepGuess } from './sleepVision'
 import { MAX_REFERENCE_IMAGES, addReferenceImage, removeReferenceImage } from './aiImages'
@@ -43,6 +51,7 @@ const MAX_NAPS = 10
 interface WakeDraft {
   time: string
   minutes: string
+  estimated?: boolean
 }
 
 interface NapDraft {
@@ -52,6 +61,10 @@ interface NapDraft {
 
 function isClock(value: string) {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
+
+function currentTimestamp(): number {
+  return Date.now()
 }
 
 export default function SleepDialog({
@@ -76,8 +89,15 @@ export default function SleepDialog({
     (sleep?.wakeEvents ?? []).map((event) => ({
       time: event.time,
       minutes: String(event.minutes),
+      ...(event.estimated ? { estimated: true } : {}),
     })),
   )
+  const [wakeSummaryDraft, setWakeSummaryDraft] = useState(() =>
+    sleep && (sleep.wakeEvents?.length ?? 0) === 0
+      ? { count: sleep.wakeCount, minutes: sleep.wakeMinutes }
+      : { count: null, minutes: null },
+  )
+  const [stageEvents, setStageEvents] = useState(sleep?.stageEvents ?? [])
   const [napDrafts, setNapDrafts] = useState<NapDraft[]>(
     (sleep?.naps ?? []).map((nap) => ({ start: nap.start, end: nap.end })),
   )
@@ -107,6 +127,7 @@ export default function SleepDialog({
   const [aiError, setAiError] = useState('')
   const [aiDone, setAiDone] = useState(false)
   const [aiWakeCount, setAiWakeCount] = useState<number | null>(null)
+  const [aiWakeMinutes, setAiWakeMinutes] = useState<number | null>(null)
   const [aiDate, setAiDate] = useState('')
   const aiFileRef = useRef<HTMLInputElement | null>(null)
   const aiCameraRef = useRef<HTMLInputElement | null>(null)
@@ -143,13 +164,36 @@ export default function SleepDialog({
   )
 
   const stagesInvalid = stageInvalid(deepText) || stageInvalid(lightText) || stageInvalid(remText)
+  const stageEventsInvalid = stageEvents.some(
+    (event) => !isClock(event.start) || !isClock(event.end) || event.start === event.end,
+  )
   const valid =
-    isClock(bedtime) && isClock(wakeTime) && wakeValid && napsValid && !stagesInvalid
-  const parts = valid ? sleepParts(sleepMinutes(bedtime, wakeTime)) : null
+    isClock(bedtime) && isClock(wakeTime) && wakeValid && napsValid && !stagesInvalid && !stageEventsInvalid
+  const inBedParts = valid ? sleepParts(sleepMinutes(bedtime, wakeTime)) : null
+  const previewWakeEvents = wakeValid
+    ? wakeEvents.map((event) => ({ time: event.time, minutes: event.minutes ?? 0 }))
+    : []
+  const previewWake = sleepWakeStats({
+    wakeEvents: previewWakeEvents,
+    wakeCount: wakeSummaryDraft.count,
+    wakeMinutes: wakeSummaryDraft.minutes,
+  })
+  const previewDuration = valid
+    ? sleepParts(
+        nightSleepMinutes({
+          bedtime,
+          wakeTime,
+          deepMinutes: stageValue(deepText),
+          lightMinutes: stageValue(lightText),
+          remMinutes: stageValue(remText),
+          wakeEvents: previewWakeEvents,
+          wakeCount: wakeSummaryDraft.count,
+          wakeMinutes: wakeSummaryDraft.minutes,
+        }),
+      )
+    : null
   const napStats = napsValid ? sleepNapStats(napDrafts) : null
-
-  /** 旧记录只有次数/分钟、还没有具体时间时，保存时不要把它抹掉 */
-  const keepLegacyWake =
+  const hasLegacyWakeSummary =
     sleep !== null &&
     (sleep.wakeEvents?.length ?? 0) === 0 &&
     (sleep.wakeCount !== null || sleep.wakeMinutes !== null)
@@ -161,7 +205,12 @@ export default function SleepDialog({
 
   function updateWake(index: number, patch: Partial<WakeDraft>) {
     setWakeDrafts((current) =>
-      current.map((draft, position) => (position === index ? { ...draft, ...patch } : draft)),
+      current.map((draft, position) => {
+        if (position !== index) return draft
+        const next = { ...draft, ...patch }
+        if (patch.time !== undefined || patch.minutes !== undefined) delete next.estimated
+        return next
+      }),
     )
   }
 
@@ -194,10 +243,19 @@ export default function SleepDialog({
     if (guess.quality !== null) setQuality(guess.quality)
     if (guess.wakeEvents.length > 0) {
       setWakeDrafts(
-        guess.wakeEvents.map((event) => ({ time: event.time, minutes: String(event.minutes) })),
+        guess.wakeEvents.map((event) => ({
+          time: event.time,
+          minutes: String(event.minutes),
+          ...(event.estimated ? { estimated: true } : {}),
+        })),
       )
+      setWakeSummaryDraft({ count: null, minutes: null })
+    } else if (guess.wakeCount !== null || guess.wakeMinutes !== null) {
+      setWakeSummaryDraft({ count: guess.wakeCount, minutes: guess.wakeMinutes })
     }
+    setStageEvents((current) => (guess.stageEvents.length > 0 ? guess.stageEvents : current))
     setAiWakeCount(guess.wakeEvents.length === 0 ? guess.wakeCount : null)
+    setAiWakeMinutes(guess.wakeMinutes)
     setAiDate(guess.dateKey)
     setAiDone(true)
   }
@@ -269,22 +327,21 @@ export default function SleepDialog({
 
   async function handleSave() {
     if (!valid) return
-    const now = Date.now()
+    const now = currentTimestamp()
     const events = sortWakeEvents(
-      wakeEvents.map((event) => ({
+      wakeEvents.map((event, index) => ({
         time: event.time,
         minutes: event.minutes ?? 0,
+        ...(wakeDrafts[index]?.estimated ? { estimated: true } : {}),
       })),
       bedtime,
     )
-    // 有事件就以事件为准；没有事件时只在旧记录上保留原来的汇总
-    const wakeCount = events.length > 0 ? events.length : keepLegacyWake ? sleep!.wakeCount : null
+    // 有事件就以逐条事件为准；否则保存识别到的汇总，兼容只有清醒次数 / 总分钟的设备截图。
+    const wakeCount = events.length > 0 ? events.length : wakeSummaryDraft.count
     const wakeMinutes =
       events.length > 0
         ? events.reduce((sum, event) => sum + event.minutes, 0)
-        : keepLegacyWake
-          ? sleep!.wakeMinutes
-          : null
+        : wakeSummaryDraft.minutes
     const base = {
       bedtime,
       wakeTime,
@@ -293,6 +350,7 @@ export default function SleepDialog({
       lightMinutes: stageValue(lightText),
       remMinutes: stageValue(remText),
       wakeEvents: events,
+      stageEvents,
       naps: sortNaps(napDrafts.map((nap) => ({ start: nap.start, end: nap.end }))),
       wakeCount,
       wakeMinutes,
@@ -408,11 +466,17 @@ export default function SleepDialog({
 
         {aiError !== '' && <p className="m-0 mt-2 text-[11px] text-warning">{aiError}</p>}
         {aiDone && <p className="m-0 mt-2 text-[11px] text-success">{t('health.sleepAiDone')}</p>}
-        {aiWakeCount !== null && aiWakeCount > 0 && (
+        {aiWakeCount !== null && aiWakeCount > 0 ? (
           <p className="m-0 mt-1 text-[11px] text-muted">
-            {t('health.sleepAiWakeCountOnly', { n: aiWakeCount })}
+            {aiWakeMinutes !== null
+              ? t('health.sleepAiWakeSummary', { n: aiWakeCount, m: aiWakeMinutes })
+              : t('health.sleepAiWakeCountOnly', { n: aiWakeCount })}
           </p>
-        )}
+        ) : aiWakeMinutes !== null && aiWakeMinutes > 0 ? (
+          <p className="m-0 mt-1 text-[11px] text-muted">
+            {t('health.sleepAiAwakeMinutesOnly', { m: aiWakeMinutes })}
+          </p>
+        ) : null}
         {aiDate !== '' && aiDate !== dateKey && (
           <p className="m-0 mt-1 text-[11px] text-warning">
             {t('health.sleepAiDateMismatch', {
@@ -454,9 +518,12 @@ export default function SleepDialog({
         </label>
       </div>
 
-      {parts && (
-        <p className="mt-2 text-xs text-muted">
-          {t('health.sleepDuration', { h: parts.h, m: parts.m })}
+      {previewDuration && inBedParts && (
+        <p className="m-0 mt-2 text-xs tabular-nums text-muted">
+          {t('health.sleepDuration', previewDuration)} · {t('health.sleepInBedDuration', inBedParts)}
+          {previewWake.minutes !== null && (
+            <> · {t('health.sleepAwakeDuration', sleepParts(previewWake.minutes))}</>
+          )}
         </p>
       )}
 
@@ -505,6 +572,74 @@ export default function SleepDialog({
       <p className="m-0 mt-1 text-[11px] text-muted">{t('health.sleepStageHint')}</p>
       {stagesInvalid && (
         <p className="m-0 mt-1 text-[11px] text-warning">{t('health.sleepStageInvalid')}</p>
+      )}
+      {stageEvents.some((event) => event.estimated) && (
+        <p className="m-0 mt-1 text-[11px] text-warning">{t('health.sleepTimelineEstimated')}</p>
+      )}
+      {stageEventsInvalid && (
+        <p className="m-0 mt-1 text-[11px] text-warning">{t('health.sleepTimelineInvalid')}</p>
+      )}
+      {stageEvents.length > 0 && (
+        <details className="mt-2 rounded-lg border border-line px-2.5 py-2">
+          <summary className="cursor-pointer text-[11px] text-muted">
+            {t('health.sleepTimelineEdit', { n: stageEvents.length })}
+          </summary>
+          <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
+            {stageEvents.map((event, index) => (
+              <li key={`${event.start}-${event.end}-${index}`} className="grid grid-cols-[1fr_1fr_1fr_auto] items-center gap-1.5">
+                <input
+                  type="time"
+                  value={event.start}
+                  aria-label={t('health.sleepSegmentStart')}
+                  onChange={(change) => setStageEvents((current) => current.map((item, position) => {
+                    if (position !== index) return item
+                    const next = { ...item, start: change.target.value }
+                    delete next.estimated
+                    return next
+                  }))}
+                  className={INPUT + ' min-w-0 w-full px-1.5 text-[11px] tabular-nums'}
+                />
+                <input
+                  type="time"
+                  value={event.end}
+                  aria-label={t('health.sleepSegmentEnd')}
+                  onChange={(change) => setStageEvents((current) => current.map((item, position) => {
+                    if (position !== index) return item
+                    const next = { ...item, end: change.target.value }
+                    delete next.estimated
+                    return next
+                  }))}
+                  className={INPUT + ' min-w-0 w-full px-1.5 text-[11px] tabular-nums'}
+                />
+                <select
+                  value={event.stage}
+                  aria-label={t('health.sleepStage')}
+                  onChange={(change) => setStageEvents((current) => current.map((item, position) => {
+                    if (position !== index) return item
+                    const next = { ...item, stage: change.target.value as typeof item.stage }
+                    delete next.estimated
+                    return next
+                  }))}
+                  className={INPUT + ' min-w-0 w-full px-1.5 text-[11px]'}
+                >
+                  <option value="awake">{t('health.sleepAwake')}</option>
+                  <option value="deep">{t('health.sleepDeep')}</option>
+                  <option value="light">{t('health.sleepLight')}</option>
+                  <option value="rem">{t('health.sleepRem')}</option>
+                </select>
+                <button
+                  type="button"
+                  aria-label={t('health.sleepSegmentRemove')}
+                  title={t('health.sleepSegmentRemove')}
+                  onClick={() => setStageEvents((current) => current.filter((_, position) => position !== index))}
+                  className={ROW_DANGER + ' h-9 w-8 px-0'}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {/* 夜醒：一次一行，记下几点醒、这次醒了几分钟；只是短暂醒来就填 0 */}
@@ -564,7 +699,7 @@ export default function SleepDialog({
         )}
 
         <p className="m-0 mt-1 text-[11px] text-muted">{t('health.sleepWakeHint')}</p>
-        {keepLegacyWake && wakeDrafts.length === 0 && (
+        {hasLegacyWakeSummary && wakeDrafts.length === 0 && (
           <p className="m-0 mt-1 text-[11px] text-warning">{t('health.sleepWakeLegacy')}</p>
         )}
       </div>

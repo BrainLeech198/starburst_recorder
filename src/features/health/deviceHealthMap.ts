@@ -4,7 +4,7 @@
  * 纯函数：不碰插件、不碰数据库，Node 里可以直接单测。
  * 只认样本里的起止时刻、数值、单位和睡眠状态，其余字段一概不看。
  */
-import type { SleepWakeEvent, WeighIn } from '@/core/db/schema'
+import type { SleepStage, SleepStageEvent, SleepWakeEvent, WeighIn } from '@/core/db/schema'
 import { toDateKey } from '@/core/utils/dateKey'
 import { round2 } from './healthMath'
 import { sortWakeEvents } from './sleepMath'
@@ -34,6 +34,8 @@ const NIGHT_SHIFT_MS = 6 * 60 * 60 * 1000
 const MAX_WEIGH_INS = 120
 /** 一夜最多记这么多次夜醒，跟睡眠弹窗的上限一致 */
 const MAX_WAKE_EVENTS = 20
+/** 一夜最多保留 120 段，避免异常设备样本撑大记录与卡片 */
+const MAX_STAGE_EVENTS = 120
 
 const ASLEEP_STATES: DeviceSleepState[] = ['asleep', 'rem', 'deep', 'light']
 
@@ -55,6 +57,8 @@ export interface ImportedSleep {
   /** 快速眼动（REM）分钟数；样本没给分期信息时是 null */
   remMinutes: number | null
   wakeEvents: SleepWakeEvent[]
+  /** 设备提供的逐段分期；没有分期时间轴时为空 */
+  stageEvents: SleepStageEvent[]
   /** 样本来自哪个应用，弹窗里标一下 */
   source: string | null
 }
@@ -173,6 +177,37 @@ function stageMinutesWithin(
   )
 }
 
+/** 设备时间轴按分期合并重叠段，避免同一来源重复样本把阶段条画重。 */
+function stageEventsWithin(
+  segments: SleepSegment[],
+  session: { start: number; end: number },
+): SleepStageEvent[] {
+  const events: Array<SleepStageEvent & { startMs: number }> = []
+  const states: SleepStage[] = ['awake', 'deep', 'light', 'rem']
+  for (const stage of states) {
+    const ranges = unionRanges(
+      segments
+        .filter(
+          (item) =>
+            item.state === stage && item.start >= session.start && item.end <= session.end,
+        )
+        .sort((a, b) => a.start - b.start),
+    )
+    for (const range of ranges) {
+      events.push({
+        start: clockOf(range.start),
+        end: clockOf(range.end),
+        stage,
+        startMs: range.start,
+      })
+    }
+  }
+  return events
+    .sort((a, b) => a.startMs - b.startMs)
+    .slice(0, MAX_STAGE_EVENTS)
+    .map((event) => ({ start: event.start, end: event.end, stage: event.stage }))
+}
+
 /**
  * 睡眠样本按夜收成一条：dateKey 是起床那天，就寝 / 起床取整夜的起止时刻，
  * 中间的清醒段收成夜醒事件；时长不到三小时的段直接跳过。
@@ -180,12 +215,15 @@ function stageMinutesWithin(
 export function sleepsFromSamples(samples: DeviceSample[]): ImportedSleep[] {
   const segments = segmentsFromSamples(samples)
   const asleep = segments.filter((item) => ASLEEP_STATES.includes(item.state))
+  const awakeSegments = segments.filter((item) => item.state === 'awake')
   // 有的手环只给「躺在床上」的整段、没有分阶段数据，这时退一步按它计时
   const usable = asleep.length > 0 ? asleep : segments.filter((item) => item.state === 'inBed')
   if (usable.length === 0) return []
+  // 有分期时也用清醒段确定整夜的在床起止；否则最后醒来到离床之间会被截掉。
+  const groupingSegments = asleep.length > 0 ? [...asleep, ...awakeSegments] : usable
 
   const byNight = new Map<string, SleepSegment[]>()
-  for (const segment of usable) {
+  for (const segment of groupingSegments) {
     const key = toDateKey(new Date(segment.start + NIGHT_SHIFT_MS))
     const list = byNight.get(key) ?? []
     list.push(segment)
@@ -195,10 +233,18 @@ export function sleepsFromSamples(samples: DeviceSample[]): ImportedSleep[] {
   const byDate = new Map<string, ImportedSleep>()
   for (const list of byNight.values()) {
     for (const session of splitByGap(unionRanges(list))) {
-      const inside = list.filter(
-        (item) => item.start >= session.start && item.end <= session.end,
-      )
-      const minutes = unionRanges(inside).reduce(
+      const insideAsleep = asleep.length > 0
+        ? segments.filter(
+            (item) =>
+              ASLEEP_STATES.includes(item.state) &&
+              item.start >= session.start &&
+              item.end <= session.end,
+          )
+        : list.filter(
+            (item) =>
+              item.state === 'inBed' && item.start >= session.start && item.end <= session.end,
+          )
+      const minutes = unionRanges(insideAsleep).reduce(
         (sum, range) => sum + minutesOf(range.start, range.end),
         0,
       )
@@ -207,11 +253,14 @@ export function sleepsFromSamples(samples: DeviceSample[]): ImportedSleep[] {
       const current = byDate.get(dateKey)
       if (current && current.minutes >= minutes) continue
       const bedtime = clockOf(session.start)
-      const awake = segments
-        .filter(
-          (item) => item.state === 'awake' && item.start >= session.start && item.end <= session.end,
-        )
-        .slice(0, MAX_WAKE_EVENTS)
+      const awake = unionRanges(
+        segments
+          .filter(
+            (item) =>
+              item.state === 'awake' && item.start >= session.start && item.end <= session.end,
+          )
+          .sort((a, b) => a.start - b.start),
+      ).slice(0, MAX_WAKE_EVENTS)
       byDate.set(dateKey, {
         dateKey,
         bedtime,
@@ -227,6 +276,7 @@ export function sleepsFromSamples(samples: DeviceSample[]): ImportedSleep[] {
           })),
           bedtime,
         ),
+        stageEvents: stageEventsWithin(segments, session),
         source: list[0]?.source ?? null,
       })
     }

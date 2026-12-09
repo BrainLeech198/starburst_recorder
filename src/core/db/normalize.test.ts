@@ -322,6 +322,25 @@ describe('睡眠行：时刻缺失时保持为空，评分只认 1–5', () => {
     ])
   })
 
+  it('睡眠时间轴：只收合法分期段，坏段逐条丢弃，旧记录补空数组', () => {
+    expect(pickSleep(base)).toMatchObject({ stageEvents: [] })
+    expect(
+      pickSleep({
+        ...base,
+        stageEvents: [
+          { start: '23:10', end: '01:00', stage: 'deep' },
+          { start: '01:00', end: '01:10', stage: 'awake' },
+          { start: '25:00', end: '02:00', stage: 'light' },
+          { start: '02:00', end: '02:00', stage: 'rem' },
+          { start: '02:00', end: '03:00', stage: 'unknown' },
+        ],
+      })?.stageEvents,
+    ).toEqual([
+      { start: '23:10', end: '01:00', stage: 'deep' },
+      { start: '01:00', end: '01:10', stage: 'awake' },
+    ])
+  })
+
   it('小憩：只收合法的开始与结束，旧记录补空数组', () => {
     expect(pickSleep(base)).toMatchObject({ naps: [] })
     expect(

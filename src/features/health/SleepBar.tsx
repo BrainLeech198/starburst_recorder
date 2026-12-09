@@ -1,7 +1,8 @@
 import type { HealthSleep } from '@/core/db/schema'
 import { useI18n } from '@/shared/i18n/context'
 import { sleepBarColor, sleepBarLayout, sleepBarScore } from './healthViz'
-import { sleepMinutes, sleepNapStats, sleepParts, sleepWakeStats } from './sleepMath'
+import { sleepMinutes, sleepNapStats, sleepParts, sleepWakeStats, nightSleepMinutes } from './sleepMath'
+import SleepStageTimeline from './SleepStageTimeline'
 
 /**
  * 今日睡眠条：0 点在正中间，左右各 24 小时。
@@ -24,7 +25,7 @@ export default function SleepBar({
   const napParts = sleepParts(naps.minutes)
   const wake = sleepWakeStats(sleep)
   const score = sleepBarScore({
-    durationMin: bar.durationMin,
+    durationMin: nightSleepMinutes(sleep),
     idealDurationMin: sleepMinutes(idealBedtime, idealWakeTime),
     bedtime: sleep.bedtime,
     idealBedtime,
@@ -61,13 +62,20 @@ export default function SleepBar({
       </div>
       <p className="m-0 mt-1 text-[10px] tabular-nums text-muted">
         {t('health.sleepBedtime')} {sleep.bedtime} → {t('health.sleepWake')} {sleep.wakeTime} ·{' '}
-        {t('health.idealTitle')} {idealBedtime} → {idealWakeTime}
+        {t('health.sleepInBedDuration', sleepParts(bar.durationMin))}
+        {wake.minutes !== null && (
+          <> · {t('health.sleepAwakeDuration', sleepParts(wake.minutes))}</>
+        )}
       </p>
       {naps.count > 0 && (
         <p className="m-0 mt-0.5 text-[10px] tabular-nums text-muted">
           {t('health.sleepNapTotal', { n: naps.count, h: napParts.h, m: napParts.m })}
         </p>
       )}
+      <SleepStageTimeline sleep={sleep} />
+      <p className="m-0 mt-1 text-[10px] tabular-nums text-muted">
+        {t('health.idealTitle')} {idealBedtime} → {idealWakeTime}
+      </p>
     </div>
   )
 }

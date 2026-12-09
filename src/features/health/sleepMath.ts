@@ -1,10 +1,10 @@
 /**
- * 睡眠的纯计算：时长、夜醒汇总与排序。
+ * 睡眠的纯计算：在床跨度、真实睡眠时长、分期时间轴、夜醒汇总与排序。
  *
  * 只认 'HH:MM'（进库前 normalize 已经兜过底）。时长是派生值不落库：
- * 跨零点的觉（23:10 → 07:00）自动按第二天早上算。
+ * sleepMinutes 算在床跨度，nightSleepMinutes 再参考完整分期或已知夜醒分钟。
  */
-import type { SleepNap, SleepWakeEvent } from '@/core/db/schema'
+import type { HealthSleep, SleepNap, SleepStage, SleepWakeEvent } from '@/core/db/schema'
 
 function minutesOf(clock: string): number {
   const [hour, minute] = clock.split(':').map(Number)
@@ -18,10 +18,101 @@ export function sleepMinutes(bedtime: string, wakeTime: string): number {
   return wake >= bed ? wake - bed : wake + 24 * 60 - bed
 }
 
+/** 三项分期齐全时以分期合计作为真正睡眠时长；不齐全时从在床时长扣除夜醒。 */
+export function nightSleepMinutes(
+  sleep: Pick<
+    HealthSleep,
+    | 'bedtime'
+    | 'wakeTime'
+    | 'deepMinutes'
+    | 'lightMinutes'
+    | 'remMinutes'
+    | 'wakeEvents'
+    | 'wakeCount'
+    | 'wakeMinutes'
+  >,
+): number {
+  const stages = [sleep.deepMinutes, sleep.lightMinutes, sleep.remMinutes]
+  if (stages.every((value) => typeof value === 'number')) {
+    return stages.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+  }
+
+  const inBed = sleepMinutes(sleep.bedtime, sleep.wakeTime)
+  const awake = sleepWakeStats(sleep).minutes ?? 0
+  return Math.max(0, inBed - Math.min(inBed, Math.max(0, awake)))
+}
+
+export interface SleepTimelineSegment {
+  stage: SleepStage
+  /** 从就寝开始计算的分钟偏移，已裁剪到在床时段内 */
+  startMin: number
+  durationMin: number
+}
+
+/**
+ * 把设备 / AI 分期和夜醒转成可绘制的在床时间轴。
+ * 已有清醒分期时不再叠加 wakeEvents，避免同一段清醒重复显示。
+ */
+export function sleepTimelineSegments(
+  sleep: Pick<HealthSleep, 'bedtime' | 'wakeTime' | 'wakeEvents' | 'stageEvents'>,
+): SleepTimelineSegment[] {
+  const inBed = sleepMinutes(sleep.bedtime, sleep.wakeTime)
+  if (inBed <= 0) return []
+
+  const stageEvents = Array.isArray(sleep.stageEvents) ? sleep.stageEvents : []
+  const hasAwakeStages = stageEvents.some((event) => event.stage === 'awake')
+  const segments: SleepTimelineSegment[] = []
+
+  for (const event of stageEvents) {
+    const startMin = nightOffset(event.start, sleep.bedtime)
+    const durationMin = clockSpanMinutes(event.start, event.end)
+    appendClippedSegment(segments, event.stage, startMin, durationMin, inBed)
+  }
+
+  if (!hasAwakeStages) {
+    for (const event of sleep.wakeEvents ?? []) {
+      appendClippedSegment(
+        segments,
+        'awake',
+        nightOffset(event.time, sleep.bedtime),
+        event.minutes,
+        inBed,
+      )
+    }
+  }
+
+  return segments.sort((a, b) => a.startMin - b.startMin)
+}
+
+function clockSpanMinutes(start: string, end: string): number {
+  const diff = minutesOf(end) - minutesOf(start)
+  return diff > 0 ? diff : diff + 24 * 60
+}
+
+function appendClippedSegment(
+  segments: SleepTimelineSegment[],
+  stage: SleepStage,
+  startMin: number,
+  durationMin: number,
+  inBed: number,
+): void {
+  if (!Number.isFinite(startMin) || !Number.isFinite(durationMin) || durationMin <= 0) return
+  const clippedStart = Math.max(0, startMin)
+  const clippedEnd = Math.min(inBed, startMin + durationMin)
+  if (clippedEnd <= clippedStart) return
+  segments.push({ stage, startMin: clippedStart, durationMin: clippedEnd - clippedStart })
+}
+
 /** 时长拆成小时与分钟，给「X 小时 Y 分」这类文案用 */
 export function sleepParts(minutes: number): { h: number; m: number } {
   const safe = Math.max(0, Math.round(minutes))
   return { h: Math.floor(safe / 60), m: safe % 60 }
+}
+
+/** 根据夜醒开始时间与持续分钟推导结束时刻，跨零点会自动回到次日。 */
+export function sleepWakeEndTime(time: string, minutes: number): string {
+  const end = (minutesOf(time) + Math.max(0, Math.round(minutes))) % (24 * 60)
+  return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`
 }
 
 /** 从就寝时刻算起的偏移分钟：跨零点后的事件排在后面 */

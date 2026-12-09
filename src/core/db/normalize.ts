@@ -34,6 +34,8 @@ import type {
   ScheduleItem,
   ScheduleRepeat,
   SleepNap,
+  SleepStage,
+  SleepStageEvent,
   SleepWakeEvent,
   TrainingExercise,
   TrainingExerciseTag,
@@ -90,7 +92,26 @@ function pickWakeEvents(value: unknown): SleepWakeEvent[] {
     const minutes = nullableNumber(item.minutes)
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) continue
     if (minutes === null || minutes < 0 || minutes > 1440) continue
-    events.push({ time, minutes: Math.floor(minutes) })
+    events.push({ time, minutes: Math.floor(minutes), ...(item.estimated === true ? { estimated: true } : {}) })
+  }
+  return events
+}
+
+/** 设备 / AI 分期时间段：只收合法时刻与已知分期，坏段单独丢弃。 */
+function pickSleepStageEvents(value: unknown): SleepStageEvent[] {
+  if (!Array.isArray(value)) return []
+  const events: SleepStageEvent[] = []
+  const stages = new Set<SleepStage>(['awake', 'deep', 'light', 'rem'])
+  for (const raw of value.slice(0, 120)) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Record<string, unknown>
+    const start = text(item.start)
+    const end = text(item.end)
+    const stage = text(item.stage) as SleepStage
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) continue
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(end) || end === start) continue
+    if (!stages.has(stage)) continue
+    events.push({ start, end, stage, ...(item.estimated === true ? { estimated: true } : {}) })
   }
   return events
 }
@@ -695,6 +716,8 @@ export function pickSleep(raw: unknown): HealthSleep | null {
     remMinutes: stageMinutes(item.remMinutes),
     // 逐条夜醒；旧备份没有这个字段时留空数组，下面再用旧口径兜底
     wakeEvents: pickWakeEvents(item.wakeEvents),
+    // 分期时间轴是可选增强；旧手记或只有分期汇总的记录补空数组
+    stageEvents: pickSleepStageEvents(item.stageEvents),
     // 白日小憩；旧备份没有这个字段时留空数组
     naps: pickNaps(item.naps),
     wakeCount:

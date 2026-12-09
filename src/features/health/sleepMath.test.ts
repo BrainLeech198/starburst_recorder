@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import {
   sleepMinutes,
+  nightSleepMinutes,
   sleepNapStats,
   sleepParts,
+  sleepTimelineSegments,
+  sleepWakeEndTime,
   sleepWakeStats,
   sortNaps,
   sortWakeEvents,
@@ -27,6 +30,68 @@ describe('sleepMinutes', () => {
   })
 })
 
+describe('nightSleepMinutes', () => {
+  const base = {
+    bedtime: '00:18',
+    wakeTime: '09:30',
+    deepMinutes: null as number | null,
+    lightMinutes: null as number | null,
+    remMinutes: null as number | null,
+    wakeEvents: [{ time: '07:46', minutes: 68 }],
+    wakeCount: 1,
+    wakeMinutes: 68,
+  }
+
+  test('分期齐全时总睡眠严格等于深睡、浅睡和 REM 之和', () => {
+    expect(
+      nightSleepMinutes({ ...base, deepMinutes: 125, lightMinutes: 301, remMinutes: 56 }),
+    ).toBe(482)
+  })
+
+  test('分期不全时从在床时长扣除逐条夜醒', () => {
+    expect(nightSleepMinutes({ ...base, deepMinutes: 125 })).toBe(484)
+  })
+
+  test('旧记录没有逐条事件时使用累计清醒分钟', () => {
+    expect(nightSleepMinutes({ ...base, wakeEvents: [], wakeMinutes: 45 })).toBe(507)
+  })
+
+  test('清醒时间不会把睡眠时长扣成负数', () => {
+    expect(nightSleepMinutes({ ...base, wakeEvents: [], wakeMinutes: 900 })).toBe(0)
+  })
+})
+
+describe('sleepTimelineSegments', () => {
+  test('按就寝时刻定位跨零点分期与夜醒，并避免清醒重复绘制', () => {
+    expect(
+      sleepTimelineSegments({
+        bedtime: '23:10',
+        wakeTime: '07:00',
+        stageEvents: [
+          { start: '23:10', end: '01:00', stage: 'deep' },
+          { start: '01:00', end: '01:20', stage: 'awake' },
+          { start: '01:20', end: '07:00', stage: 'light' },
+        ],
+        wakeEvents: [{ time: '01:00', minutes: 20 }],
+      }),
+    ).toEqual([
+      { stage: 'deep', startMin: 0, durationMin: 110 },
+      { stage: 'awake', startMin: 110, durationMin: 20 },
+      { stage: 'light', startMin: 130, durationMin: 340 },
+    ])
+  })
+
+  test('只有夜醒时也能显示精准时间段', () => {
+    expect(
+      sleepTimelineSegments({
+        bedtime: '00:18',
+        wakeTime: '09:30',
+        wakeEvents: [{ time: '07:46', minutes: 68 }],
+      }),
+    ).toEqual([{ stage: 'awake', startMin: 448, durationMin: 68 }])
+  })
+})
+
 describe('sleepParts', () => {
   test('拆成小时与分钟', () => {
     expect(sleepParts(470)).toEqual({ h: 7, m: 50 })
@@ -37,6 +102,14 @@ describe('sleepParts', () => {
   test('负数按 0 处理，小数四舍五入', () => {
     expect(sleepParts(-5)).toEqual({ h: 0, m: 0 })
     expect(sleepParts(59.6)).toEqual({ h: 1, m: 0 })
+  })
+})
+
+describe('sleepWakeEndTime', () => {
+  test('显示夜醒结束时刻，并在跨零点时回到次日', () => {
+    expect(sleepWakeEndTime('07:46', 68)).toBe('08:54')
+    expect(sleepWakeEndTime('23:40', 30)).toBe('00:10')
+    expect(sleepWakeEndTime('03:15', 0)).toBe('03:15')
   })
 })
 

@@ -17,7 +17,13 @@ import { useDerivedTdee } from './useDerivedTdee'
 import SleepDialog from './SleepDialog'
 import HealthDeviceImportDialog from './HealthDeviceImportDialog'
 import { canImportFromHealthApp } from './deviceHealth'
-import { sleepMinutes, sleepParts, sleepWakeStats, sortWakeEvents } from './sleepMath'
+import {
+  nightSleepMinutes,
+  sleepParts,
+  sleepWakeEndTime,
+  sleepWakeStats,
+  sortWakeEvents,
+} from './sleepMath'
 import IntakeDialog from './IntakeDialog'
 import IntakeDayAiReviewDialog from './IntakeDayAiReviewDialog'
 import IntakeDaySummaryShareDialog from './IntakeDaySummaryShareDialog'
@@ -115,7 +121,7 @@ export default function HealthPage() {
     sleep === null || sleep === undefined
       ? null
       : sleepReviewKey(
-          sleepMinutes(sleep.bedtime, sleep.wakeTime),
+          nightSleepMinutes(sleep),
           sleep.quality,
           sleepWakeSummary?.count ?? null,
           sleepWakeSummary?.minutes ?? null,
@@ -309,7 +315,7 @@ export default function HealthPage() {
               </p>
             )}
             <p className="m-0 text-3xl font-medium tabular-nums leading-none text-fg">
-              {t('health.sleepDuration', sleepParts(sleepMinutes(sleep.bedtime, sleep.wakeTime)))}
+              {t('health.sleepDuration', sleepParts(nightSleepMinutes(sleep)))}
             </p>
             <p className="m-0 mt-1 text-xs tabular-nums text-muted">
               {sleep.bedtime} → {sleep.wakeTime}
@@ -322,7 +328,13 @@ export default function HealthPage() {
               <p className="m-0 mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] tabular-nums text-muted">
                 {sleepWakeEvents.map((event, index) => (
                   <span key={`${event.time}-${index}`}>
-                    {t('health.sleepWakeRow', { time: event.time, m: event.minutes })}
+                    {event.minutes > 0
+                      ? t('health.sleepWakeInterval', {
+                          start: event.time,
+                          end: sleepWakeEndTime(event.time, event.minutes),
+                          m: event.minutes,
+                        })
+                      : t('health.sleepWakeRow', { time: event.time, m: event.minutes })}
                   </span>
                 ))}
               </p>

@@ -300,11 +300,12 @@ AI 模型是独立备份分区。导出时可分别选择「加密模型 API Key
 范本调研过 SleepDiaries（MIT，临床共识睡眠日记）、Gadgetbridge、Health Connect 的睡眠模型，取舍如下：
 
 - **一夜一行，`dateKey = 起床那天`**（用户拍板：周五晚睡周六起 → 记周六）。「昨晚睡了几小时」跟日常语感一致；表 `healthSleeps`（Dexie version(9) / SQLite 同名表），跟健康表同构（ULID id、7 位 code、软删除）。
-- **字段只做最小闭环**：就寝 `bedtime` / 起床 `wakeTime`（HH:MM）/ 质量 `quality` 1–5 / 逐条夜醒 `wakeEvents`（`[{ time: 'HH:MM', minutes }]`）/ 白日小憩 `naps`（`[{ start: 'HH:MM', end: 'HH:MM' }]`，一天可多次）/ 备注。**时长都是派生值不落库**：夜间跨零点自动 +24h，小憩要求结束晚于开始、只算白天（`features/health/sleepMath.ts` 纯函数 + 单测）。夜醒次数与累计分钟由事件汇总（`sleepWakeStats`）；旧记录只有 `wakeCount` / `wakeMinutes` 时继续按旧字段展示，补上具体时间后以事件为准。小憩单独汇总（`sleepNapStats`），**不混进夜间时长**，在睡眠详情和今日睡眠条各显示一行。
+- **时长口径分开**：`sleepMinutes(bedtime, wakeTime)` 是在床跨度；真正睡眠时长走 `nightSleepMinutes`：深睡、浅睡、REM 三项都完整时严格按三项求和，否则从在床跨度扣除逐条夜醒分钟或旧 `wakeMinutes`。小憩单独汇总（`sleepNapStats`），**不混进夜间时长**。`wakeEvents`（`[{ time, minutes }]`）用于计次、扣时和定位夜醒，旧记录只有 `wakeCount` / `wakeMinutes` 时仍能扣除累计清醒时间。
+- **分期时间轴**：可选 `stageEvents`（`[{ start, end, stage }]`，stage 为 awake / deep / light / rem）保留设备实际采样段，允许跨零点；设备导入与备份均保留。只有分期合计的旧记录显示比例和分钟合计，不将合计猜成先后顺序。AI 能从图表刻度识别区间时可预填估算段，标记 `estimated` 并允许在保存前校对；图表不清晰时只读取可确认的时长与夜醒汇总。
 - **小憩的旧数据兼容**：Dexie version(14) 给老记录补 `naps: []`；SQLite 老库自动 `ALTER TABLE` 加 `naps` 列；备份导入 `pickSleep` 缺字段也补空数组。
 - **入口是健康页「睡眠」卡片摘要 + `/health/sleeps` 一级页**（`HealthPage` 卡片、`SleepsPage` 明细 + `SleepDialog`），跟着 URL 里那一天走；删除软删 + 撤销，另有回收站页 `/health/sleeps/trash`（`SleepTrashPage`，逐条恢复 / 彻底删除 / 清空）；日历把「睡过觉」的日子和「记过摄入」一起标亮。健康档案没填也能记睡眠。
 - **睡眠跟着整条数据链走**：备份导出/导入（`diaryBackup` 的 health 块加 `sleeps`）、导入冲突逐条抉择（`diaryMerge` 的 `sleep` 类目）、挑选记录导出（第 5 类）、AI 整理原料（历史摘要与当天都带「睡眠」行，没记就不提）。
-- **睡眠 AI 截图识别**：`SleepDialog` 的图片入口提供文件选择与拍照；文件选择支持多选，最多三张压缩图一起送入 `sleepVision`。模型合并同一晚的互补字段、不累加重复指标；图片只用于本次请求，不写入睡眠记录或备份。
+- **睡眠 AI 截图识别**：`SleepDialog` 的图片入口提供文件选择与拍照；文件选择支持多选，最多三张压缩图一起送入 `sleepVision`。模型合并同一晚的互补字段、不累加重复指标；识别清醒总分钟与可读的时间段，图表估算会标明并可校对；图片只用于本次请求，不写入睡眠记录或备份。
 - 行级校验 `pickSleep`：时刻必须是合法 HH:MM，坏的退回 '00:00'；评分只认 1–5，越界算没评；小憩只收合法且结束晚于开始的时段，一天最多 10 次。
 
 ### 摄入记录联动支出（2026-11-23）

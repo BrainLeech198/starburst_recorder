@@ -287,6 +287,19 @@ db.version(23).stores({
   cloudSyncState: 'key, updatedAt',
 })
 
+// 睡眠补分期时间轴：旧记录补空数组，原有分期汇总不变
+db.version(24)
+  .stores({})
+  .upgrade((tx) =>
+    tx
+      .table('healthSleeps')
+      .toCollection()
+      .modify((sleep: HealthSleep) => {
+        if (!Array.isArray(sleep.stageEvents)) sleep.stageEvents = []
+      })
+      .then(() => undefined),
+  )
+
 const CLOUD_TRACKED_TABLES: Array<{
   table: string
   entityType: CloudOutboxEntityType

@@ -77,6 +77,7 @@ async function importSleeps(list: ImportedSleep[]): Promise<number> {
       lightMinutes: item.lightMinutes,
       remMinutes: item.remMinutes,
       wakeEvents,
+      stageEvents: item.stageEvents,
       naps: [],
       wakeCount: wakeEvents.length > 0 ? wakeEvents.length : null,
       wakeMinutes:

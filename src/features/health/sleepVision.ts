@@ -11,11 +11,14 @@ import type { ChatContentPart } from '@/platform/desktop'
 import { toDateKey } from '@/core/utils/dateKey'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
+import type { SleepStage, SleepStageEvent, SleepWakeEvent } from '@/core/db/schema'
 import { translate } from '@/shared/i18n/context'
 import { referenceImageParts } from './aiImages'
 
 /** 一夜最多记这么多次夜醒，跟睡眠弹窗的上限一致 */
 const MAX_WAKE_EVENTS = 20
+/** 防止复杂曲线把识别结果和备份撑得过大 */
+const MAX_STAGE_EVENTS = 120
 /** 单项分期最多 24 小时，超出说明模型读错了 */
 const MAX_STAGE_MINUTES = 1440
 
@@ -37,8 +40,12 @@ export interface SleepGuess {
   quality: number | null
   /** 夜醒次数；null 表示没读到 */
   wakeCount: number | null
+  /** 夜间总清醒分钟；没读到且无逐条事件时为 null */
+  wakeMinutes: number | null
   /** 逐条夜醒；只有原话或截图给了具体时刻才填 */
-  wakeEvents: { time: string; minutes: number }[]
+  wakeEvents: SleepWakeEvent[]
+  /** 分期图有清晰时间轴时识别出的区间；从图估算的边界会标记 estimated */
+  stageEvents: SleepStageEvent[]
 }
 
 const SYSTEM_PROMPT = `你在帮用户把睡眠数据填进记录表。用户可能说一句话，也可能给一张或多张睡眠 App 的截图（例如华为运动健康），有时两者都有。
@@ -49,7 +56,9 @@ const SYSTEM_PROMPT = `你在帮用户把睡眠数据填进记录表。用户可
 - 时刻一律 24 小时制 HH:MM；没读到就填空字符串
 - 时长一律换算成整分钟：「7 小时 57 分」= 477，「1h59m」= 119
 - deep / light / rem 分别是深睡、浅睡、快速眼动（REM）的分钟数；截图只写了「深睡」就只填 deep，其余留 null
-- 清醒次数填 wakeCount；只有原话或截图给了每次醒来的时刻，才逐条填 wakeEvents，每条 {"time":"HH:MM","minutes":分钟}
+- 清醒次数填 wakeCount；清醒总分钟填 wakeMinutes。截图如果列出清醒次数和总时长，即使没有每次醒来的时刻也要读出来
+- 如果分期曲线的颜色和时间刻度都能辨认，按横轴位置估算每段的起止时刻，填 stageEvents：stage 只用 awake / deep / light / rem，格式 {"start":"HH:MM","end":"HH:MM","stage":"deep","estimated":true}；从曲线估边界一律标记 estimated:true
+- 只有清楚可读的时间文字才作为精确 wakeEvents；如果清醒段来自曲线位置，则把相应 awake 区间也填入 stageEvents，并标记 estimated:true。看不清横轴时不要造时间段，只填能读出的清醒次数 / 总分钟
 - 入睡时刻 bedtime、起床时刻 wakeTime 只在真正出现时填
 - 日期 date 写成 YYYY-MM-DD；看不出来就填空字符串
 - 质量 quality 只在用户明确评价时填 1–5，否则 null
@@ -58,7 +67,7 @@ const SYSTEM_PROMPT = `你在帮用户把睡眠数据填进记录表。用户可
 - 只输出一个 JSON 对象，不要代码块、不要解释、不要开场白
 
 格式：
-{"date":"2026-12-02","bedtime":"23:10","wakeTime":"07:07","deepMinutes":119,"lightMinutes":300,"remMinutes":58,"wakeCount":1,"wakeEvents":[{"time":"03:20","minutes":5}],"quality":null}`
+{"date":"2026-12-02","bedtime":"23:10","wakeTime":"07:07","deepMinutes":119,"lightMinutes":300,"remMinutes":58,"wakeCount":1,"wakeMinutes":5,"wakeEvents":[{"time":"03:20","minutes":5}],"stageEvents":[{"start":"23:10","end":"01:09","stage":"deep","estimated":true}],"quality":null}`
 
 /** 模型偶尔还是会把 JSON 包进代码块，先剥掉 */
 function stripFence(text: string): string {
@@ -153,21 +162,59 @@ export function parseSleepReply(reply: string): SleepGuess | null {
     rawWakeCount !== null && rawWakeCount >= 0 && rawWakeCount <= 99
       ? Math.round(rawWakeCount)
       : null
+  const rawWakeMinutes = stageMinutes(data.wakeMinutes ?? data.awakeMinutes)
 
   const rawEvents = Array.isArray(data.wakeEvents)
     ? data.wakeEvents
     : Array.isArray(data.wakes)
       ? data.wakes
       : []
-  const wakeEvents: { time: string; minutes: number }[] = []
+  const wakeEvents: SleepWakeEvent[] = []
   for (const raw of rawEvents) {
     if (!raw || typeof raw !== 'object') continue
     const record = raw as Record<string, unknown>
     const time = clockText(record.time)
     const minutes = minutesText(record.minutes)
     if (time === '' || minutes === null || minutes < 0 || minutes > MAX_STAGE_MINUTES) continue
-    wakeEvents.push({ time, minutes })
+    wakeEvents.push({ time, minutes, ...(record.estimated === true ? { estimated: true } : {}) })
     if (wakeEvents.length >= MAX_WAKE_EVENTS) break
+  }
+
+  const rawStageEvents = Array.isArray(data.stageEvents)
+    ? data.stageEvents
+    : Array.isArray(data.stages)
+      ? data.stages
+      : []
+  const stageEvents: SleepStageEvent[] = []
+  const validStages = new Set<SleepStage>(['awake', 'deep', 'light', 'rem'])
+  for (const raw of rawStageEvents) {
+    if (!raw || typeof raw !== 'object') continue
+    const record = raw as Record<string, unknown>
+    const start = clockText(record.start)
+    const end = clockText(record.end)
+    const stage = record.stage as SleepStage
+    if (start === '' || end === '' || start === end || !validStages.has(stage)) continue
+    stageEvents.push({
+      start,
+      end,
+      stage,
+      ...(record.estimated === false ? {} : { estimated: true }),
+    })
+    if (stageEvents.length >= MAX_STAGE_EVENTS) break
+  }
+
+  // 可读曲线可能只给分期区间，没有单独的逐条夜醒字段；从 awake 段补出事件用于扣时长。
+  if (wakeEvents.length === 0) {
+    for (const event of stageEvents) {
+      if (event.stage !== 'awake') continue
+      const start = Number(event.start.slice(0, 2)) * 60 + Number(event.start.slice(3))
+      const end = Number(event.end.slice(0, 2)) * 60 + Number(event.end.slice(3))
+      const minutes = end > start ? end - start : end + 24 * 60 - start
+      if (minutes > 0 && minutes <= 1440) {
+        wakeEvents.push({ time: event.start, minutes, estimated: event.estimated ?? true })
+      }
+      if (wakeEvents.length >= MAX_WAKE_EVENTS) break
+    }
   }
 
   const empty =
@@ -178,7 +225,9 @@ export function parseSleepReply(reply: string): SleepGuess | null {
     remMinutes === null &&
     quality === null &&
     wakeCount === null &&
-    wakeEvents.length === 0
+    rawWakeMinutes === null &&
+    wakeEvents.length === 0 &&
+    stageEvents.length === 0
   if (empty) return null
 
   return {
@@ -189,8 +238,10 @@ export function parseSleepReply(reply: string): SleepGuess | null {
     lightMinutes,
     remMinutes,
     quality,
-    wakeCount,
+    wakeCount: wakeCount ?? (wakeEvents.length > 0 ? wakeEvents.length : null),
+    wakeMinutes: rawWakeMinutes,
     wakeEvents,
+    stageEvents,
   }
 }
 

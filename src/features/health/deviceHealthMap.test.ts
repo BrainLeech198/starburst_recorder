@@ -60,6 +60,11 @@ describe('sleepsFromSamples', () => {
       remMinutes: null,
       source: '华为运动健康',
       wakeEvents: [{ time: '01:00', minutes: 20 }],
+      stageEvents: [
+        { start: '23:10', end: '01:00', stage: 'deep' },
+        { start: '01:00', end: '01:20', stage: 'awake' },
+        { start: '01:20', end: '07:00', stage: 'light' },
+      ],
     })
   })
 
@@ -83,7 +88,20 @@ describe('sleepsFromSamples', () => {
     ]
     const list = sleepsFromSamples(samples)
     expect(list).toHaveLength(1)
-    expect(list[0]).toMatchObject({ deepMinutes: 90, lightMinutes: 300, remMinutes: 60 })
+    expect(list[0]).toMatchObject({
+      wakeTime: '07:00',
+      minutes: 450,
+      deepMinutes: 90,
+      lightMinutes: 300,
+      remMinutes: 60,
+      wakeEvents: [{ time: '06:30', minutes: 30 }],
+      stageEvents: [
+        { start: '23:00', end: '00:30', stage: 'deep' },
+        { start: '00:30', end: '05:30', stage: 'light' },
+        { start: '05:30', end: '06:30', stage: 'rem' },
+        { start: '06:30', end: '07:00', stage: 'awake' },
+      ],
+    })
   })
 
   it('太短的午睡不算一夜', () => {

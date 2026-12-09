@@ -15,7 +15,7 @@ import PageShell from '@/shared/ui/PageShell'
 import ConfirmDialog from '@/shared/ui/ConfirmDialog'
 import { BAR_BUTTON, BAR_DANGER, SOLID_DANGER } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
-import { sleepMinutes, sleepParts } from './sleepMath'
+import { nightSleepMinutes, sleepParts } from './sleepMath'
 import { purgeHealthSleep, purgeTrashedHealthSleeps, restoreHealthSleep, trashedHealthSleeps } from './healthRepo'
 
 type Pending = { kind: 'one'; sleep: HealthSleep } | { kind: 'all' }
@@ -85,7 +85,7 @@ export default function SleepTrashPage() {
                   </p>
                   <p className="m-0 mt-0.5 text-xs tabular-nums text-muted">
                     {sleep.bedtime} → {sleep.wakeTime} · 
-                    {t('health.sleepDuration', sleepParts(sleepMinutes(sleep.bedtime, sleep.wakeTime)))}
+                    {t('health.sleepDuration', sleepParts(nightSleepMinutes(sleep)))}
                     {sleep.quality !== null && (
                       <span className="ml-2 text-warning">{'★'.repeat(sleep.quality)}</span>
                     )}

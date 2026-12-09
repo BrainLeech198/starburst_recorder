@@ -47,7 +47,7 @@ import {
   buildBackupZipFromJson,
   readBackupZip,
 } from '@/features/diary/diaryBackupArchive'
-import type { BackupZipFile } from '@/features/diary/diaryBackupArchive'
+import type { BackupZipFile, BackupZipProgress } from '@/features/diary/diaryBackupArchive'
 import { describeSave, saveBinaryStreamFile } from '@/platform/saveFile'
 import {
   BACKUP_REMIND_DAYS,
@@ -158,6 +158,7 @@ type OperationFeedbackKind = 'progress' | 'success' | 'info' | 'error'
 interface OperationFeedback {
   kind: OperationFeedbackKind
   message: string
+  progress?: number
 }
 
 function OperationFeedbackNote({ feedback }: { feedback: OperationFeedback | null }) {
@@ -182,7 +183,24 @@ function OperationFeedbackNote({ feedback }: { feedback: OperationFeedback | nul
       className={`m-0 mt-2 flex items-start gap-1.5 rounded-lg border px-3 py-2 text-xs leading-relaxed ${className}`}
     >
       <span aria-hidden="true" className="shrink-0">{icon}</span>
-      <span className="min-w-0">{feedback.message}</span>
+      <span className="min-w-0 flex-1">
+        {feedback.message}
+        {feedback.progress !== undefined && (
+          <span
+            role="progressbar"
+            aria-label={feedback.message}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={feedback.progress}
+            className="mt-2 block h-1.5 overflow-hidden rounded-full bg-surface-2"
+          >
+            <span
+              className="block h-full rounded-full bg-brand motion-safe:transition-[width] motion-safe:duration-200"
+              style={{ width: `${feedback.progress}%` }}
+            />
+          </span>
+        )}
+      </span>
     </p>
   )
 }
@@ -348,6 +366,7 @@ function LegacyCard() {
 }
 
 function formatExportProgress(bytes: number) {
+  if (bytes <= 0) return '0 KB'
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.floor(bytes / 1024))} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
@@ -801,6 +820,25 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     setBackupFeedback({ kind: 'progress', message: t('data.exportPreparing') })
     const sections = ALL_SECTIONS.filter((section) => exportSelected.has(section))
     let payload = exportData
+    let writtenBytes = 0
+    let archiveProgress: BackupZipProgress = { processedBytes: 0, totalBytes: 0 }
+    const reportProgress = () => {
+      const percent = archiveProgress.totalBytes > 0
+        ? Math.min(99, Math.floor((archiveProgress.processedBytes / archiveProgress.totalBytes) * 100))
+        : 0
+      setBackupFeedback({
+        kind: 'progress',
+        progress: percent,
+        message: t('data.exportWriting', {
+          percent,
+          size: formatExportProgress(writtenBytes),
+        }),
+      })
+    }
+    const onArchiveProgress = (progress: BackupZipProgress) => {
+      archiveProgress = progress
+      reportProgress()
+    }
     const encryptAiKeys =
       exportEncryptAiKeys &&
       exportSelected.has('aiModels') &&
@@ -823,15 +861,14 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
       if (passphrase && encryptOtherData) {
         const legacyFile = buildBackup(payload, t('data.backupFileBase'), sections)
         const encryptedContent = await encryptBackupSections(legacyFile.content, sections, passphrase)
-        file = buildBackupZipFromJson(legacyFile.filename, encryptedContent)
+        file = buildBackupZipFromJson(legacyFile.filename, encryptedContent, onArchiveProgress)
       } else {
-        file = buildBackupZip(payload, t('data.backupFileBase'), sections)
+        file = buildBackupZip(payload, t('data.backupFileBase'), sections, undefined, undefined, onArchiveProgress)
       }
-      const outcome = await saveBinaryStreamFile(file, (writtenBytes) => {
-        setBackupFeedback({
-          kind: 'progress',
-          message: t('data.exportWriting', { size: formatExportProgress(writtenBytes) }),
-        })
+      reportProgress()
+      const outcome = await saveBinaryStreamFile(file, (bytes) => {
+        writtenBytes = bytes
+        reportProgress()
       })
       const detail = t('data.savedSections', {
         detail: describePayload(exportData, exportSelected, t),

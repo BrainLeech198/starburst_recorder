@@ -236,8 +236,14 @@ describe('区间健康概览', () => {
         { dateKey: '2026-10-02', kcal: 1800, protein: 90 },
       ],
       sleeps: [
-        { bedtime: '23:00', wakeTime: '07:00', wakeEvents: [], wakeCount: null, wakeMinutes: null },
-        { bedtime: '00:30', wakeTime: '06:30', wakeEvents: [], wakeCount: null, wakeMinutes: null },
+        {
+          bedtime: '23:00', wakeTime: '07:00', deepMinutes: null, lightMinutes: null,
+          remMinutes: null, wakeEvents: [], wakeCount: null, wakeMinutes: null,
+        },
+        {
+          bedtime: '00:30', wakeTime: '06:30', deepMinutes: null, lightMinutes: null,
+          remMinutes: null, wakeEvents: [], wakeCount: null, wakeMinutes: null,
+        },
       ],
       proteinTarget: 100,
     })
@@ -248,6 +254,26 @@ describe('区间健康概览', () => {
     expect(summary.sleepNights).toBe(2)
     expect(summary.avgSleepMinutes).toBe(420)
     expect(summary.wakeNights).toBe(0)
+  })
+
+  it('区间平均睡眠按分期合计和夜醒扣除口径统计', () => {
+    const summary = healthRangeSummary({
+      intakes: [],
+      sleeps: [
+        {
+          bedtime: '00:18', wakeTime: '09:30', deepMinutes: 125, lightMinutes: 301,
+          remMinutes: 56, wakeEvents: [{ time: '07:46', minutes: 68 }],
+          wakeCount: 1, wakeMinutes: 68,
+        },
+        {
+          bedtime: '23:00', wakeTime: '07:00', deepMinutes: null, lightMinutes: null,
+          remMinutes: null, wakeEvents: [{ time: '03:00', minutes: 30 }],
+          wakeCount: 1, wakeMinutes: 30,
+        },
+      ],
+      proteinTarget: null,
+    })
+    expect(summary.avgSleepMinutes).toBe(466)
   })
 
   it('没有记录时不给平均值，也不虚报蛋白天数', () => {

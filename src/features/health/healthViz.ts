@@ -7,7 +7,7 @@
 import type { HealthIntake, HealthProfile, HealthSleep, WeighIn } from '@/core/db/schema'
 import { isDateKey, shiftDay, toDateKey } from '@/core/utils/dateKey'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
-import { sleepMinutes, sleepWakeStats } from './sleepMath'
+import { nightSleepMinutes, sleepMinutes, sleepWakeStats } from './sleepMath'
 
 /** 体重趋势的区间，单位是天（30 天在界面上叫「近一月」） */
 export type TrendRange = 3 | 5 | 7 | 30 | 90
@@ -200,7 +200,14 @@ export function healthRangeSummary(params: {
   intakes: Pick<HealthIntake, 'dateKey' | 'kcal' | 'protein'>[]
   sleeps: Pick<
     HealthSleep,
-    'bedtime' | 'wakeTime' | 'wakeEvents' | 'wakeCount' | 'wakeMinutes'
+    | 'bedtime'
+    | 'wakeTime'
+    | 'deepMinutes'
+    | 'lightMinutes'
+    | 'remMinutes'
+    | 'wakeEvents'
+    | 'wakeCount'
+    | 'wakeMinutes'
   >[]
   proteinTarget: number | null
 }): HealthRangeSummary {
@@ -215,7 +222,7 @@ export function healthRangeSummary(params: {
   const target = params.proteinTarget
   const hasProteinTarget = target !== null && target > 0
   const totalSleep = params.sleeps.reduce(
-    (sum, sleep) => sum + sleepMinutes(sleep.bedtime, sleep.wakeTime),
+    (sum, sleep) => sum + nightSleepMinutes(sleep),
     0,
   )
   return {
