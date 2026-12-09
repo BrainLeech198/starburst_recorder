@@ -1,3 +1,17 @@
+## 0.26.1 · 2026-12-09
+
+睡眠记录现在把夜间清醒计入实际睡眠时长，并以分期时间轴展示深睡、浅睡、快速眼动和夜醒。
+
+### 改进
+
+- **睡眠分期与夜醒**：完整分期按深睡、浅睡、快速眼动之和计算总睡眠；分期不完整时扣除已知夜醒。卡片展示各阶段时间轴和夜醒起止时刻。
+- **AI 睡眠识别**：读取夜醒分钟与可辨认的分期区间；曲线估算会标记并可校对，历史汇总不会伪造时间顺序。
+
+### 下载
+
+- Windows：[starburst-recorder-0.26.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1-setup.exe)
+- Android：[starburst-recorder-0.26.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1.apk) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1.apk)
+
 ## 0.26.0 · 2026-12-08
 
 训练记录新增模板、最近训练复用和近 30 天动作进步查看；安卓备份导出显示文件写入大小；Windows 局域网服务器可显示连接二维码并复制地址。

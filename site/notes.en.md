@@ -1,5 +1,19 @@
 A local-first personal recorder with built-in AI. No sign-up is required, and records stay on this device by default. Cloud sync is not available yet; AI uses your own model and API key.
 
+## 0.26.1 · 2026-12-09
+
+Sleep tracking now includes nighttime wake periods in actual sleep duration and shows deep, light, REM, and awake stages on a timeline.
+
+### Improved
+
+- **Sleep stages and awakenings** — when deep, light, and REM totals are all available, total sleep equals their sum. If stage totals are incomplete, known awake time is subtracted from time in bed. Sleep cards show stage timelines and wake start/end times.
+- **AI sleep recognition** — reads awake minutes and clearly visible stage intervals. Intervals estimated from a chart are marked for review before saving; aggregate history is not turned into an invented sequence.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.26.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1-setup.exe)
+- Android 10+: [starburst-recorder-0.26.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1.apk)
+
 ## 0.26.0 · 2026-12-08
 
 Training now supports reusable templates, copies of recent workouts, and exercise progress. Android backup export shows file-writing progress. The Windows LAN server now displays connection QR codes and copyable addresses for Android clients.

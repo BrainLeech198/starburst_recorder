@@ -1,5 +1,19 @@
 本地优先的个人记录工具，内置 AI：记录默认保存在本机，无需注册；云同步尚未开放。AI 使用你自己准备的模型和 Key。
 
+## 0.26.1 · 2026-12-09
+
+睡眠记录现在把夜间清醒计入实际睡眠时长，并以分期时间轴展示深睡、浅睡、快速眼动和夜醒。
+
+### 改进
+
+- **睡眠分期与夜醒**：深睡、浅睡和快速眼动都有记录时，总睡眠严格按三项相加；分期不完整时按在床时长扣除已知清醒时间。睡眠卡片展示各阶段时间轴和夜醒起止时刻。
+- **AI 睡眠识别**：识别夜醒分钟与清晰可读的分期区间；从曲线估算的时间会标明并可在保存前校对。历史汇总数据不会被伪造为具体阶段顺序。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.26.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1-setup.exe)
+- Android 10 以上：[starburst-recorder-0.26.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1.apk)
+
 ## 0.26.0 · 2026-12-08
 
 训练记录可以保存模板、复用上一场并查看动作进步；安卓备份导出会显示文件写入进度。Windows 局域网服务器新增连接二维码和地址复制，Android 可扫码填入服务器地址。

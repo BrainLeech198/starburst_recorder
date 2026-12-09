@@ -1,3 +1,17 @@
+## 0.26.1 · 2026-12-09
+
+Sleep tracking now includes nighttime wake periods in actual sleep duration and shows sleep stages and awakenings on a timeline.
+
+### Improved
+
+- **Sleep stages and awakenings** — complete stage totals determine total sleep; incomplete totals fall back to time in bed minus known awake time. Cards show stage timelines and wake intervals.
+- **AI sleep recognition** — reads awake minutes and visible stage intervals. Chart-estimated intervals are marked for review, and aggregate history is not given a fabricated sequence.
+
+### Downloads
+
+- Windows: [starburst-recorder-0.26.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1-setup.exe)
+- Android: [starburst-recorder-0.26.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1.apk) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.1/starburst-recorder-0.26.1.apk)
+
 ## 0.26.0 · 2026-12-08
 
 Training adds reusable templates, recent-workout copies, and 30-day exercise progress. Android backup export shows file-writing progress. The Windows LAN server now displays connection QR codes and copyable addresses for Android clients.
