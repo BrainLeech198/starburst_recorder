@@ -54,11 +54,13 @@ export default function ModelForm({
   submitLabel,
   onSubmit,
   onCancel,
+  onDirtyChange,
 }: {
   initial: ModelDraft
   submitLabel: string
   onSubmit: (draft: ModelDraft) => void
   onCancel: () => void
+  onDirtyChange: (dirty: boolean) => void
 }) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<ModelDraft>(initial)
@@ -72,6 +74,13 @@ export default function ModelForm({
   const apiKey = draft.apiKey.trim()
   const canList = baseUrl !== '' && (apiKey !== '' || provider?.keyOptional === true)
   const canSave = baseUrl !== '' && draft.model.trim() !== ''
+  const isDirty = (Object.keys(initial) as Array<keyof ModelDraft>).some(
+    (key) => draft[key] !== initial[key],
+  )
+
+  useEffect(() => {
+    onDirtyChange(isDirty)
+  }, [isDirty, onDirtyChange])
 
   // 地址和 key 填好后自动拉一次；拉不到也无所谓，模型名可以手填
   useEffect(() => {

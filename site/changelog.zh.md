@@ -1,3 +1,16 @@
+## 0.26.2 · 2026-12-09
+
+AI 模型新增和编辑表单关闭前会保护未保存内容，避免误触导致配置草稿丢失。
+
+### 修复
+
+- **保护未保存的模型配置**：修改配置后按 Esc、点取消或右上角关闭，会先询问是否放弃；选择继续编辑会保留当前输入，确认放弃后才关闭。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.26.2-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.2/starburst-recorder-0.26.2-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.2/starburst-recorder-0.26.2-setup.exe)
+- Android 10 以上：[starburst-recorder-0.26.2.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.2/starburst-recorder-0.26.2.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.2/starburst-recorder-0.26.2.apk)
+
 ## 0.26.1 · 2026-12-09
 
 睡眠记录现在把夜间清醒计入实际睡眠时长，并以分期时间轴展示深睡、浅睡、快速眼动和夜醒。

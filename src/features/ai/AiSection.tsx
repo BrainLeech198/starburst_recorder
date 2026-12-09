@@ -100,6 +100,8 @@ export default function AiSection() {
   /** 新增表单展开在按钮下面；编辑走弹窗 */
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<AiModel | null>(null)
+  const [modelFormDirty, setModelFormDirty] = useState(false)
+  const [discardModelFormPending, setDiscardModelFormPending] = useState(false)
   const [sharing, setSharing] = useState<AiModel | null>(null)
   /** 待确认删除：active 表示里面有正在启用的那条 */
   const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; active: boolean } | null>(
@@ -155,6 +157,21 @@ export default function AiSection() {
 
   const selectableIds = models.map((item) => item.id)
 
+  function closeModelForm() {
+    setFormOpen(false)
+    setEditing(null)
+    setModelFormDirty(false)
+    setDiscardModelFormPending(false)
+  }
+
+  function requestCloseModelForm() {
+    if (modelFormDirty) {
+      setDiscardModelFormPending(true)
+      return
+    }
+    closeModelForm()
+  }
+
   function handleAdd(draft: ModelDraft) {
     const model: AiModel = {
       ...draft,
@@ -164,14 +181,14 @@ export default function AiSection() {
     // 新加的放最前面，一眼能看到；列表原本是空的就顺手启用它
     setModels((current) => [model, ...current])
     if (activeId === '') setActiveId(model.id)
-    setFormOpen(false)
+    closeModelForm()
     showToast({ message: t('ai.added', { model: model.model }) })
   }
 
   function handleEdit(draft: ModelDraft) {
     const target = editing
     if (!target) return
-    setEditing(null)
+    closeModelForm()
     setModels((current) =>
       current.map((item) => {
         if (item.id !== target.id) return item
@@ -267,6 +284,8 @@ export default function AiSection() {
             onClick={() => {
               setFormOpen(true)
               setEditing(null)
+              setModelFormDirty(false)
+              setDiscardModelFormPending(false)
             }}
             className={SOLID_BUTTON}
           >
@@ -437,6 +456,8 @@ export default function AiSection() {
                       onClick={() => {
                         setEditing(model)
                         setFormOpen(false)
+                        setModelFormDirty(false)
+                        setDiscardModelFormPending(false)
                       }}
                       className={`${SLIP_BUTTON} text-muted hover:text-fg`}
                     >
@@ -483,14 +504,25 @@ export default function AiSection() {
         <Modal
           size="lg"
           label={t('ai.formTitle')}
-          onClose={() => setFormOpen(false)}
+          onClose={requestCloseModelForm}
         >
-          <div className="mb-3 text-xs text-fg">{t('ai.formTitle')}</div>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-fg">{t('ai.formTitle')}</h3>
+            <button
+              type="button"
+              aria-label={t('common.close')}
+              onClick={requestCloseModelForm}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg"
+            >
+              <Icon name="close" />
+            </button>
+          </div>
           <ModelForm
             initial={{ providerId: '', providerName: '', baseUrl: '', model: '', apiKey: '' }}
             submitLabel={t('ai.formSubmit')}
             onSubmit={handleAdd}
-            onCancel={() => setFormOpen(false)}
+            onCancel={requestCloseModelForm}
+            onDirtyChange={setModelFormDirty}
           />
         </Modal>
       )}
@@ -500,11 +532,21 @@ export default function AiSection() {
         <Modal
           size="lg"
           label={t('ai.editTitle')}
-          onClose={() => setEditing(null)}
+          onClose={requestCloseModelForm}
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-fg">{t('ai.editTitle')}</h3>
-            <span className="font-mono text-xs text-muted">{displayProviderName(editing)}</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-mono text-xs text-muted">{displayProviderName(editing)}</span>
+              <button
+                type="button"
+                aria-label={t('common.close')}
+                onClick={requestCloseModelForm}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg"
+              >
+                <Icon name="close" />
+              </button>
+            </div>
           </div>
           <ModelForm
             initial={{
@@ -516,9 +558,22 @@ export default function AiSection() {
             }}
             submitLabel={t('ai.editSubmit')}
             onSubmit={handleEdit}
-            onCancel={() => setEditing(null)}
+            onCancel={requestCloseModelForm}
+            onDirtyChange={setModelFormDirty}
           />
         </Modal>
+      )}
+
+      {discardModelFormPending && (
+        <ConfirmDialog
+          title={t('profile.unsavedLeaveTitle')}
+          description={t('profile.unsavedLeaveDesc')}
+          confirmLabel={t('profile.unsavedLeaveConfirm')}
+          cancelLabel={t('profile.unsavedLeaveCancel')}
+          tone="warn"
+          onConfirm={closeModelForm}
+          onCancel={() => setDiscardModelFormPending(false)}
+        />
       )}
 
       {sharing && <AiModelShareDialog model={sharing} onClose={() => setSharing(null)} />}

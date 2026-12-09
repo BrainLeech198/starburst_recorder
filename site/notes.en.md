@@ -1,5 +1,18 @@
 A local-first personal recorder with built-in AI. No sign-up is required, and records stay on this device by default. Cloud sync is not available yet; AI uses your own model and API key.
 
+## 0.26.2 · 2026-12-09
+
+AI model forms now protect unsaved input, so accidentally closing an add or edit form will not silently discard the draft.
+
+### Fixed
+
+- **Protect unsaved model settings** — after a change, pressing Esc, selecting Cancel, or using the close button asks before discarding. Choosing to keep editing preserves the current draft.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.26.2-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.2/starburst-recorder-0.26.2-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.2/starburst-recorder-0.26.2-setup.exe)
+- Android 10+: [starburst-recorder-0.26.2.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.2/starburst-recorder-0.26.2.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.2/starburst-recorder-0.26.2.apk)
+
 ## 0.26.1 · 2026-12-09
 
 Sleep tracking now includes nighttime wake periods in actual sleep duration and shows deep, light, REM, and awake stages on a timeline.
