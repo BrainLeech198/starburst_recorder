@@ -244,6 +244,11 @@ GitHub 普通 Release [v0.25.1](https://github.com/BrainLeech198/starburst_recor
 
 `npm test`（107 个文件、1,059 项）、`npm run typecheck`、`npm run lint`、`npm run build`、`npx cap sync android`、Android `assembleRelease` 与 Windows 安装包构建均通过，Windows `app.asar` 自检通过。Cloudflare Pages 正式部署地址 `https://355a1cb1.starburst-recorder.pages.dev`，部署 ID `355a1cb1-ad5c-4d7c-be1c-0de286becbf7`，构建号 `mxa67hrn`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。构建提示包括 npm 镜像配置项、Vite 大 chunk、Android 第三方 Kotlin 元数据版本差异、Gradle 9 弃用及 electron-builder 重复依赖，均未阻断构建。`0.25.1` 发布记录见 [`docs/PWA-IOS.md`](PWA-IOS.md) §10。
 
+`0.26.3` 正式版（2026-12-11）：标签 `v0.26.3` 指向产品提交 `94315293d2b66a8a9eca39e7784f5f0cf47008d5`。取消 AI 助手会话总数上限；新建、分叉、本地读取、备份恢复和融合导入不再因会话数量裁剪。单段仍保留最近 60 条消息，实际会话数量仍受设备可用存储空间限制，既有数据无需迁移。APK 为 62,155,954 字节，`versionCode=2603999`、`versionName=0.26.3`，SHA-256 `DFA90B4BFBF2602FFC3326D68076315FDE49ED88EA8BA8B1B4F2ABD04F650938`；签名证书 SHA-256 与 §2.2 一致。Windows 安装包为 100,697,105 字节（低于 Gitee 单附件 100 MiB 限制），ProductVersion `0.26.3`，SHA-256 `74A968725A45E93033885627C1198A31E3036C274AAEC551B31DED717E6E43C2`；`app.asar` 自检通过，含渲染入口、JS bundle 与本地同步 Worker / 12 个迁移文件。
+
+GitHub 普通 Release [v0.26.3](https://github.com/BrainLeech198/starburst_recorder/releases/tag/v0.26.3) 与 Gitee Release（API ID `1434911`）均含本版 APK / EXE。GitHub 资产摘要和 Gitee 回下载 SHA-256 与本地一致；Gitee 新附件 ID `4086687`（APK）与 `4086693`（EXE）。上一正式版 `v0.26.2` 的两个 Gitee 二进制附件 ID `4069039` / `4069043` 已在新版核验后移除，旧 Release 与 tag 保留；GitHub 与 Gitee 最新正式版均为 `v0.26.3`。GitHub 主线 CI `48597808515` 与 Pages 工作流 `48597808619` 成功；官网首页、更新日志及中英文说明均 HTTP 200 并显示本版。Gitee `origin/main`、GitHub 镜像 `main` 与标签均同步到产品提交 `9431529`。正式 PWA 部署及探针记录见 [`docs/PWA-IOS.md`](PWA-IOS.md) §10。
+
+`npm test`（137 个文件、1,219 项）、`npm run typecheck`、`npm run lint`、`npm run build`、`npx cap sync android`、Android `assembleRelease` 与 Windows 安装包构建均通过，APK 版本与签名核验通过。`npm ci` 报告依赖树有 30 项漏洞提示（23 moderate、6 high、1 critical）；本版未变更依赖版本。其他未阻断构建的提示包括 Vite 大 chunk、Android 健康插件 Kotlin 元数据版本差异、Gradle 9 弃用及 npm 镜像配置提示。未连接 Android 真机，也未在已安装的 Windows 客户端内点验「检查更新」。
 ## 4.2 测试版发版（GitHub Pre-release）
 
 测试版少几步，但边界更硬：

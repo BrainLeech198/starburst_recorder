@@ -411,7 +411,7 @@ Web Push 只覆盖网页版 / PWA。**安卓与 Windows 安装包的用户收不
 
 ---
 
-## 10. 当前部署状态（2026-12-05）
+## 10. 当前部署状态（2026-12-11）
 
 | 项目 | 值 |
 | --- | --- |
@@ -532,3 +532,5 @@ Web Push 只覆盖网页版 / PWA。**安卓与 Windows 安装包的用户收不
 - **2026-12-09 v0.26.1**：标签 `v0.26.1`（发布准备提交 `34cdf4f`）已部署到生产 Pages，地址 `https://464db482.starburst-recorder.pages.dev`，部署 ID `464db482-a2e7-41d5-aaed-31af4c280bc0`，构建号 `mxfolu95`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并接管页面，推送鉴权与 `/health` 检查通过，测试订阅已删除。Wrangler 4.161.0。
 
 - **2026-12-09 v0.26.2**：标签 `v0.26.2`（发布提交 `fde4f50`）已部署到生产 Pages，地址 `https://b0f4d73c.starburst-recorder.pages.dev`，部署 ID `b0f4d73c-1da9-4ab6-b5b7-104a467520ea`，构建号 `mxg6gxvl`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并接管页面，推送鉴权与 `/health` 检查通过，测试订阅已删除。Wrangler 4.161.0。
+
+- **2026-12-11 v0.26.3**：标签 `v0.26.3`（发布提交 `9431529`）部署到生产 Pages，地址 `https://c323c93e.starburst-recorder.pages.dev`，部署 ID `c323c93e-890f-4298-8ba7-226485b8fa44`，构建号 `mxhsueu0`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。线上验收本次将 Service Worker 等待时间从 6 秒延至 30 秒后通过，短等待时仍处于 `installing`；首次预缓存较慢的网络环境可能需要更长时间。Wrangler 4.161.0。
