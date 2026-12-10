@@ -1,5 +1,18 @@
 A local-first personal recorder with built-in AI. No sign-up is required, and records stay on this device by default. Cloud sync is not available yet; AI uses your own model and API key.
 
+## 0.26.3 · 2026-12-11
+
+AI conversations are no longer trimmed at 30 sessions. Existing local sessions, backup restores, and merge imports retain the full session list. Each conversation still keeps its latest 60 messages, and total capacity depends on available device storage.
+
+### Improved
+
+- **Remove the session-count cap** — creating, forking, loading, restoring, and merging conversations no longer delete sessions based on their count. Existing data continues to load during upgrades.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.26.3-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.3/starburst-recorder-0.26.3-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.3/starburst-recorder-0.26.3-setup.exe)
+- Android 10+: [starburst-recorder-0.26.3.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.3/starburst-recorder-0.26.3.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.3/starburst-recorder-0.26.3.apk)
+
 ## 0.26.2 · 2026-12-09
 
 AI model forms now protect unsaved input, so accidentally closing an add or edit form will not silently discard the draft.

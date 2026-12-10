@@ -169,4 +169,35 @@ describe('备份里的对话校验', () => {
     expect(getChatSessions()[0].messages).toEqual([])
     expect(getChatSessions().some((session) => session.id === 'before-empty-restore')).toBe(false)
   })
+
+  it('本机新建、备份读入和融合导入都不再按会话数量截断', () => {
+    clearAllChatSessions()
+    const makeSessions = (prefix: string) =>
+      Array.from({ length: 70 }, (_, index) => ({
+        id: `${prefix}-${index}`,
+        title: `会话 ${index}`,
+        createdAt: index + 1,
+        updatedAt: index + 1,
+        messages: [
+          {
+            id: `message-${prefix}-${index}`,
+            role: 'user' as const,
+            content: `消息 ${index}`,
+            at: index + 1,
+          },
+        ],
+      }))
+
+    const restored = normalizeChatSessions(makeSessions('restore'))
+    expect(restored).toHaveLength(70)
+    expect(importChatSessions(restored, 'replace').added).toBe(70)
+    expect(getChatSessions()).toHaveLength(70)
+
+    expect(importChatSessions(makeSessions('merge'), 'merge').added).toBe(70)
+    expect(getChatSessions()).toHaveLength(140)
+
+    newChatSession()
+    expect(getChatSessions()).toHaveLength(141)
+    clearAllChatSessions()
+  })
 })

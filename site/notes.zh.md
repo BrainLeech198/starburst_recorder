@@ -1,5 +1,18 @@
 本地优先的个人记录工具，内置 AI：记录默认保存在本机，无需注册；云同步尚未开放。AI 使用你自己准备的模型和 Key。
 
+## 0.26.3 · 2026-12-11
+
+AI 助手不再按 30 段会话上限裁剪历史，本机现有会话、备份恢复和融合导入都会保留完整会话列表。单段对话仍保留最近 60 条消息；总容量受设备可用存储空间限制。
+
+### 改进
+
+- **取消会话总数上限**：新建、分叉、读取、备份恢复和融合导入都不再按会话数量删除记录。既有记录会随旧版本数据正常升级读取。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.26.3-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.3/starburst-recorder-0.26.3-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.3/starburst-recorder-0.26.3-setup.exe)
+- Android 10 以上：[starburst-recorder-0.26.3.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.3/starburst-recorder-0.26.3.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.3/starburst-recorder-0.26.3.apk)
+
 ## 0.26.2 · 2026-12-09
 
 AI 模型新增和编辑表单关闭前会保护未保存内容，避免误触导致配置草稿丢失。

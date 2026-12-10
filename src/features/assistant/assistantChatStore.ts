@@ -9,7 +9,7 @@
  * 读取时搬成第一段会话。
  *
  * 用一个小型外部 store + useSyncExternalStore：两个入口任何一边更新，
- * 另一边立刻看到。每段会话最多留 60 条，不会把 localStorage 撑爆。
+ * 另一边立刻看到。每段会话最多保留 60 条消息；会话总数不设应用层上限，实际存档仍受设备存储空间限制。
  */
 import type { AssistantQuestion, AssistantStep } from './assistantAgent'
 import { clearLocalCloudChange, markLocalCloudChange } from '@/core/db/localCloudOutbox'
@@ -18,7 +18,6 @@ import type { TokenUsage } from './assistantContext'
 import { translate } from '@/shared/i18n/context'
 import {
   clearAssistantPendingMessages,
-  getActiveAssistantSessionIds,
   stopAllAssistantRuns,
   stopAssistantRun,
 } from './assistantRunManager'
@@ -115,8 +114,6 @@ const SESSIONS_KEY = ASSISTANT_SESSIONS_STORAGE_KEY
 /** 老版本只有一段对话，迁移一次后删掉 */
 const LEGACY_KEY = 'sb_assistant_chat_v1'
 const MAX_MESSAGES = 60
-/** 编辑消息会分叉，上限比原来宽一点；超出时仍优先保住当前会话与刚分叉的来源 */
-const MAX_SESSIONS = 30
 const MAX_ATTACHMENTS = 3
 /** 一条回答最多留几版，再多的重新生成只保留最近的 */
 const MAX_VARIANTS = 8
@@ -451,7 +448,7 @@ function load(): { sessions: ChatSession[]; currentId: string } {
       if (list.length > 0) {
         const current = typeof parsed.current === 'string' ? parsed.current : ''
         return {
-          sessions: list.slice(0, MAX_SESSIONS),
+          sessions: list,
           currentId: list.some((item) => item.id === current) ? current : list[0].id,
         }
       }
@@ -478,27 +475,6 @@ function ensureCurrent() {
     return
   }
   if (!sessions.some((item) => item.id === currentId)) currentId = sessions[0].id
-}
-
-function trimSessions(extraKeep: string[] = []) {
-  if (sessions.length <= MAX_SESSIONS) return
-  const protectedIds = new Set([currentId, ...extraKeep, ...getActiveAssistantSessionIds()])
-  const kept = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_SESSIONS)
-  // 当前会话和刚分叉出来的来源无论如何都要留下：挤掉末尾一条没被保护的
-  for (const id of protectedIds) {
-    if (kept.some((item) => item.id === id)) continue
-    const item = sessions.find((session) => session.id === id)
-    if (!item) continue
-    let drop = -1
-    for (let at = kept.length - 1; at >= 0; at--) {
-      if (!protectedIds.has(kept[at].id)) {
-        drop = at
-        break
-      }
-    }
-    if (drop >= 0) kept[drop] = item
-  }
-  sessions = kept
 }
 
 function persist(trackCloudChanges = true) {
@@ -537,13 +513,12 @@ export function exportChatSessions(): ChatSession[] {
   return JSON.parse(JSON.stringify(used)) as ChatSession[]
 }
 
-/** 从备份文件读会话，逐段走和本地存档同一套校验；空会话丢掉，最多保留 MAX_SESSIONS 段 */
+/** 从备份文件读会话，逐段走和本地存档同一套校验；空会话丢掉，不按会话数量截断 */
 export function normalizeChatSessions(raw: unknown): ChatSession[] {
   if (!Array.isArray(raw)) return []
   return raw
     .map(normalizeSession)
     .filter((item): item is ChatSession => item !== null && item.messages.length > 0)
-    .slice(0, MAX_SESSIONS)
 }
 
 export interface ChatImportStats {
@@ -562,7 +537,7 @@ export function importChatSessions(
   options: { trackCloudChanges?: boolean } = {},
 ): ChatImportStats {
   const trackCloudChanges = options.trackCloudChanges !== false
-  const list = incoming.slice(0, MAX_SESSIONS)
+  const list = incoming
   if (mode === 'replace') {
     stopAllAssistantRuns()
     sessions = list
@@ -594,7 +569,6 @@ export function importChatSessions(
   sessions.sort((a, b) => b.updatedAt - a.updatedAt)
   if (!sessions.some((session) => session.id === currentId)) currentId = sessions[0]?.id ?? ''
   ensureCurrent()
-  trimSessions()
   if (!persist(trackCloudChanges) && !trackCloudChanges) throw new Error('assistant_storage_unavailable')
   notify()
   return { added, updated, skipped }
@@ -624,7 +598,6 @@ export function updateChat(
   session.messages = next.slice(-MAX_MESSAGES)
   session.updatedAt = Date.now()
   if (session.title === '') session.title = deriveTitle(session.messages)
-  trimSessions()
   persist()
   notify()
 }
@@ -661,7 +634,6 @@ export function newChatSession() {
   const session = newSession()
   sessions = [session, ...sessions]
   currentId = session.id
-  trimSessions()
   persist()
   notify()
   return currentId
@@ -930,7 +902,6 @@ export function forkChatSession(end: number, draft?: ChatForkDraft): string | nu
   }
   sessions = [session, ...sessions]
   currentId = session.id
-  trimSessions([source.id])
   persist()
   notify()
   return session.id
