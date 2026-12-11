@@ -1,3 +1,17 @@
+## 0.26.5 · 2026-12-11
+
+Assistant multi-select is easier to tap, and the full-page conversation and composer have more room.
+
+### Improved
+
+- **More usable multi-select** — the full page and floating assistant now use consistent checkboxes and larger tap targets, with clearer spacing between actions.
+- **A wider full-page conversation** — long prompts and replies use more of the available width, and the composer expands with them. The floating assistant keeps its compact size.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.26.5-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5-setup.exe)
+- Android 10+: [starburst-recorder-0.26.5.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5.apk)
+
 ## 0.26.3 · 2026-12-11
 
 AI conversations are no longer trimmed at 30 sessions. Existing local sessions, backup restores, and merge imports retain the full session list. Each conversation still keeps its latest 60 messages, and total capacity depends on available device storage.

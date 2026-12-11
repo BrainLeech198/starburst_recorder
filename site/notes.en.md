@@ -1,18 +1,18 @@
 A local-first personal recorder with built-in AI. No sign-up is required, and records stay on this device by default. Cloud sync is not available yet; AI uses your own model and API key.
 
-## 0.26.4 · 2026-12-11
+## 0.26.5 · 2026-12-11
 
-Editing a sent prompt now regenerates its reply in the same conversation. Use the 1/2 version control to switch between the full question, answer, and follow-up paths. The full-page assistant also has a more spacious layout.
+Assistant multi-select is easier to tap, and the full-page conversation and composer have more room.
 
 ### Improved
 
-- **Regenerate in the same conversation** — edit a prompt to create a new reply in that turn. Switch versions to restore the previous prompt, reply, and follow-up messages. If generation fails, the old exchange returns and the edited text stays available. Existing conversations load directly after upgrading.
-- **A more spacious assistant page** — the full page centers the conversation and composer, moves less-used tools into the menu, and reduces welcome content on narrow phone screens.
+- **More usable multi-select** — the full page and floating assistant now use consistent checkboxes and larger tap targets, with clearer spacing between actions.
+- **A wider full-page conversation** — long prompts and replies use more of the available width, and the composer expands with them. The floating assistant keeps its compact size.
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-0.26.4-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.4/starburst-recorder-0.26.4-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.4/starburst-recorder-0.26.4-setup.exe)
-- Android 10+: [starburst-recorder-0.26.4.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.4/starburst-recorder-0.26.4.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.4/starburst-recorder-0.26.4.apk)
+- Windows 10/11: [starburst-recorder-0.26.5-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5-setup.exe)
+- Android 10+: [starburst-recorder-0.26.5.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5.apk)
 
 ## 0.26.3 · 2026-12-11
 

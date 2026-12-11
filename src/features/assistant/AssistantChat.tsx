@@ -1316,7 +1316,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
 
       {/* 多选工具条：批量复制、导出、删除 */}
       {selectMode && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line py-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line py-3 text-xs">
           <span className="text-muted">
             {t('assistant.selected', { n: selected.length })}
           </span>
@@ -1325,7 +1325,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
             onClick={() =>
               setSelected(allSelected ? [] : messages.map((item) => item.id))
             }
-            className="inline-flex min-h-11 items-center px-1 text-brand transition-opacity hover:opacity-80 md:min-h-0"
+            className="inline-flex min-h-11 items-center rounded-full px-3 text-brand transition-colors hover:bg-brand/10"
           >
             {t('assistant.selectAll')}
           </button>
@@ -1369,7 +1369,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
         className={
           compact
             ? 'min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3'
-            : 'mx-auto w-full max-w-3xl flex-1 space-y-6 px-3 py-5 sm:px-5'
+            : 'mx-auto w-full max-w-5xl flex-1 space-y-7 px-3 py-6 sm:px-6'
         }
       >
         {!configured && (
@@ -1444,15 +1444,15 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
             </time>
           )
           return (
-            <div key={item.id} className="flex w-full items-start gap-2">
+            <div key={item.id} className="flex w-full items-start gap-3">
               {selectMode && (
-                <label className="-my-2 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center md:m-0 md:h-4 md:w-4">
+                <label className="-my-1.5 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors hover:bg-brand/10">
                   <input
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleSelect(item.id)}
                     aria-label={t('assistant.select')}
-                    className="h-5 w-5 accent-[var(--color-brand)] md:h-4 md:w-4"
+                    className="h-6 w-6 accent-[var(--color-brand)]"
                   />
                 </label>
               )}
@@ -1516,12 +1516,12 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
                   ) : (
                     <>
                       {item.content.trim() !== '' && (
-                        <p className={`m-0 whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand/15 px-3.5 py-2 text-sm text-fg ${compact ? 'max-w-[85%]' : 'max-w-[78%]'}`}>
+                        <p className={`m-0 whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand/15 px-4 py-3 text-sm leading-relaxed text-fg ${compact ? 'max-w-[85%]' : 'max-w-[92%]'}`}>
                           {item.content}
                         </p>
                       )}
                       {(item.attachments ?? []).length > 0 && (
-                        <div className={`flex flex-wrap justify-end gap-1.5 ${compact ? 'max-w-[85%]' : 'max-w-[78%]'}`}>
+                        <div className={`flex flex-wrap justify-end gap-1.5 ${compact ? 'max-w-[85%]' : 'max-w-[92%]'}`}>
                           {(item.attachments ?? []).map((file, index) =>
                             <AttachmentButton
                               key={`${item.id}-att-${index}`}
@@ -1629,7 +1629,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
                     )}
                     {!loading && item.content !== '' && (
                       <div
-                        className={`max-w-[90%] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-sm leading-7 ${
+                        className={`rounded-2xl rounded-bl-md px-4 py-3 text-sm leading-7 ${compact ? 'max-w-[90%]' : 'max-w-[96%]'} ${
                           item.error
                             ? 'border border-danger/40 bg-danger/10 text-fg'
                             : compact
@@ -1762,7 +1762,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
           ? 'border-t border-line p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]'
           : 'sticky bottom-0 z-10 border-t border-line/70 bg-bg/95 px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur sm:px-4 md:px-6'}
       >
-        <div className={compact ? '' : 'mx-auto w-full max-w-3xl'}>
+        <div className={compact ? '' : 'mx-auto w-full max-w-5xl'}>
         {/* 上下文用量：只显示服务商真的报了 token 的那种模型。
             悬浮面板里只留一条细线，文字藏起来——那一行本来也读不出什么。 */}
         {contextUsed > 0 && (

@@ -1,3 +1,17 @@
+## 0.26.5 · 2026-12-11
+
+助手多选更容易点选，完整页面也有更宽的对话和输入空间。
+
+### 改进
+
+- **多选操作更顺手**：完整页面和悬浮助手使用一致的复选框与点击区域，工具按钮间距更清楚。
+- **完整页面对话区加宽**：长问题和回答能使用更多屏幕宽度，输入框也随之加宽；悬浮助手维持原有紧凑尺寸。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.26.5-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5-setup.exe)
+- Android 10 以上：[starburst-recorder-0.26.5.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.5/starburst-recorder-0.26.5.apk)
+
 ## 0.26.3 · 2026-12-11
 
 AI 助手不再按 30 段会话上限裁剪历史，本机现有会话、备份恢复和融合导入都会保留完整会话列表。单段对话仍保留最近 60 条消息；总容量受设备可用存储空间限制。
