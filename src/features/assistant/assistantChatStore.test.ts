@@ -108,6 +108,30 @@ describe('后台生成时按原会话保存', () => {
 })
 
 describe('备份里的对话校验', () => {
+  it('读到中断生成的版本时恢复旧问题、回答和后续消息', () => {
+    const sessions = normalizeChatSessions([{
+      id: 'interrupted', title: '旧问题', createdAt: 1, updatedAt: 2,
+      messages: [
+        { id: 'u0', role: 'user', content: '新问题', at: 1 },
+        {
+          id: 'a0', role: 'assistant', content: '', at: 2, variantIndex: 0,
+          variants: [{
+            content: '旧回答', at: 2, prompt: { content: '旧问题' },
+            continuation: [
+              { id: 'u1', role: 'user', content: '后续问题', at: 3 },
+              { id: 'a1', role: 'assistant', content: '后续回答', at: 4 },
+            ],
+          }],
+        },
+      ],
+    }])
+
+    expect(sessions[0].messages.map((item) => item.content)).toEqual([
+      '旧问题', '旧回答', '后续问题', '后续回答',
+    ])
+    expect(sessions[0].messages[1].variants?.[0].continuation).toBeUndefined()
+  })
+
   it('空会话不占备份，正常会话保留', () => {
     const sessions = normalizeChatSessions([
       { id: 'empty', title: '', createdAt: 1, updatedAt: 1, messages: [] },

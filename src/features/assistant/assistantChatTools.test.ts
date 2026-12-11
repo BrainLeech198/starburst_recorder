@@ -5,7 +5,7 @@ import {
   beginChatRegeneration,
   deleteChatFrom,
   deleteChatMessages,
-  forkChatSession,
+  editChatPrompt,
   getChatMessages,
   getChatSessions,
   getCurrentSessionId,
@@ -42,31 +42,73 @@ describe('回答版本', () => {
 })
 
 describe('分支与删除', () => {
-  it('编辑用户消息会开新分支，原会话一条都不少', () => {
+  it('编辑旧问题不新建会话，切换版本会恢复对应的问题和后续对话', () => {
     reset([
-      message({ id: 'u0', content: '开场' }),
-      message({ id: 'u1', content: '原始问题' }),
-      message({ id: 'a1', role: 'assistant', content: '旧回答' }),
+      message({ id: 'u0', content: '原始问题' }),
+      message({ id: 'a0', role: 'assistant', content: '旧回答' }),
+      message({ id: 'u1', content: '后续问题' }),
+      message({ id: 'a1', role: 'assistant', content: '后续回答' }),
     ])
     const sourceId = getCurrentSessionId()
     const sourceCount = getChatSessions().length
 
-    const forkedId = forkChatSession(1, { content: '改写的问题' })
-    expect(forkedId).not.toBeNull()
-    expect(getCurrentSessionId()).toBe(forkedId)
-    expect(getChatMessages().map((item) => item.content)).toEqual(['开场', '改写的问题'])
-    expect(getChatSessions().length).toBe(sourceCount + 1)
+    expect(editChatPrompt('u0', '修改后的问题')).toBe('a0')
+    expect(getCurrentSessionId()).toBe(sourceId)
+    expect(getChatSessions()).toHaveLength(sourceCount)
+    expect(getChatMessages().map((item) => item.id)).toEqual(['u0', 'a0'])
+    expect(getChatMessages()[0].content).toBe('修改后的问题')
+    expect(getChatMessages()[1].variants?.[0]).toMatchObject({
+      content: '旧回答',
+      prompt: { content: '原始问题' },
+      continuation: [
+        { id: 'u1', content: '后续问题' },
+        { id: 'a1', content: '后续回答' },
+      ],
+    })
 
-    const source = getChatSessions().find((item) => item.id === sourceId)
-    expect(source?.messages).toHaveLength(3)
-    expect(source?.messages[1].content).toBe('原始问题')
-    expect(source?.messages[2].content).toBe('旧回答')
+    appendChatVariant('a0', { content: '新回答', at: 3 })
+    switchChatVariant('a0', -1)
+    expect(getChatMessages().map((item) => item.content)).toEqual([
+      '原始问题', '旧回答', '后续问题', '后续回答',
+    ])
 
-    const forked = getChatSessions().find((item) => item.id === forkedId)
-    expect(forked?.forkFrom).toBe(sourceId)
-    expect(forked?.forkGroup).toBe(sourceId)
+    switchChatVariant('a0', 1)
+    updateChat((current) => [...current, message({ id: 'u2', content: '新路径的后续问题' })])
+    switchChatVariant('a0', -1)
+    expect(getChatMessages().map((item) => item.id)).toEqual(['u0', 'a0', 'u1', 'a1'])
+    switchChatVariant('a0', 1)
+    expect(getChatMessages().map((item) => item.id)).toEqual(['u0', 'a0', 'u2'])
   })
 
+  it('删除后续消息后，回答版本里相同的隐藏副本不会再出现', () => {
+    const continuation = [
+      message({ id: 'u1', content: '后续问题' }),
+      message({ id: 'a1', role: 'assistant', content: '后续回答' }),
+    ]
+    reset([
+      message({ id: 'u0', content: '原始问题' }),
+      message({
+        id: 'a0',
+        role: 'assistant',
+        content: '第一版',
+        variants: [
+          { content: '第一版', prompt: { content: '原始问题' }, continuation, at: 2 },
+          { content: '第二版', prompt: { content: '原始问题' }, continuation, at: 3 },
+        ],
+        variantIndex: 0,
+      }),
+      ...continuation,
+    ])
+
+    expect(deleteChatFrom('u1')).toBe(2)
+    switchChatVariant('a0', 1)
+    expect(getChatMessages().map((item) => item.id)).toEqual(['u0', 'a0'])
+    switchChatVariant('a0', -1)
+    expect(getChatMessages().map((item) => item.id)).toEqual(['u0', 'a0'])
+  })
+})
+
+describe('消息删除', () => {
   it('删除这条及之后只留前面的消息', () => {
     reset([
       message({ id: 'a', content: '一' }),

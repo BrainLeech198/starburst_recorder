@@ -6,7 +6,7 @@
  * 助手能「查」，也能提出「记一笔」——但写库必须等用户点确认。
  *
  * 除了聊天，这里还负责：多段会话与分支切换、推荐问、图片/文本附件、
- * 运行中的计时与停止、排队发送、消息级操作（复制 / 重新生成 / 编辑分叉 / 删除）、
+ * 运行中的计时与停止、排队发送、消息级操作（复制 / 重新生成 / 编辑并切换版本 / 删除）、
  * 多选与导出，以及上下文与 token 用量。
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -89,7 +89,7 @@ import {
   deleteChatFrom,
   deleteChatMessages,
   deleteChatSession,
-  forkChatSession,
+  editChatPrompt,
   getChatMessages,
   getChatSessions,
   getCurrentSessionId,
@@ -349,6 +349,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
   const dataRef = useRef<AssistantData | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const composerRef = useRef<HTMLTextAreaElement | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -356,6 +357,13 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
       mountedRef.current = false
     }
   }, [])
+
+  useEffect(() => {
+    const composer = composerRef.current
+    if (!composer) return
+    composer.style.height = '0px'
+    composer.style.height = `${Math.min(composer.scrollHeight, 160)}px`
+  }, [input])
 
   useEffect(() => {
     let active = true
@@ -446,9 +454,20 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     files: ChatAttachment[] = [],
     targetId?: string,
     sessionId = getCurrentSessionId(),
+    targetPrepared = false,
+    editedUserId?: string,
   ) {
+    const restoreFailedTarget = () => {
+      if (!targetId) return
+      restoreChatVariant(targetId, sessionId)
+      if (targetPrepared && editedUserId && mountedRef.current && getCurrentSessionId() === sessionId) {
+        setEditingId(editedUserId)
+        setEditText(text)
+      }
+    }
     const config = loadAiConfig()
     if (files.some((file) => typeof file.dataUrl === 'string') && config.vision === 'no') {
+      if (targetPrepared) restoreFailedTarget()
       if (mountedRef.current && getCurrentSessionId() === sessionId) {
         showToast({ message: t('assistant.attachVisionUnsupported') })
       }
@@ -472,12 +491,13 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     const handle = startAssistantRun(sessionId, pending.id, pending.at)
     if (!handle) {
       if (userMessage) enqueueAssistantMessage(sessionId, { id: newChatMessageId(), text, files: attachments })
+      if (targetPrepared) restoreFailedTarget()
       return
     }
 
     try {
       if (target) {
-        beginChatRegeneration(target.id, sessionId)
+        if (!targetPrepared) beginChatRegeneration(target.id, sessionId)
       } else {
         // 失败气泡先拿掉，重试时不要叠两条
         updateChat(
@@ -493,7 +513,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
       const permission = loadPermission()
       if (!ready) {
         if (target) {
-          restoreChatVariant(target.id, sessionId)
+          restoreFailedTarget()
         } else {
           patchChatMessage(pending.id, {
             content: t('assistant.needConfig'),
@@ -562,7 +582,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
         clearAssistantRunContent(sessionId, handle.id)
         if (result.cancelled) {
           if (target) {
-            restoreChatVariant(target.id, sessionId)
+            restoreFailedTarget()
             if (mountedRef.current && getCurrentSessionId() === sessionId) {
               showToast({ message: t('assistant.stopped') })
             }
@@ -577,7 +597,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
           return
         }
         if (target) {
-          restoreChatVariant(target.id, sessionId)
+          restoreFailedTarget()
           if (mountedRef.current && getCurrentSessionId() === sessionId) {
             showToast({ message: result.error })
           }
@@ -657,7 +677,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     } catch (error) {
       clearAssistantRunContent(sessionId, handle.id)
       if (target) {
-        restoreChatVariant(target.id, sessionId)
+        restoreFailedTarget()
         if (mountedRef.current && getCurrentSessionId() === sessionId) {
           showToast({ message: (error as Error).message })
         }
@@ -714,7 +734,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     void run(lastUser.content, false, lastUser.attachments ?? [])
   }
 
-  /** 重新生成：最后一条就地加一版；更早的回答开新分支，后面的对话留在原会话里 */
+  /** 重新生成总是在当前会话里增加回答版本；后续对话随版本切换恢复。 */
   function regenerate(item: ChatMessageRecord) {
     if (busy) return
     const list = getChatMessages()
@@ -729,15 +749,6 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     }
     if (userIndex < 0) return
     const user = list[userIndex]
-    const hasLater = index < list.length - 1
-    if (hasLater) {
-      const forked = forkChatSession(userIndex + 1)
-      if (!forked) return
-      resetComposer()
-      showToast({ message: t('assistant.editForked') })
-      void run(user.content, false, user.attachments ?? [])
-      return
-    }
     void run(user.content, false, user.attachments ?? [], item.id)
   }
 
@@ -749,7 +760,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     setEditText(item.content)
   }
 
-  /** 编辑用户消息：原会话保留，改写后的这句话在新分支里继续 */
+  /** 改写用户消息后在原轮次生成新回答，旧问答与后续内容留作可切换版本。 */
   function submitEdit() {
     if (busy || editingId === '') return
     const text = editText.trim()
@@ -757,12 +768,16 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     const list = getChatMessages()
     const index = list.findIndex((item) => item.id === editingId)
     if (index < 0) return
+    const userId = list[index].id
     const attachments = list[index].attachments ?? []
-    const forked = forkChatSession(index, { content: text, attachments })
+    const targetId = editChatPrompt(userId, text)
     setEditingId('')
     setEditText('')
-    if (!forked) return
-    showToast({ message: t('assistant.editForked') })
+    if (targetId) {
+      showToast({ message: t('assistant.editRegenerating') })
+      void run(text, false, attachments, targetId, getCurrentSessionId(), true, userId)
+      return
+    }
     void run(text, false, attachments)
   }
 
@@ -1219,7 +1234,11 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 会话工具条：标题两行（名字 + 条数），右侧是新建与「历史 + 计数」 */}
-      <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-bg pb-2">
+      <div
+        className={`sticky top-0 z-10 flex items-center gap-2 border-b border-line/70 bg-bg/95 py-2 backdrop-blur ${
+          compact ? 'pb-2' : '-mx-3 px-3 sm:-mx-4 sm:px-4 md:-mx-6 md:px-6'
+        }`}
+      >
         {!compact && (
           <span
             className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand/10 text-[11px] text-brand"
@@ -1231,7 +1250,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
         <div className="min-w-0 flex-1">
           <p className="m-0 truncate text-xs font-medium text-fg">{sessionTitle}</p>
           <p className="m-0 flex items-center gap-1 text-[10px] text-muted">
-            <span>{t('assistant.sessionMeta', { n: messages.length })}</span>
+            {messages.length > 0 && <span>{t('assistant.sessionMeta', { n: messages.length })}</span>}
             {siblings.length > 1 && (
               <button
                 type="button"
@@ -1244,20 +1263,6 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
             )}
           </p>
         </div>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              setSelectMode((value) => !value)
-              setSelected([])
-              setEditingId('')
-            }}
-            aria-pressed={selectMode}
-            className={CHAT_TOOL}
-          >
-            {selectMode ? t('assistant.selectCancel') : t('assistant.select')}
-          </button>
-        )}
         <button
           type="button"
           onClick={startNewChat}
@@ -1281,8 +1286,17 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
             caret={false}
             menuLabel={t('common.more')}
             label="⋯"
-            buttonClassName={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[15px] text-muted transition-colors hover:bg-surface-2 hover:text-fg ${compact ? 'md:h-7 md:w-7' : 'md:hidden'}`}
+            buttonClassName="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[15px] text-muted transition-colors hover:bg-surface-2 hover:text-fg md:h-8 md:w-8"
             items={[
+              {
+                label: selectMode ? t('assistant.selectCancel') : t('assistant.select'),
+                icon: 'check',
+                onSelect: () => {
+                  setSelectMode((value) => !value)
+                  setSelected([])
+                  setEditingId('')
+                },
+              },
               {
                 label: t('assistant.export'),
                 icon: 'export',
@@ -1355,30 +1369,48 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
         className={
           compact
             ? 'min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3'
-            : 'flex-1 space-y-4 py-4'
+            : 'mx-auto w-full max-w-3xl flex-1 space-y-6 px-3 py-5 sm:px-5'
         }
       >
         {!configured && (
-          <div className="rounded-xl border border-warning/40 bg-warning/10 p-3">
-            <p className="m-0 text-sm text-fg">{t('assistant.needConfig')}</p>
-            <Link to="/me/agent/ai" className={SOLID_BUTTON + ' mt-3'}>
-              <Icon name="settings" />
+          <div
+            className={compact
+              ? 'rounded-xl border border-warning/40 bg-warning/10 p-3'
+              : 'mx-auto mb-3 flex w-full max-w-2xl items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2'}
+          >
+            <p className={`m-0 text-fg ${compact ? 'text-sm' : 'text-xs'}`}>
+              {t('assistant.needConfig')}
+            </p>
+            <Link
+              to="/me/agent/ai"
+              className={compact
+                ? SOLID_BUTTON + ' mt-3'
+                : 'shrink-0 text-xs font-medium text-brand transition-opacity hover:opacity-75'}
+            >
+              {!compact && <Icon name="settings" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />}
               {t('assistant.goSettings')}
             </Link>
           </div>
         )}
 
         {messages.length === 0 && (
-          <div className="rounded-xl border border-line bg-surface p-3">
-            <p className="m-0 text-sm text-fg">{t('assistant.intro')}</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {EXAMPLE_KEYS.map((key) => (
+          <div className={compact
+            ? 'rounded-xl border border-line bg-surface p-3'
+            : 'mx-auto mt-[clamp(1rem,4vh,3rem)] flex w-full max-w-2xl flex-col items-center px-3 text-center'}
+          >
+            {!compact && <Icon name="sparkles" className="mb-2 h-7 w-7 text-brand" />}
+            {!compact && <h2 className="m-0 mb-2 text-xl font-semibold text-fg">{t('assistant.title')}</h2>}
+            <p className={`m-0 text-fg ${compact ? 'text-sm' : 'max-w-xl text-sm leading-relaxed text-muted'}`}>
+              {t('assistant.intro')}
+            </p>
+            <div className={`mt-3 flex flex-wrap gap-2 ${compact ? '' : 'justify-center'}`}>
+              {(compact ? EXAMPLE_KEYS : EXAMPLE_KEYS.slice(0, 3)).map((key) => (
                 <button
                   key={key}
                   type="button"
                   disabled={busy}
                   onClick={() => void run(t(key), true)}
-                  className="inline-flex min-h-9 max-w-full items-start gap-1.5 rounded-full bg-surface-2 px-2.5 py-1.5 text-left text-[11px] leading-snug text-fg transition-colors hover:bg-brand/10 hover:text-brand disabled:opacity-50 md:min-h-0"
+                  className={`inline-flex min-h-10 max-w-full items-start gap-1.5 rounded-full px-3 py-2 text-left text-[11px] leading-snug text-fg transition-colors hover:bg-brand/10 hover:text-brand disabled:opacity-50 md:min-h-9 ${compact ? 'bg-surface-2' : 'border border-line bg-surface/70'}`}
                 >
                   <span className="mt-0.5 shrink-0 text-[10px] text-brand" aria-hidden="true">
                     ▸
@@ -1387,7 +1419,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
                 </button>
               ))}
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted">
+            <div className={`mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted ${compact ? '' : 'justify-center'}`}>
               <Link to="/me/agent/memory" className="transition-colors hover:text-brand">
                 {t('assistant.memoryLink', { count: loadMemories().length })}
               </Link>
@@ -1484,12 +1516,12 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
                   ) : (
                     <>
                       {item.content.trim() !== '' && (
-                        <p className="m-0 max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand/15 px-3.5 py-2 text-sm text-fg">
+                        <p className={`m-0 whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand/15 px-3.5 py-2 text-sm text-fg ${compact ? 'max-w-[85%]' : 'max-w-[78%]'}`}>
                           {item.content}
                         </p>
                       )}
                       {(item.attachments ?? []).length > 0 && (
-                        <div className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
+                        <div className={`flex flex-wrap justify-end gap-1.5 ${compact ? 'max-w-[85%]' : 'max-w-[78%]'}`}>
                           {(item.attachments ?? []).map((file, index) =>
                             <AttachmentButton
                               key={`${item.id}-att-${index}`}
@@ -1597,10 +1629,12 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
                     )}
                     {!loading && item.content !== '' && (
                       <div
-                        className={`max-w-[92%] rounded-2xl rounded-bl-md border px-3.5 py-2.5 text-sm leading-relaxed ${
+                        className={`max-w-[90%] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-sm leading-7 ${
                           item.error
-                            ? 'border-danger/40 bg-danger/10 text-fg'
-                            : 'border-line bg-surface text-fg'
+                            ? 'border border-danger/40 bg-danger/10 text-fg'
+                            : compact
+                              ? 'border border-line bg-surface text-fg'
+                              : 'text-fg'
                         }`}
                       >
                         {item.error ? (
@@ -1724,12 +1758,11 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
       </div>
 
       <div
-        className={
-          compact
-            ? 'border-t border-line p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]'
-            : 'sticky bottom-0 border-t border-line bg-bg pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3'
-        }
+        className={compact
+          ? 'border-t border-line p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]'
+          : 'sticky bottom-0 z-10 border-t border-line/70 bg-bg/95 px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur sm:px-4 md:px-6'}
       >
+        <div className={compact ? '' : 'mx-auto w-full max-w-3xl'}>
         {/* 上下文用量：只显示服务商真的报了 token 的那种模型。
             悬浮面板里只留一条细线，文字藏起来——那一行本来也读不出什么。 */}
         {contextUsed > 0 && (
@@ -1766,7 +1799,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
           </div>
         )}
 
-        <div className="mb-2 flex items-center gap-1.5 overflow-x-auto">
+        <div className={`mb-2 flex items-center gap-1.5 ${compact ? 'overflow-x-auto' : 'flex-wrap'}`}>
           <button
             type="button"
             aria-pressed={planMode}
@@ -1962,7 +1995,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2 md:flex-nowrap">
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface px-2.5 py-2 shadow-sm transition-colors focus-within:border-brand/40">
           <input
             ref={fileRef}
             type="file"
@@ -1972,7 +2005,8 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
             className="hidden"
             aria-label={t('assistant.attach')}
           />
-          <input
+          <textarea
+            ref={composerRef}
             value={input}
             onChange={(event) => {
               const value = event.target.value
@@ -2032,7 +2066,8 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
                 : t('assistant.inputPlaceholder')
             }
             aria-label={t('assistant.inputPlaceholder')}
-            className={`${INPUT} order-first w-full md:order-none md:w-auto md:flex-1`}
+            rows={1}
+            className="order-first min-h-11 max-h-40 w-full resize-none border-0 bg-transparent px-2 py-1 text-sm leading-6 text-fg outline-none placeholder:text-muted focus:ring-0 md:order-none md:w-auto md:flex-1"
           />
           {/* 手机上输入框独占一行，图标与发送放到下一行；桌面合成一行 */}
           <div className="flex w-full items-center gap-2 md:contents">
@@ -2090,27 +2125,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
           </div>
         </div>
         {!compact && messages.length > 0 && (
-          <div className="mt-2 hidden flex-wrap items-center justify-between gap-2 md:flex">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setClearOpen(true)}
-                disabled={busy}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[11px] text-muted transition-colors hover:bg-surface-2 hover:text-danger disabled:opacity-40 md:min-h-8"
-              >
-                <Icon name="trash" className="h-3.5 w-3.5 shrink-0" />
-                {t('assistant.clear')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setExportIds([])}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[11px] text-muted transition-colors hover:bg-surface-2 hover:text-fg md:min-h-8"
-              >
-                <Icon name="export" className="h-3.5 w-3.5 shrink-0" />
-                {t('assistant.export')}
-              </button>
-            </div>
-            <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted">
+          <div className="mt-2 flex flex-wrap items-center justify-end gap-2 text-[10px] text-muted">
               <Link to="/me/agent/memory" className="transition-colors hover:text-brand">
                 {t('assistant.memoryLink', { count: loadMemories().length })}
               </Link>
@@ -2118,7 +2133,6 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
               <Link to="/me/agent/skills" className="transition-colors hover:text-brand">
                 {t('assistant.skillsLink', { count: loadSkills().filter((skill) => skill.enabled).length })}
               </Link>
-            </div>
           </div>
         )}
         {/* 健康口径与通用免责声明合成一组脚注：各占一行、各带一个图标时，
@@ -2134,6 +2148,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
         ) : (
           <AiDisclaimer kind="assistant" className="mt-1" />
         )}
+        </div>
       </div>
 
       {sessionOpen && (

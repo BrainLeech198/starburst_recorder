@@ -8,8 +8,8 @@ import AssistantChat from './AssistantChat'
 export default function AssistantPage() {
   const { t } = useI18n()
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-1 flex-col px-4 pb-1 pt-3">
-      <h1 className="m-0 mb-2 text-sm font-medium text-fg">{t('assistant.title')}</h1>
+    <div className="mx-auto flex min-h-full w-full max-w-5xl flex-1 flex-col px-3 pb-1 pt-2 sm:px-4 md:px-6">
+      <h1 className="sr-only">{t('assistant.title')}</h1>
       <AssistantChat />
     </div>
   )

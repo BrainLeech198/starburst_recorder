@@ -1,5 +1,19 @@
 本地优先的个人记录工具，内置 AI：记录默认保存在本机，无需注册；云同步尚未开放。AI 使用你自己准备的模型和 Key。
 
+## 0.26.4 · 2026-12-11
+
+编辑已发送的问题后，会在原对话里重新生成回答；用“1/2”版本切换可切回完整旧问答与后续对话。完整助手页面也调整为更宽松的布局。
+
+### 改进
+
+- **原对话重新生成**：编辑问题会在当前轮次生成新回答，旧问题、回答及其后续内容都能通过版本切换恢复；生成失败时恢复旧问答并保留编辑内容。旧版会话可直接升级读取。
+- **助手页面留白调整**：完整页面采用居中对话区和输入框，收起不常用工具入口；手机窄屏减少欢迎区内容，避免与输入区挤在一起。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-0.26.4-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.4/starburst-recorder-0.26.4-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.4/starburst-recorder-0.26.4-setup.exe)
+- Android 10 以上：[starburst-recorder-0.26.4.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.26.4/starburst-recorder-0.26.4.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.26.4/starburst-recorder-0.26.4.apk)
+
 ## 0.26.3 · 2026-12-11
 
 AI 助手不再按 30 段会话上限裁剪历史，本机现有会话、备份恢复和融合导入都会保留完整会话列表。单段对话仍保留最近 60 条消息；总容量受设备可用存储空间限制。

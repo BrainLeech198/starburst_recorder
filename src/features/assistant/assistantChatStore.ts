@@ -15,7 +15,6 @@ import type { AssistantQuestion, AssistantStep } from './assistantAgent'
 import { clearLocalCloudChange, markLocalCloudChange } from '@/core/db/localCloudOutbox'
 import { describeAction, type AssistantAction } from './assistantActionBuild'
 import type { TokenUsage } from './assistantContext'
-import { translate } from '@/shared/i18n/context'
 import {
   clearAssistantPendingMessages,
   stopAllAssistantRuns,
@@ -53,6 +52,12 @@ export interface ChatActionState {
   error?: string
 }
 
+/** 一条回答对应的问题；切换回答版本时，用户问题也要一起切回去。 */
+export interface ChatVariantPrompt {
+  content: string
+  attachments?: ChatAttachment[]
+}
+
 /** 一条回答的完整快照：重新生成时旧版本留在这里，可以左右切换 */
 export interface ChatVariantSnapshot {
   content: string
@@ -65,6 +70,9 @@ export interface ChatVariantSnapshot {
   ms?: number
   usage?: TokenUsage & { context?: number }
   compacted?: number
+  prompt?: ChatVariantPrompt
+  /** 该版本之后的对话；切换到另一版时暂存，切回来时恢复。 */
+  continuation?: ChatMessageRecord[]
   at: number
 }
 
@@ -87,7 +95,7 @@ export interface ChatMessageRecord {
   usage?: TokenUsage & { context?: number }
   /** 这一轮有多少条较早对话被压缩掉了 */
   compacted?: number
-  /** 重新生成留下的回答版本；只有一条时不会生成这个字段 */
+  /** 重新生成前保留的回答版本；生成中可能暂时只有旧版本 */
   variants?: ChatVariantSnapshot[]
   /** 当前显示第几版，从 0 开始 */
   variantIndex?: number
@@ -115,8 +123,6 @@ const SESSIONS_KEY = ASSISTANT_SESSIONS_STORAGE_KEY
 const LEGACY_KEY = 'sb_assistant_chat_v1'
 const MAX_MESSAGES = 60
 const MAX_ATTACHMENTS = 3
-/** 一条回答最多留几版，再多的重新生成只保留最近的 */
-const MAX_VARIANTS = 8
 
 const ACTION_KINDS = new Set([
   'scheduleCreate',
@@ -318,6 +324,22 @@ function normalizeVariant(raw: unknown): ChatVariantSnapshot | null {
   const question = normalizeQuestion(item.question)
   const usage = normalizeUsage(item.usage)
   const steps = normalizeSteps(item.steps)
+  const promptRaw = item.prompt && typeof item.prompt === 'object'
+    ? item.prompt as Record<string, unknown>
+    : null
+  const promptAttachments = normalizeAttachments(promptRaw?.attachments)
+  const prompt = promptRaw && typeof promptRaw.content === 'string'
+    ? {
+        content: promptRaw.content,
+        ...(promptAttachments ? { attachments: promptAttachments } : {}),
+      }
+    : undefined
+  const continuation = Array.isArray(item.continuation)
+    ? item.continuation
+        .map(normalizeMessage)
+        .filter((message): message is ChatMessageRecord => message !== null)
+        .slice(-MAX_MESSAGES)
+    : undefined
   return {
     content: item.content,
     ...(steps ? { steps } : {}),
@@ -330,6 +352,8 @@ function normalizeVariant(raw: unknown): ChatVariantSnapshot | null {
     ...(typeof item.compacted === 'number' && Number.isFinite(item.compacted) && item.compacted > 0
       ? { compacted: item.compacted }
       : {}),
+    ...(prompt ? { prompt } : {}),
+    ...(continuation && continuation.length > 0 ? { continuation } : {}),
     at: typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : Date.now(),
   }
 }
@@ -350,7 +374,6 @@ function normalizeMessage(raw: unknown): ChatMessageRecord | null {
     ? item.variants
         .map(normalizeVariant)
         .filter((variant): variant is ChatVariantSnapshot => variant !== null)
-        .slice(-MAX_VARIANTS)
     : undefined
   const variantIndex =
     variants && variants.length > 0
@@ -375,7 +398,7 @@ function normalizeMessage(raw: unknown): ChatMessageRecord | null {
     ...(typeof item.compacted === 'number' && Number.isFinite(item.compacted) && item.compacted > 0
       ? { compacted: item.compacted }
       : {}),
-    ...(variants && variants.length > 1 ? { variants, variantIndex } : {}),
+    ...(variants && variants.length > 0 ? { variants, variantIndex } : {}),
   }
 }
 
@@ -396,7 +419,7 @@ function normalizeSession(raw: unknown): ChatSession | null {
   if (!raw || typeof raw !== 'object') return null
   const item = raw as Record<string, unknown>
   if (typeof item.id !== 'string' || item.id === '') return null
-  const messages = normalizeMessages(item.messages)
+  const messages = recoverInterruptedTurns(normalizeMessages(item.messages))
   const now = Date.now()
   return {
     id: item.id,
@@ -682,6 +705,65 @@ export function snapshotOfMessage(item: ChatMessageRecord): ChatVariantSnapshot 
   }
 }
 
+function promptBefore(messages: ChatMessageRecord[], answerIndex: number): ChatVariantPrompt | undefined {
+  for (let at = answerIndex - 1; at >= 0; at--) {
+    const item = messages[at]
+    if (item.role !== 'user') continue
+    return {
+      content: item.content,
+      ...(item.attachments?.length ? { attachments: item.attachments } : {}),
+    }
+  }
+  return undefined
+}
+
+function restorePromptBefore(
+  messages: ChatMessageRecord[],
+  answerIndex: number,
+  prompt: ChatVariantPrompt | undefined,
+) {
+  if (!prompt) return
+  for (let at = answerIndex - 1; at >= 0; at--) {
+    if (messages[at].role !== 'user') continue
+    messages[at] = {
+      ...messages[at],
+      content: prompt.content,
+      attachments: prompt.attachments,
+    }
+    return
+  }
+}
+
+/** 生成中被关闭的会话，载入时自动还原成上一版完整问答。 */
+function recoverInterruptedTurns(messages: ChatMessageRecord[]): ChatMessageRecord[] {
+  const recovered = [...messages]
+  for (let at = 0; at < recovered.length; at++) {
+    const answer = recovered[at]
+    if (answer.role !== 'assistant' || answer.content !== '' || !answer.variants?.length) continue
+    const activeIndex = Math.min(
+      answer.variants.length - 1,
+      Math.max(0, answer.variantIndex ?? 0),
+    )
+    const snapshot = answer.variants[activeIndex]
+    if (!snapshot) continue
+
+    restorePromptBefore(recovered, at, snapshot.prompt)
+    const { continuation, ...answerSnapshot } = snapshot
+    recovered[at] = {
+      ...applySnapshot(answer, answerSnapshot),
+      variants: answer.variants.map((variant, index) =>
+        index === activeIndex ? answerSnapshot : variant,
+      ),
+      variantIndex: activeIndex,
+    }
+    if (continuation?.length) {
+      recovered.splice(at + 1, 0, ...continuation)
+      at += continuation.length
+    }
+  }
+  return recovered.slice(-MAX_MESSAGES)
+}
+
 function applySnapshot(
   item: ChatMessageRecord,
   snapshot: ChatVariantSnapshot,
@@ -708,7 +790,12 @@ function syncActiveVariant(item: ChatMessageRecord): ChatMessageRecord {
   return {
     ...item,
     variants: item.variants.map((variant, at) =>
-      at === index ? snapshotOfMessage(item) : variant,
+      at === index
+        ? {
+            ...snapshotOfMessage(item),
+            ...(variant.prompt ? { prompt: variant.prompt } : {}),
+          }
+        : variant,
     ),
   }
 }
@@ -751,78 +838,221 @@ export function patchChatAction(
   )
 }
 
-/**
- * 重新生成前先把当前回答留成第 1 版，再把画面清空。
- * 清空时不走 syncActiveVariant——否则会把刚留下来的旧版本也擦掉。
- */
-export function beginChatRegeneration(id: string, sessionId = currentId) {
-  updateChat((current) =>
-    current.map((item) => {
-      if (item.id !== id) return item
-      const variants = item.variants?.length ? item.variants : [snapshotOfMessage(item)]
-      return {
-        ...item,
-        variants,
-        variantIndex: 0,
-        content: '',
-        steps: undefined,
-        actions: undefined,
-        question: undefined,
-        error: false,
-        stopped: false,
-        ms: undefined,
-        usage: undefined,
-        compacted: undefined,
-      }
-    }),
-    sessionId,
+/** 把问题改在原轮次，并保留原问答与后续消息作为一个可切换版本。 */
+export function editChatPrompt(userId: string, content: string, sessionId = currentId): string | null {
+  const session = sessions.find((item) => item.id === sessionId)
+  if (!session) return null
+  const userIndex = session.messages.findIndex((item) => item.id === userId && item.role === 'user')
+  if (userIndex < 0) return null
+
+  let answerIndex = -1
+  for (let at = userIndex + 1; at < session.messages.length; at++) {
+    if (session.messages[at].role === 'user') break
+    if (session.messages[at].role === 'assistant') {
+      answerIndex = at
+      break
+    }
+  }
+
+  const user = session.messages[userIndex]
+  session.messages[userIndex] = { ...user, content }
+  if (answerIndex < 0) {
+    session.updatedAt = Date.now()
+    persist()
+    notify()
+    return null
+  }
+
+  const answer = session.messages[answerIndex]
+  const previousPrompt: ChatVariantPrompt = {
+    content: user.content,
+    ...(user.attachments?.length ? { attachments: user.attachments } : {}),
+  }
+  const variants = answer.variants?.length
+    ? answer.variants.map((variant) => ({ ...variant, prompt: variant.prompt ?? previousPrompt }))
+    : [snapshotOfMessage(answer)]
+  const activeIndex = Math.min(
+    variants.length - 1,
+    Math.max(0, answer.variantIndex ?? variants.length - 1),
   )
+  variants[activeIndex] = {
+    ...snapshotOfMessage(answer),
+    prompt: previousPrompt,
+    ...(session.messages.length > answerIndex + 1
+      ? { continuation: session.messages.slice(answerIndex + 1) }
+      : {}),
+  }
+
+  session.messages = session.messages.slice(0, answerIndex + 1)
+  session.messages[answerIndex] = {
+    ...answer,
+    content: '',
+    steps: undefined,
+    actions: undefined,
+    question: undefined,
+    error: false,
+    stopped: false,
+    ms: undefined,
+    usage: undefined,
+    compacted: undefined,
+    variants,
+    variantIndex: activeIndex,
+  }
+  session.updatedAt = Date.now()
+  persist()
+  notify()
+  return answer.id
+}
+
+/** 重新生成前先把当前问答与后续对话留在版本里，再清空该回答。 */
+export function beginChatRegeneration(id: string, sessionId = currentId) {
+  const session = sessions.find((item) => item.id === sessionId)
+  if (!session) return
+  const answerIndex = session.messages.findIndex((item) => item.id === id)
+  if (answerIndex < 0) return
+  const answer = session.messages[answerIndex]
+  const variants = answer.variants?.length ? [...answer.variants] : [snapshotOfMessage(answer)]
+  const activeIndex = Math.min(
+    variants.length - 1,
+    Math.max(0, answer.variantIndex ?? variants.length - 1),
+  )
+  const activeVariant = variants[activeIndex]
+  const prompt = activeVariant.prompt ?? promptBefore(session.messages, answerIndex)
+  variants[activeIndex] = {
+    ...snapshotOfMessage(answer),
+    ...(prompt ? { prompt } : {}),
+    ...(session.messages.length > answerIndex + 1
+      ? { continuation: session.messages.slice(answerIndex + 1) }
+      : {}),
+  }
+  session.messages = session.messages.slice(0, answerIndex + 1)
+  session.messages[answerIndex] = {
+    ...answer,
+    variants,
+    variantIndex: activeIndex,
+    content: '',
+    steps: undefined,
+    actions: undefined,
+    question: undefined,
+    error: false,
+    stopped: false,
+    ms: undefined,
+    usage: undefined,
+    compacted: undefined,
+  }
+  session.updatedAt = Date.now()
+  persist()
+  notify()
 }
 
 /** 新回答生成完，追加成一版并切过去 */
 export function appendChatVariant(id: string, snapshot: ChatVariantSnapshot, sessionId = currentId) {
-  updateChat((current) =>
-    current.map((item) => {
-      if (item.id !== id) return item
-      const variants = [...(item.variants ?? []), snapshot].slice(-MAX_VARIANTS)
-      return {
-        ...applySnapshot(item, snapshot),
-        variants,
-        variantIndex: variants.length - 1,
-      }
-    }),
-    sessionId,
-  )
+  const session = sessions.find((item) => item.id === sessionId)
+  if (!session) return
+  const answerIndex = session.messages.findIndex((item) => item.id === id)
+  if (answerIndex < 0) return
+  const answer = session.messages[answerIndex]
+  const prompt = promptBefore(session.messages, answerIndex)
+  const versionPrompt = snapshot.prompt ?? prompt
+  const variants = [
+    ...(answer.variants ?? []),
+    { ...snapshot, ...(versionPrompt ? { prompt: versionPrompt } : {}) },
+  ]
+  session.messages[answerIndex] = {
+    ...applySnapshot(answer, snapshot),
+    variants,
+    variantIndex: variants.length - 1,
+  }
+  session.updatedAt = Date.now()
+  persist()
+  notify()
 }
 
 /** 停止 / 失败时回到生成前那一版，不把空回答留在对话里 */
 export function restoreChatVariant(id: string, sessionId = currentId) {
-  updateChat((current) =>
-    current.map((item) => {
-      if (item.id !== id) return item
-      const index = item.variantIndex ?? 0
-      const snapshot = item.variants?.[index]
-      if (!snapshot) return item
-      return { ...applySnapshot(item, snapshot), variants: item.variants, variantIndex: index }
-    }),
-    sessionId,
-  )
+  const session = sessions.find((item) => item.id === sessionId)
+  if (!session) return
+  const answerIndex = session.messages.findIndex((item) => item.id === id)
+  if (answerIndex < 0) return
+  const answer = session.messages[answerIndex]
+  const index = answer.variantIndex ?? 0
+  activateChatVariant(session, answerIndex, index, false)
 }
 
 /** 左右切换同一轮回答的版本，越界就绕回另一头 */
-export function switchChatVariant(id: string, delta: number) {
-  updateChat((current) =>
-    current.map((item) => {
-      if (item.id !== id || !item.variants || item.variants.length < 2) return item
-      const total = item.variants.length
-      const index = ((item.variantIndex ?? total - 1) + delta + total) % total
+function activateChatVariant(
+  session: ChatSession,
+  answerIndex: number,
+  nextIndex: number,
+  saveActive: boolean,
+) {
+  const answer = session.messages[answerIndex]
+  if (!answer.variants || answer.variants.length < 1) return
+  const variants = [...answer.variants]
+  const activeIndex = Math.min(variants.length - 1, Math.max(0, answer.variantIndex ?? 0))
+  const activeVariant = variants[activeIndex]
+  if (saveActive) {
+    const prompt = activeVariant.prompt ?? promptBefore(session.messages, answerIndex)
+    const continuation = session.messages.slice(answerIndex + 1)
+    variants[activeIndex] = {
+      ...snapshotOfMessage(answer),
+      ...(prompt ? { prompt } : {}),
+      ...(continuation.length > 0 ? { continuation } : {}),
+    }
+  }
+
+  const target = variants[nextIndex]
+  if (!target) return
+  const restored = session.messages.slice(0, answerIndex + 1)
+  restorePromptBefore(restored, answerIndex, target.prompt)
+  const targetSnapshot = { ...target, continuation: undefined }
+  variants[nextIndex] = targetSnapshot
+  restored[answerIndex] = {
+    ...applySnapshot(answer, targetSnapshot),
+    variants,
+    variantIndex: nextIndex,
+  }
+  session.messages = recoverInterruptedTurns([...restored, ...(target.continuation ?? [])])
+  session.updatedAt = Date.now()
+  persist()
+  notify()
+}
+
+/** 左右切换同一轮问答的版本；后续消息随所选版本一起显示或隐藏。 */
+export function switchChatVariant(id: string, delta: number, sessionId = currentId) {
+  const session = sessions.find((item) => item.id === sessionId)
+  if (!session) return
+  const answerIndex = session.messages.findIndex((item) => item.id === id)
+  if (answerIndex < 0) return
+  const answer = session.messages[answerIndex]
+  if (!answer.variants || answer.variants.length < 2) return
+  const total = answer.variants.length
+  const index = ((answer.variantIndex ?? total - 1) + delta + total) % total
+  activateChatVariant(session, answerIndex, index, true)
+}
+
+/** 删除当前路径上的消息时，同步清理版本快照里的隐藏后续，避免切换版本后复活。 */
+function pruneDeletedContinuations(
+  messages: ChatMessageRecord[],
+  deletedIds: Set<string>,
+  truncateAtFirstMatch: boolean,
+): ChatMessageRecord[] {
+  return messages.map((message) => {
+    if (!message.variants?.length) return message
+    const variants = message.variants.map((variant) => {
+      if (!variant.continuation?.length) return variant
+      const firstDeleted = variant.continuation.findIndex((item) => deletedIds.has(item.id))
+      const continuation = truncateAtFirstMatch && firstDeleted >= 0
+        ? variant.continuation.slice(0, firstDeleted)
+        : variant.continuation.filter((item) => !deletedIds.has(item.id))
+      const pruned = pruneDeletedContinuations(continuation, deletedIds, truncateAtFirstMatch)
       return {
-        ...applySnapshot(item, item.variants[index]),
-        variants: item.variants,
-        variantIndex: index,
+        ...variant,
+        ...(pruned.length > 0 ? { continuation: pruned } : { continuation: undefined }),
       }
-    }),
-  )
+    })
+    return { ...message, variants }
+  })
 }
 
 /** 删掉这一条和它之后的所有消息；返回删了几条 */
@@ -832,7 +1062,12 @@ export function deleteChatFrom(id: string): number {
   const index = session.messages.findIndex((item) => item.id === id)
   if (index < 0) return 0
   const removed = session.messages.length - index
-  session.messages = session.messages.slice(0, index)
+  const deletedIds = new Set(session.messages.slice(index).map((item) => item.id))
+  session.messages = pruneDeletedContinuations(
+    session.messages.slice(0, index),
+    deletedIds,
+    true,
+  )
   if (session.messages.length === 0) session.title = ''
   session.updatedAt = Date.now()
   persist()
@@ -846,65 +1081,15 @@ export function deleteChatMessages(ids: string[]) {
   const drop = new Set(ids)
   const session = sessions.find((item) => item.id === currentId)
   if (!session) return
-  session.messages = session.messages.filter((item) => !drop.has(item.id))
+  session.messages = pruneDeletedContinuations(
+    session.messages.filter((item) => !drop.has(item.id)),
+    drop,
+    false,
+  )
   if (session.messages.length === 0) session.title = ''
   session.updatedAt = Date.now()
   persist()
   notify()
-}
-
-export interface ChatForkDraft {
-  content: string
-  attachments?: ChatAttachment[]
-}
-
-/**
- * 从当前会话的第 end 条之前分出一支新会话。
- *
- * 编辑用户消息时传 draft，把改写后的那句话接在保留的前缀后面；
- * 原会话一个字都不动，所以旧回答永远找得回来。分支之间用 forkGroup 认亲，
- * 界面上按创建顺序显示 ‹ 1/2 ›。
- */
-export function forkChatSession(end: number, draft?: ChatForkDraft): string | null {
-  ensureCurrent()
-  const source = sessions.find((item) => item.id === currentId)
-  if (!source) return null
-  const keep = Math.max(0, Math.min(source.messages.length, Math.floor(end)))
-  const messages = JSON.parse(
-    JSON.stringify(source.messages.slice(0, keep)),
-  ) as ChatMessageRecord[]
-  if (draft && draft.content.trim() !== '') {
-    messages.push(
-      createChatMessage({
-        role: 'user',
-        content: draft.content,
-        ...(draft.attachments && draft.attachments.length > 0
-          ? { attachments: draft.attachments }
-          : {}),
-      }),
-    )
-  }
-  if (messages.length === 0) return null
-
-  const now = Date.now()
-  const group = source.forkGroup ?? source.id
-  const branchNo = sessions.filter((item) => (item.forkGroup ?? item.id) === group).length + 1
-  const baseTitle = source.title.trim() || deriveTitle(messages) || translate('assistant.untitled')
-  const session: ChatSession = {
-    id: newId('s'),
-    title: `${baseTitle} · ${translate('assistant.branchTag')} ${branchNo}`.slice(0, 60),
-    messages: messages.slice(-MAX_MESSAGES),
-    createdAt: now,
-    updatedAt: now,
-    forkGroup: group,
-    forkFrom: source.id,
-    forkAt: keep,
-  }
-  sessions = [session, ...sessions]
-  currentId = session.id
-  persist()
-  notify()
-  return session.id
 }
 
 /** 同一组分叉出来的会话，按创建时间排；没有分叉就只返回自己 */
