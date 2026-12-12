@@ -110,6 +110,66 @@ ul {
 
 /* ─────────── 顶栏 ─────────── */
 
+.announcement {
+  padding: 28px clamp(20px, 4vw, 48px);
+  background: #241a12;
+  border-bottom: 1px solid rgb(255 196 112 / 28%);
+  color: #f7ead7;
+}
+
+.announcement__inner {
+  width: min(100%, 920px);
+  margin: 0 auto;
+}
+
+.announcement__eyebrow {
+  margin-bottom: 6px;
+  color: #ffc77a;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.announcement h2 {
+  margin-bottom: 12px;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+}
+
+.announcement h3 {
+  margin: 20px 0 8px;
+  color: #ffe0b0;
+  font-size: 1.15rem;
+}
+
+.announcement__lead,
+.announcement__warning,
+.announcement__steps,
+.announcement__footer {
+  color: #e8d9c5;
+  font-size: 0.96rem;
+}
+
+.announcement__warning {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-left: 3px solid #ffbd62;
+  background: rgb(0 0 0 / 16%);
+}
+
+.announcement__steps {
+  padding-left: 1.5rem;
+}
+
+.announcement__steps li {
+  padding: 0 0 8px 4px;
+}
+
+.announcement__footer {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+}
+
 .topbar {
   position: sticky;
   top: 0;

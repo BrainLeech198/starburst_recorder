@@ -62,6 +62,35 @@
     </header>
 
     <main id="main">
+      <section class="announcement" aria-labelledby="announcement-title">
+        <div class="announcement__inner">
+          <p class="announcement__eyebrow" data-i18n="announcement.eyebrow">重要公告 · 2026-12-13</p>
+          <h2 id="announcement-title" data-i18n="announcement.title">Android 后续更新与数据备份说明</h2>
+          <p class="announcement__lead" data-i18n="announcement.status">
+            当前 Android 正式版为 0.27.0，现有安装可以继续使用。发布签名密钥目前未找到，0.27.1 尚未发布 Android 安装包。我们正在继续查找原密钥；如果无法恢复，后续可能改用新签名。Android 不允许新证书直接覆盖旧证书安装的同包名应用，因此届时可能需要卸载旧版再安装新包。方案尚未最终确定，请不要现在卸载或重装。
+          </p>
+          <p class="announcement__warning" data-i18n="announcement.warning">
+            Android 卸载会删除应用专属数据。若后续确需卸载，务必先按下面步骤导出完整备份，并把备份文件保存到手机应用目录之外；没有确认文件可用前不要卸载。
+          </p>
+          <h3 data-i18n="announcement.exportTitle">卸载前：导出完整备份</h3>
+          <ol class="announcement__steps">
+            <li data-i18n="announcement.step1">打开星芒记录者，进入「我的」→「数据与备份」。</li>
+            <li data-i18n="announcement.step2">点击「导出数据…」（整库备份），不要使用只导出选中几条记录的导出功能。备份选择页默认全选；请确认所有数据分区均已勾选，包括日记、随记、日程、健康、训练、收支、助手对话与偏好设置。</li>
+            <li data-i18n="announcement.step3">如果 AI 模型配置含密钥，保持 AI 密钥加密选项开启。记住并妥善保管加密口令；忘记口令将无法恢复加密内容。若启用其他数据加密，也同样需要保管口令。</li>
+            <li data-i18n="announcement.step4">按提示完成导出，在系统文件选择器中把 ZIP 备份保存到「下载」或你选择的共享文件夹，不要只留在应用数据目录。导出完成后打开文件管理器确认 ZIP 文件存在且大小大于 0；再复制一份到电脑或其他安全位置。文件损坏、找不到或无法确认完整时不要卸载。</li>
+          </ol>
+          <h3 data-i18n="announcement.importTitle">安装后：导入并核对备份</h3>
+          <ol class="announcement__steps">
+            <li data-i18n="announcement.restore1">安装新包并首次打开后，进入「我的」→「数据与备份」，点击「导入」，选择刚才保存的 ZIP 文件。</li>
+            <li data-i18n="announcement.restore2">选择备份中的全部分区；若系统询问导入方式，优先选「融合 / 合并」，不要选会清空当前数据的「替换」。输入导出时设置的口令以解锁加密分区。</li>
+            <li data-i18n="announcement.restore3">等待导入报告完成，检查日记、健康、收支、训练、助手对话及设置等重要内容，并确认 AI 模型配置需要的密钥已恢复。确认数据正常前，请保留 ZIP 原件和旧安装中的数据，不要清理备份。</li>
+          </ol>
+          <p class="announcement__footer" data-i18n="announcement.footer">
+            我们会在原签名密钥查找结果和后续安装方案确认后更新本公告。请只从本官网或项目正式 Release 获取安装包；目前无需卸载现有应用。
+          </p>
+        </div>
+      </section>
+
       <!-- 1. 深空开场 -->
       <section class="hero" id="top">
         <div class="hero__sky" aria-hidden="true"></div>
