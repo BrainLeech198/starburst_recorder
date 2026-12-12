@@ -54,32 +54,31 @@ describe('动作进步回顾', () => {
     expect(progress.points.map((point) => point.volumeKg)).toEqual([225, 200])
   })
 
-  it('不同写法命中同一标准动作时合并到同一条曲线', () => {
+  it('不同名称分别统计', () => {
     const rows = [
       training('2026-11-01', [{ reps: 8, weightKg: 60, durationSec: null, restSec: null, rpe: null }], '高位下拉'),
       training('2026-11-02', [{ reps: 10, weightKg: 55, durationSec: null, restSec: null, rpe: null }], '下拉练背'),
       training('2026-11-03', [{ reps: 9, weightKg: 58, durationSec: null, restSec: null, rpe: null }], 'pulldown'),
     ]
     const progress = exerciseProgressOf(rows)
-    expect(progress).toHaveLength(1)
-    expect(progress[0].name).toBe('高位下拉')
-    expect(progress[0].points.map((point) => point.reps)).toEqual([9, 10, 8])
+    expect(progress.map((item) => item.name)).toEqual(['pulldown', '下拉练背', '高位下拉'])
+    expect(progress.map((item) => item.points.map((point) => point.reps))).toEqual([[9], [10], [8]])
   })
 
-  it('旧记录按库名接入个人动作标签，之后由稳定 ID 继续追踪', () => {
+  it('旧标签不能把辅助引体归进普通引体', () => {
     const tag: TrainingExerciseTag = {
-      id: 'tag-rope', name: '跪姿卷腹', kind: 'strength', muscle: 'core',
+      id: 'tag-rope', name: '引体向上', kind: 'strength', muscle: 'core',
     }
     const legacy = training('2026-11-01', [
       { reps: 8, weightKg: null, durationSec: null, restSec: null, rpe: null },
-    ], '跪姿卷腹')
+    ], '引体向上')
     const tagged = training('2026-11-02', [
-      { reps: 10, weightKg: null, durationSec: null, restSec: null, rpe: null },
-    ], '跪姿绳索卷腹')
+      { reps: 10, weightKg: 50, loadMode: 'assisted', durationSec: null, restSec: null, rpe: null },
+    ], '辅助引体')
     tagged.exercises[0].tagId = tag.id
-    const progress = exerciseProgressOf([legacy, tagged], [tag])
-    expect(progress).toHaveLength(1)
-    expect(progress[0]).toMatchObject({ name: '跪姿卷腹' })
-    expect(progress[0].points.map((point) => point.reps)).toEqual([10, 8])
+    const progress = exerciseProgressOf([legacy, tagged])
+    expect(progress.map((item) => item.name)).toEqual(['辅助引体', '引体向上'])
+    expect(progress[0].points[0]).toMatchObject({ reps: 10, loadKg: null, volumeKg: null })
+    expect(tagged.exercises[0].sets[0]).toMatchObject({ weightKg: 50, loadMode: 'assisted' })
   })
 })

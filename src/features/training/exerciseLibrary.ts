@@ -193,15 +193,14 @@ export function canonicalNameOf(name: string): string {
 }
 
 /**
- * 落库前的动作名归一：命中内置库就写标准名，并顺手校正 kind / muscle；
- * 库外动作原样保留。给一句话记与助手写操作共用，保证新数据从源头统一。
+ * 根据动作库补正类型与部位，保留提供的动作名称。
  */
-export function canonicalizeExercises<
+export function inferExerciseCategories<
   T extends { name: string; kind: TrainingKind; muscle: string },
 >(exercises: T[]): T[] {
   return exercises.map((exercise) => {
     const known = resolveExercise(exercise.name)
     if (!known.matched) return exercise
-    return { ...exercise, name: known.name, kind: known.kind, muscle: known.muscle }
+    return { ...exercise, kind: known.kind, muscle: known.muscle }
   })
 }

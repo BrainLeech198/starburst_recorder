@@ -13,7 +13,6 @@ import { Icon } from '@/shared/ui/icons'
 import { INPUT } from '@/shared/ui/inputStyles'
 import { formatDate } from '@/core/utils/dateKey'
 import { durationOf, formatDuration, formatVolume, summarizeDay, trainingLabel } from './trainingMath'
-import { canonicalNameOf } from './exerciseLibrary'
 
 export default function TrainingDetailDialog({
   training,
@@ -67,7 +66,7 @@ export default function TrainingDetailDialog({
         {training.exercises.map((exercise) => (
           <li key={exercise.id} className="rounded-xl border border-line bg-surface-2 p-2.5">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-sm text-fg">{canonicalNameOf(exercise.name)}</span>
+              <span className="truncate text-sm text-fg">{exercise.name}</span>
               <span className="shrink-0 text-[11px] text-muted">
                 {t(`training.muscle.${exercise.muscle}` as MessageKey)}
               </span>
@@ -77,7 +76,7 @@ export default function TrainingDetailDialog({
                 {exercise.sets.map((set, index) => (
                   <li key={index}>
                     {set.reps !== null ? `${set.reps} ${t('training.reps')}` : ''}
-                    {set.weightKg !== null ? ` × ${set.weightKg} ${t('training.weightKg')}` : ''}
+                    {set.loadMode === 'assisted' && set.weightKg !== null ? ' · ' + t('training.assistanceLabel') + ' ' + set.weightKg : set.weightKg !== null ? ` × ${set.weightKg} ${t('training.weightKg')}` : ''}
                     {set.reps === null && set.weightKg === null ? '—' : ''}
                     {set.rpe !== null ? ` @${set.rpe}` : ''}
                   </li>

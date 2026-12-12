@@ -1,4 +1,4 @@
-import type { HealthTraining, TrainingExerciseTag, TrainingSet } from '@/core/db/schema'
+import type { HealthTraining, TrainingSet } from '@/core/db/schema'
 import { exerciseIdentityOf } from './exerciseTags'
 import { externalLoadKgOf, externalVolumeOfSets } from './trainingMath'
 
@@ -28,12 +28,10 @@ function progressSignature(sets: TrainingSet[]): string | null {
 /**
  * 按标准动作汇总最近表现；负重容量只统计明确填写次数和负重的组。
  *
- * 分组键走 resolveExercise：「下拉练背」「高位下拉」算同一个动作，
- * 曲线与平台期判断才不会因写法不同而断成两条。
+ * 按记录里显示的动作名称分组。
  */
 export function exerciseProgressOf(
   trainings: HealthTraining[],
-  exerciseTags: TrainingExerciseTag[] = [],
 ): ExerciseProgress[] {
   const grouped = new Map<string, { name: string; points: ExerciseProgressPoint[] }>()
   const alive = trainings
@@ -44,8 +42,8 @@ export function exerciseProgressOf(
   for (const training of alive) {
     const names = new Map<string, { name: string; sets: TrainingSet[] }>()
     for (const exercise of training.exercises ?? []) {
-      const resolved = exerciseIdentityOf(exercise, exerciseTags)
-      if (resolved.key === 'custom:') continue
+      const resolved = exerciseIdentityOf(exercise)
+      if (resolved.key === '') continue
       const entry = names.get(resolved.key) ?? { name: resolved.name, sets: [] }
       entry.sets.push(...exercise.sets)
       names.set(resolved.key, entry)

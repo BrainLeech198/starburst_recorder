@@ -37,7 +37,6 @@ import { isMonthKey as isReviewMonthKey, monthRange } from '@/features/calendar/
 import { averageSleepMinutes, recordCountOf, scheduleProgress, summarizeMonth } from '@/features/review/reviewMath'
 import { sleepMinutes, sleepParts } from '@/features/health/sleepMath'
 import { summarizeDay, summarizeWeek, trainingLabel, weekRange } from '@/features/training/trainingMath'
-import { canonicalNameOf } from '@/features/training/exerciseLibrary'
 import { planOfProfile } from '@/features/training/trainingPlan'
 import { findSkill, type AssistantSkill } from './assistantSkills'
 import type { AssistantMemory, AssistantMemoryKind } from './assistantMemory'
@@ -1125,7 +1124,7 @@ function sleepLine(item: HealthSleep) {
 }
 
 function trainingLine(item: HealthTraining) {
-  const names = item.exercises.map((exercise) => canonicalNameOf(exercise.name)).join('、')
+  const names = item.exercises.map((exercise) => exercise.name).join('、')
   return `${item.time} ${trainingLabel(item) || item.kind}${names ? `（${names}）` : ''}${
     item.durationMin === null ? '' : `，${item.durationMin} 分钟`
   } [${item.code}]`
@@ -1259,7 +1258,13 @@ function trainingStats(from: string, to: string, data: AssistantDataSource) {
     ...items.map(
       (item) =>
         `${item.dateKey} ${item.time} [${item.code}] ${trainingLabel(item) || item.kind}，动作：${
-          item.exercises.map((exercise) => `${canonicalNameOf(exercise.name)} [ID: ${exercise.id}] (${exercise.sets.length} 组)`).join('、') || '（没记动作）'
+          item.exercises.map((exercise) => {
+            const assisted = exercise.sets.filter((set) => set.loadMode === 'assisted')
+            const details = assisted.length
+              ? `，其中辅助 ${assisted.length} 组：${assisted.map((set) => set.weightKg === null ? '重量未填' : `${set.weightKg} kg`).join(' / ')}`
+              : ''
+            return `${exercise.name} [ID: ${exercise.id}] (${exercise.sets.length} 组${details})`
+          }).join('、') || '（没记动作）'
         }`,
     ),
   ]

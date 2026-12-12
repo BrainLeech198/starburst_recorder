@@ -10,7 +10,7 @@ import { NAV_BACK_BUTTON } from '@/shared/ui/buttonStyles'
 import { emptyProfile } from './healthMath'
 import { healthProfile, measurementsBetween, saveHealthProfile, sleepsBetween, intakesBetween } from './healthRepo'
 import { trainingsBetween } from '@/features/training/trainingRepo'
-import { exerciseKeyOf } from '@/features/training/exerciseLibrary'
+import { exerciseIdentityOf } from '@/features/training/exerciseTags'
 import { weekRange } from '@/features/week/weekMath'
 
 const GOAL_TYPES: HealthGoalType[] = [
@@ -183,7 +183,7 @@ export default function GoalsPage({ embedded = false }: { embedded?: boolean } =
       for (const training of trainings) {
         if (training.deletedAt !== null) continue
         for (const exercise of training.exercises) {
-          if (exerciseKeyOf(exercise.name) !== exerciseKeyOf(goal.exerciseName)) continue
+          if (exerciseIdentityOf(exercise).key !== exerciseIdentityOf({ name: goal.exerciseName }).key) continue
           const values = exercise.sets.flatMap((set) => {
             const value = goal.type === 'strengthReps' ? set.reps : set.weightKg
             return value === null ? [] : [value]

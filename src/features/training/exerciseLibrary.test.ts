@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   COMMON_EXERCISES,
   EXERCISE_LIBRARY,
-  canonicalizeExercises,
+  inferExerciseCategories,
   exerciseKeyOf,
   findExercise,
   resolveExercise,
@@ -87,12 +87,12 @@ describe('动作名归一', () => {
     expect(exerciseKeyOf('跑步机')).toBe(exerciseKeyOf('跑步'))
   })
 
-  it('归一只改命中库的动作，校正名字与类型部位', () => {
-    const rows = canonicalizeExercises([
+  it('只补正命中动作的类型和部位', () => {
+    const rows = inferExerciseCategories([
       { name: '下拉练背', kind: 'other' as const, muscle: 'other' },
       { name: '战绳', kind: 'strength' as const, muscle: 'arms' },
     ])
-    expect(rows[0]).toMatchObject({ name: '高位下拉', kind: 'strength', muscle: 'back' })
+    expect(rows[0]).toMatchObject({ name: '下拉练背', kind: 'strength', muscle: 'back' })
     expect(rows[1]).toMatchObject({ name: '战绳', kind: 'strength', muscle: 'arms' })
   })
 })

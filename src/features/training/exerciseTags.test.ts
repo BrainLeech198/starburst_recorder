@@ -41,23 +41,18 @@ describe('个人动作标签', () => {
     expect(result.exercises.map((item) => item.tagId)).toEqual(['tag-1', 'tag-1'])
   })
 
-  it('个人标签名和已有 tagId 都指向同一身份，旧记录也能按名字接上', () => {
+  it('按保存后的名称识别动作，旧标签不会覆盖新名字', () => {
     expect(exerciseTagOf(' 跪姿卷腹 ', [customTag])).toEqual(customTag)
-    expect(exerciseIdentityOf(exercise('跪姿卷腹'), [customTag])).toEqual({
-      key: 'tag:tag-crunch',
-      name: '跪姿卷腹',
-    })
-    expect(exerciseIdentityOf(exercise('旧名字', 'tag-crunch'), [customTag])).toEqual({
-      key: 'tag:tag-crunch',
-      name: '跪姿卷腹',
-    })
+    expect(exerciseIdentityOf(exercise(' 辅助引体 ', customTag.id))).toEqual({ key: '辅助引体', name: '辅助引体' })
+    const result = tagTrainingExercises([exercise('辅助引体', customTag.id)], [customTag], () => 'tag-assisted')
+    expect(result.exercises[0]).toMatchObject({ name: '辅助引体', tagId: 'tag-assisted' })
   })
 
-  it('内置动作仍走标准动作名，不重复加入个人库', () => {
-    const result = tagTrainingExercises([exercise('下拉练背')], [], () => 'unused')
+  it('内置动作的原名不重复加入个人库', () => {
+    const result = tagTrainingExercises([exercise('高位下拉')], [], () => 'unused')
     expect(result.added).toBe(0)
     expect(result.tags).toEqual([])
-    expect(result.exercises[0]).toMatchObject({ name: '高位下拉', muscle: 'back' })
+    expect(result.exercises[0]).toMatchObject({ name: '高位下拉' })
     expect(result.exercises[0].tagId).toBeUndefined()
   })
 

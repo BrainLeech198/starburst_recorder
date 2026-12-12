@@ -2,7 +2,6 @@ import type { HealthTraining } from '@/core/db/schema'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
 import type { Locale } from '@/shared/i18n/context'
-import { canonicalNameOf } from './exerciseLibrary'
 import { externalLoadKgOf } from './trainingMath'
 
 const LOCALE_NAMES: Record<Locale, string> = {
@@ -33,7 +32,7 @@ export function buildTrainingReviewPrompt(
       type: training.kind,
       durationMin: training.durationMin,
       exercises: (training.exercises ?? []).map((exercise) => ({
-        name: canonicalNameOf(exercise.name),
+        name: exercise.name,
         muscle: exercise.muscle,
         sets: exercise.sets.map((set) => ({
           reps: set.reps,

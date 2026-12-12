@@ -52,27 +52,22 @@ describe('训练完成后比较', () => {
     expect(comparison[0].currentMaxLoadKg).toBeNull()
   })
 
-  it('历史用不同写法记录同一动作也能对比，并显示标准名', () => {
+  it('不同写法不会被自动比较', () => {
     const current = session('new', '2026-11-13', [{ reps: 10, weightKg: 50 }], null, '下拉练背')
     const comparison = compareTrainingWithHistory(current, [
       session('old', '2026-11-10', [{ reps: 8, weightKg: 45 }], null, '高位下拉'),
     ])
-    expect(comparison[0]).toMatchObject({
-      exerciseName: '高位下拉',
-      previousMaxReps: 8,
-      currentMaxReps: 10,
-    })
+    expect(comparison).toEqual([])
   })
 
-  it('同一个人动作 ID 即使名称变化也会追踪到旧记录', () => {
+  it('名称相同时能比较有标签和无标签的记录', () => {
     const tag: TrainingExerciseTag = {
       id: 'tag-crunch', name: '跪姿卷腹', kind: 'strength', muscle: 'core',
     }
-    const current = session('new', '2026-11-13', [{ reps: 12, weightKg: 10 }], null, '卷腹新写法')
+    const current = session('new', '2026-11-13', [{ reps: 12, weightKg: 10 }], null, ' 跪姿卷腹 ')
     current.exercises[0].tagId = tag.id
     const previous = session('old', '2026-11-10', [{ reps: 10, weightKg: 8 }], null, '跪姿卷腹')
-    previous.exercises[0].tagId = tag.id
-    expect(compareTrainingWithHistory(current, [previous], [tag])[0]).toMatchObject({
+    expect(compareTrainingWithHistory(current, [previous])[0]).toMatchObject({
       exerciseName: '跪姿卷腹', previousMaxReps: 10, currentMaxReps: 12,
     })
   })

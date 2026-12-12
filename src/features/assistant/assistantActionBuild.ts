@@ -20,7 +20,7 @@ import type {
 import { formatClock, isDateKey, shiftDay } from '@/core/utils/dateKey'
 import { translate } from '@/shared/i18n/context'
 import { trainingLabel } from '@/features/training/trainingMath'
-import { canonicalizeExercises } from '@/features/training/exerciseLibrary'
+import { inferExerciseCategories } from '@/features/training/exerciseLibrary'
 import { FINANCE_CATEGORIES } from '@/features/finance/financeCategories'
 import { resolveMemoryTarget, type AssistantMemory, type AssistantMemoryKind } from './assistantMemory'
 import { pickMonthlyDays, pickTags, pickYearlyDates } from '@/core/db/normalize'
@@ -542,8 +542,7 @@ function trainingExercisesArg(
       note: textArg(record, 'note'),
     })
   }
-  // 命中内置库的动作统一写标准名，助手记的与手填的才能进同一条进步曲线
-  return { ok: true, exercises: canonicalizeExercises(exercises) }
+  return { ok: true, exercises: inferExerciseCategories(exercises) }
 }
 
 /** 按短编号找训练；编号为空时退回「最近一次」 */
@@ -571,6 +570,7 @@ function buildExerciseEdits(raw: unknown, target: HealthTraining) {
     if ('name' in patch) {
       if (typeof patch.name !== 'string' || !patch.name.trim()) return null
       after.name = patch.name.trim().slice(0, 60)
+      if (after.name !== before.name) delete after.tagId
     }
     if ('sets' in patch) {
       if (!Array.isArray(patch.sets) || patch.sets.length === 0) return null

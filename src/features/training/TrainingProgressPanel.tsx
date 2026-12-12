@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { HealthTraining, TrainingExerciseTag } from '@/core/db/schema'
+import type { HealthTraining } from '@/core/db/schema'
 import { formatDate } from '@/core/utils/dateKey'
 import { useI18n } from '@/shared/i18n/context'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
@@ -9,15 +9,13 @@ const MUSCLES = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'fullBody
 
 export default function TrainingProgressPanel({
   trainings,
-  exerciseTags = [],
 }: {
   trainings: HealthTraining[]
-  exerciseTags?: TrainingExerciseTag[]
 }) {
   const { t } = useI18n()
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({})
   const [showAll, setShowAll] = useState(false)
-  const progress = exerciseProgressOf(trainings, exerciseTags)
+  const progress = exerciseProgressOf(trainings)
   const visibleProgress = showAll ? progress : progress.slice(0, 3)
   const hiddenCount = Math.max(0, progress.length - visibleProgress.length)
   const counts: Record<string, number> = {}

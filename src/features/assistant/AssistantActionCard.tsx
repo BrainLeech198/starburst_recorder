@@ -13,7 +13,6 @@ import type { AssistantData } from '@/core/db/store'
 import { formatDate } from '@/core/utils/dateKey'
 import { useI18n } from '@/shared/i18n/context'
 import { formatNum, mealTotals } from '@/features/health/healthMath'
-import { canonicalNameOf } from '@/features/training/exerciseLibrary'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 import type { AssistantMemoryKind } from './assistantMemory'
 import type { ChatActionState } from './assistantChatStore'
@@ -283,7 +282,7 @@ export default function AssistantActionCard({
                 return `${reps}${weight}`
               })
               .join('/')
-            return sets === '' ? exercise.name : `${canonicalNameOf(exercise.name)} ${sets}`
+            return sets === '' ? exercise.name : `${exercise.name} ${sets}`
           })
           .join('，')
         return `${t('training.actionAdd')} · ${date} ${action.time}${

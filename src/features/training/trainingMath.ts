@@ -7,7 +7,7 @@
 import type { HealthTraining, TrainingSet } from '@/core/db/schema'
 import { shiftDay } from '@/core/utils/dateKey'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
-import { KIND_MET, canonicalNameOf, resolveExercise } from './exerciseLibrary'
+import { KIND_MET, resolveExercise } from './exerciseLibrary'
 
 export interface DaySummary {
   sessions: number
@@ -186,7 +186,7 @@ export function trainingLabel(training: HealthTraining): string {
   const title = training.title.trim()
   if (title !== '') return title
   const first = (training.exercises ?? []).find((exercise) => exercise.name.trim() !== '')
-  return first ? canonicalNameOf(first.name) : ''
+  return first ? first.name : ''
 }
 
 /** 容量：整数部分加千位分隔，最多留一位小数 */

@@ -108,7 +108,6 @@ export default function TrainingPage() {
   const [form, setForm] = useState<{ training: HealthTraining | null; copied?: boolean } | null>(null)
 
   const profile = useLiveQuery(() => healthProfile(), [])
-  const exerciseTags = planOfProfile(profile).exerciseTags ?? []
   const dayTrainings = useLiveQuery(() => trainingOfDay(dayKey), [dayKey])
   const range = weekRange(dayKey)
   const fortnight = useLiveQuery(
@@ -220,7 +219,7 @@ export default function TrainingPage() {
   }
 
   function handleTrainingSaved(saved: HealthTraining, updated: boolean) {
-    const comparison = compareTrainingWithHistory(saved, monthTrainings ?? [], exerciseTags)[0]
+    const comparison = compareTrainingWithHistory(saved, monthTrainings ?? [])[0]
     const oldReps = comparison?.previousMaxReps
     const newReps = comparison?.currentMaxReps
     const oldLoad = comparison?.previousMaxLoadKg
@@ -509,7 +508,7 @@ export default function TrainingPage() {
       )}
 
       {!batch.active && (
-        <TrainingProgressPanel trainings={monthTrainings ?? []} exerciseTags={exerciseTags} />
+        <TrainingProgressPanel trainings={monthTrainings ?? []} />
       )}
 
       {batch.active ? (

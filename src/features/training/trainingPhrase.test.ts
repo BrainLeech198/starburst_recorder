@@ -79,12 +79,12 @@ describe('parseTrainingPhrase', () => {
     expect(result.training?.exercises[0]).toMatchObject({ kind: 'mobility', muscle: 'fullBody' })
   })
 
-  it('别名写法在落库前归一成标准动作名', () => {
+  it('保留用户使用的动作名称', () => {
     const result = parseTrainingPhrase(
       '{"exercises":[{"name":"下拉练背","kind":"strength","muscle":"back","sets":[{"reps":10,"weightKg":40}]}]}',
       today,
     )
-    expect(result.training?.exercises[0].name).toBe('高位下拉')
+    expect(result.training?.exercises[0].name).toBe('下拉练背')
   })
 
   it('库外动作保留用户原话', () => {
@@ -95,12 +95,12 @@ describe('parseTrainingPhrase', () => {
     expect(result.training?.exercises[0].name).toBe('战绳')
   })
 
-  it('AI 命中个人动作 ID 后改用库内名称和标签，忽略不认识的 ID', () => {
+  it('AI 提供的标签只有与动作名称相符时才关联', () => {
     const exerciseTags: TrainingExerciseTag[] = [{
       id: 'tag-crunch', name: '跪姿卷腹', kind: 'strength', muscle: 'core',
     }]
     const result = parseTrainingPhrase(
-      '{"exercises":[{"name":"跪姿绳索卷腹","tagId":"tag-crunch","kind":"other","muscle":"other"},{"name":"战绳","tagId":"fake-id"}]}',
+      '{"exercises":[{"name":"跪姿卷腹","tagId":"tag-crunch","kind":"other","muscle":"other"},{"name":"战绳","tagId":"fake-id"},{"name":"辅助引体","tagId":"tag-crunch"}]}',
       today,
       exerciseTags,
     )
@@ -108,5 +108,7 @@ describe('parseTrainingPhrase', () => {
       name: '跪姿卷腹', tagId: 'tag-crunch', kind: 'strength', muscle: 'core',
     })
     expect(result.training?.exercises[1].tagId).toBeUndefined()
+    expect(result.training?.exercises[2].name).toBe('辅助引体')
+    expect(result.training?.exercises[2].tagId).toBeUndefined()
   })
 })

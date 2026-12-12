@@ -30,7 +30,7 @@ import { Icon } from '@/shared/ui/icons'
 import AiDisclaimer from '@/features/ai/AiDisclaimer'
 import { FIELD, INPUT } from '@/shared/ui/inputStyles'
 import { useToast } from '@/app/providers/ToastProvider'
-import { COMMON_EXERCISES, canonicalNameOf, resolveExercise, searchExercises } from './exerciseLibrary'
+import { COMMON_EXERCISES, EXERCISE_LIBRARY, resolveExercise, searchExercises } from './exerciseLibrary'
 import { latestTraining, saveHealthTraining } from './trainingRepo'
 import { analyzeTrainingPhrase } from './trainingPhrase'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
@@ -284,7 +284,7 @@ export default function TrainingForm({
       {
         id: newId(),
         ...(personal ? { tagId: personal.id } : {}),
-        name: personal?.name ?? (known.name === '' ? trimmed : known.name),
+        name: trimmed,
         kind: personal?.kind ?? (known.matched ? known.kind : kind),
         muscle: personal?.muscle ?? (known.matched ? known.muscle : 'other'),
         sets: [blankSet()],
@@ -293,10 +293,6 @@ export default function TrainingForm({
         note: '',
       },
     ])
-    // 用户写的是别名或带修饰的说法时，告诉他最终记成哪个标准动作
-    if (!personal && known.matched && known.name !== trimmed) {
-      showToast({ message: t('training.nameCanonical', { name: known.name }) })
-    }
     setQuery('')
   }
 
@@ -350,9 +346,9 @@ export default function TrainingForm({
     const target = exercises[index]
     if (!target) return
     const last = await latestTraining()
-    const targetKey = exerciseIdentityOf(target, exerciseTags).key
+    const targetKey = exerciseIdentityOf(target).key
     const same = last?.exercises.find(
-      (exercise) => exerciseIdentityOf(exercise, exerciseTags).key === targetKey,
+      (exercise) => exerciseIdentityOf(exercise).key === targetKey,
     )
     if (!same || same.sets.length === 0) {
       showToast({ message: t('training.copyEmpty') })
@@ -412,7 +408,7 @@ export default function TrainingForm({
         updatedAt: now,
         deletedAt: null,
       }
-      const name = quickName.trim() === '' ? kindName(quickKind) : canonicalNameOf(quickName)
+      const name = quickName.trim() === '' ? kindName(quickKind) : quickName.trim()
       const quickExercise: TrainingExercise = {
         id: newId(),
         name,
@@ -448,7 +444,7 @@ export default function TrainingForm({
     const filledDrafts: TrainingExercise[] = drafts.map((item) => ({
       id: item.id || newId(),
       ...(item.tagId ? { tagId: item.tagId } : {}),
-      name: canonicalNameOf(item.name),
+      name: item.name.trim(),
       kind: item.kind,
       muscle: item.muscle,
       sets: item.sets.map(setOfDraft).filter((set) => hasSetValue(set)),
@@ -501,7 +497,7 @@ export default function TrainingForm({
     .slice(0, 8)
   const queryMatchesPersonal = exerciseTagOf(query, exerciseTags)
   const queryMatchesRecent = exerciseTagOf(query, legacyExerciseTags)
-  const queryMatchesBuiltin = resolveExercise(query).matched
+  const queryMatchesBuiltin = EXERCISE_LIBRARY.some((item) => item.name === query.trim())
   const canCreateCustom = query.trim() !== ''
     && !queryMatchesPersonal
     && !queryMatchesRecent

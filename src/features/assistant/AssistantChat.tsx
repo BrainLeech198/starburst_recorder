@@ -1778,7 +1778,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
       <div
         className={compact
           ? 'border-t border-line p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]'
-          : 'sticky bottom-0 z-10 border-t border-line/70 bg-bg/95 px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur sm:px-4 md:px-6'}
+          : 'sticky bottom-0 z-10 border-t border-line/70 bg-bg/95 px-3 pt-1 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur sm:px-4 md:px-6'}
       >
         <div className={compact ? '' : 'mx-auto w-full max-w-5xl'}>
         {/* 上下文用量：只显示服务商真的报了 token 的那种模型。
@@ -1817,7 +1817,11 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
           </div>
         )}
 
-        <div className={`mb-2 flex items-center gap-1.5 ${compact ? 'overflow-x-auto' : 'flex-wrap'}`}>
+        <div
+          className={compact
+            ? 'mb-2 flex items-center gap-1.5 overflow-x-auto'
+            : 'mb-1 flex flex-wrap items-center gap-1.5'}
+        >
           <button
             type="button"
             aria-pressed={planMode}
@@ -2143,7 +2147,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
           </div>
         </div>
         {!compact && messages.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center justify-end gap-2 text-[10px] text-muted">
+          <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-[10px] text-muted">
               <Link to="/me/agent/memory" className="transition-colors hover:text-brand">
                 {t('assistant.memoryLink', { count: loadMemories().length })}
               </Link>
@@ -2156,12 +2160,13 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
         {/* 健康口径与通用免责声明合成一组脚注：各占一行、各带一个图标时，
             看着像两条互不相干的告警。悬浮面板里只留通用那条。 */}
         {!compact ? (
-          <div className="mt-2 space-y-1 border-t border-line/60 pt-2">
-            <p className="m-0 flex items-start gap-1.5 text-[10px] leading-snug text-muted">
-              <Icon name="info" className="mt-px h-3 w-3 shrink-0" />
-              <span className="min-w-0">{t('assistant.healthNote')}</span>
+          <div className="mt-1 flex items-start gap-1.5 border-t border-line/60 pt-1 text-[10px] leading-snug text-muted">
+            <Icon name="info" className="mt-px h-3 w-3 shrink-0" />
+            <p className="m-0 min-w-0">
+              <span>{t('assistant.healthNote')}</span>
+              <span className="mx-1" aria-hidden="true">·</span>
+              <span>{t('ai.disclaimerAssistant')}</span>
             </p>
-            <AiDisclaimer kind="assistant" />
           </div>
         ) : (
           <AiDisclaimer kind="assistant" className="mt-1" />

@@ -928,7 +928,7 @@ describe('训练动作', () => {
     expect(buildAssistantAction('add_training', { exercises: [] }, trainingCtx).ok).toBe(false)
   })
 
-  it('助手记训练：别名归一成标准动作名', () => {
+  it('助手记训练：保留动作名称', () => {
     const result = buildAssistantAction(
       'add_training',
       {
@@ -940,7 +940,7 @@ describe('训练动作', () => {
     )
     expect(result.ok).toBe(true)
     if (result.ok && result.action.kind === 'training') {
-      expect(result.action.exercises[0].name).toBe('高位下拉')
+      expect(result.action.exercises[0].name).toBe('下拉练背')
     }
   })
 
@@ -955,10 +955,16 @@ describe('训练动作', () => {
     const ctx = { ...trainingCtx, data: { ...trainingCtx.data, trainings: [{ ...target, exercises: [first, neighbor] }] } }
     const patch = { id: first.id, name: '上斜卧推', sets: [{ index: 1, weightKg: 55, rpe: null }] }
     const build = (exercisePatches: unknown) => buildAssistantAction('update_training', { code: target.code, exercisePatches, note: 'updated' }, ctx)
-    expect(build([patch])).toMatchObject({ ok: true, action: {
+    const { tagId: oldTagId, ...renamed } = first
+    expect(oldTagId).toBe('original')
+    const result = build([patch])
+    expect(result).toMatchObject({ ok: true, action: {
       expectedTraining: { id: target.id, exercises: [first, neighbor] },
-      exerciseEdits: [{ before: first, after: { ...first, name: '上斜卧推', sets: [{ ...first.sets[0], weightKg: 55, rpe: null }] } }],
+      exerciseEdits: [{ before: first, after: { ...renamed, name: '上斜卧推', sets: [{ ...first.sets[0], weightKg: 55, rpe: null }] } }],
     } })
+    if (result.ok && result.action.kind === 'trainingEdit') {
+      expect(result.action.exerciseEdits?.[0].after.tagId).toBeUndefined()
+    }
     expect(build([patch, { ...patch, id: 'unknown' }]).ok).toBe(false)
     expect(build([patch, patch]).ok).toBe(false)
     expect(build([{ ...patch, sets: [{ index: 2, weightKg: 55 }] }]).ok).toBe(false)

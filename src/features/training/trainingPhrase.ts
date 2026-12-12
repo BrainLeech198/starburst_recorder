@@ -11,7 +11,7 @@ import { translate } from '@/shared/i18n/context'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
-import { canonicalizeExercises } from './exerciseLibrary'
+import { inferExerciseCategories } from './exerciseLibrary'
 import { exerciseTagOf } from './exerciseTags'
 
 export interface PhraseResult {
@@ -92,11 +92,10 @@ export function parseTrainingPhrase(
     const suggested = exercise.tagId
       ? exerciseTags.find((tag) => tag.id === exercise.tagId)
       : undefined
-    const matched = suggested ?? exerciseTagOf(exercise.name, exerciseTags)
+    const matched = suggested?.name.trim() === exercise.name ? suggested : exerciseTagOf(exercise.name, exerciseTags)
     if (matched) {
       return {
         ...exercise,
-        name: matched.name,
         kind: matched.kind,
         muscle: matched.muscle,
         tagId: matched.id,
@@ -104,7 +103,7 @@ export function parseTrainingPhrase(
     }
     const withoutTag = { ...exercise }
     delete withoutTag.tagId
-    return canonicalizeExercises([withoutTag])[0]
+    return inferExerciseCategories([withoutTag])[0]
   })
   if (exercises.length === 0) return { ok: false, errorKey: 'training.phraseEmpty' }
 
