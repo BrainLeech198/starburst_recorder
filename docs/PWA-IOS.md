@@ -538,3 +538,5 @@ Web Push 只覆盖网页版 / PWA。**安卓与 Windows 安装包的用户收不
 - **2026-12-11 v0.26.5**：标签 `v0.26.5`（发布提交 `2bdd33f`）部署到生产 Pages，地址 `https://bd7f9a5c.starburst-recorder.pages.dev`，部署 ID `bd7f9a5c-e079-4bb8-92a0-9ed47033ff3a`，构建号 `mxijdjzq`；正式域名线上验收 10/10、本地 PWA 探针 20/20。Service Worker 已激活并接管页面，推送令牌检查、`/health` 与测试订阅清理均通过。Wrangler 4.161.0。
 
 - **2026-12-11 v0.26.4**：标签 `v0.26.4`（发布提交 `692d433`）部署到生产 Pages，地址 `https://8aeab718.starburst-recorder.pages.dev`，部署 ID `8aeab718-0128-44cb-b2d8-9e563d785ead`，构建号 `mxihzqv0`；正式域名线上验收 10/10、本地 PWA 探针 20/20。Service Worker 已激活并接管页面，推送令牌检查、`/health` 与测试订阅清理均通过。Wrangler 4.161.0。
+
+- **2026-12-12 v0.27.0**：标签 `v0.27.0`（发布提交 `2aa1439`）部署到生产 Pages，地址 `https://e9e12034.starburst-recorder.pages.dev`，部署 ID `e9e12034-4edb-4e78-b15c-9a60544b0042`，构建号 `mxjv8yck`；正式域名线上验收 10/10、本地 PWA 探针 20/20。Service Worker 已激活并接管页面，推送令牌检查、`/health` 与测试订阅清理均通过。首次部署漏带 `.env.local`（推送令牌），线上验收发现入口 bundle 不含令牌后补齐并重新出包、重新部署。本机 8206 / 9339 / 9340 端口被 Windows 排除端口段占用（监听 EACCES），探针与线上验收改用 18206 / 19339 / 19340 的临时副本运行，脚本本体未改。Wrangler 4.161.0。
