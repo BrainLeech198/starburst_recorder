@@ -46,3 +46,6 @@ Thumbs.db
 logs/
 *.log
 npm-debug.log*
+.claude/
+.playwright-cli/
+.workbuddy/
