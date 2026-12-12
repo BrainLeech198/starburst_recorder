@@ -1,3 +1,23 @@
+## 1.0.0 · 2026-12-13
+
+The full-page assistant uses less space for its controls, leaving more room for the conversation. Common actions remain available, and the health and AI notices now share one compact note. The floating assistant is unchanged.
+
+### Improved
+
+- **A more compact full-page assistant footer** — reduced bottom padding and mode-row spacing, and combined the health and AI notices. Plan mode, reasoning, attachments, record references, skills and send controls remain available.
+
+- **Exercise names follow saved records** — tags, history comparisons, training trends and the assistant use the name shown in the saved record.
+- **Cloud service preparation begins** — the roadmap covers the private server, email authentication and restoring data across devices. Cloud sync is still unavailable and records remain on your device.
+
+### Back up before upgrading on Android
+
+Android 1.0.0 is planned to use a new signing key. The replacement cannot be installed over the existing app with the same package name. Keep your existing app and wait for migration instructions. In Me → Settings → Data and backup, select Export data…, keep every section selected, and save a copy of the ZIP outside the app. Keep the encryption passphrase and verify that the backup can be restored in a separate installation before uninstalling.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-1.0.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0-setup.exe)
+- Android 10+: [starburst-recorder-1.0.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0.apk)
+
 ## 0.27.0 · 2026-12-12
 
 The assistant can now correct records you already saved: move them to another day, check in a schedule occurrence, link a meal, add chat photos, tag foods, or change a single training exercise — and undo any of it.

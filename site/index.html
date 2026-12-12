@@ -67,7 +67,7 @@
           <p class="announcement__eyebrow" data-i18n="announcement.eyebrow">重要公告 · 2026-12-13</p>
           <h2 id="announcement-title" data-i18n="announcement.title">Android 后续更新与数据备份说明</h2>
           <p class="announcement__lead" data-i18n="announcement.status">
-            当前 Android 正式版为 0.27.0，现有安装可以继续使用。发布签名密钥目前未找到，0.27.1 尚未发布 Android 安装包。我们正在继续查找原密钥；如果无法恢复，后续可能改用新签名。Android 不允许新证书直接覆盖旧证书安装的同包名应用，因此届时可能需要卸载旧版再安装新包。方案尚未最终确定，请不要现在卸载或重装。
+            Android 1.0.0 使用新签名，同包名旧版无法覆盖更新。请先导出完整 ZIP，在另一安装环境确认可恢复，再卸载旧版并安装 1.0.0。
           </p>
           <p class="announcement__warning" data-i18n="announcement.warning">
             Android 卸载会删除应用专属数据。若后续确需卸载，务必先按下面步骤导出完整备份，并把备份文件保存到手机应用目录之外；没有确认文件可用前不要卸载。
@@ -86,7 +86,7 @@
             <li data-i18n="announcement.restore3">等待导入报告完成，检查日记、健康、收支、训练、助手对话及设置等重要内容，并确认 AI 模型配置需要的密钥已恢复。确认数据正常前，请保留 ZIP 原件和旧安装中的数据，不要清理备份。</li>
           </ol>
           <p class="announcement__footer" data-i18n="announcement.footer">
-            我们会在原签名密钥查找结果和后续安装方案确认后更新本公告。请只从本官网或项目正式 Release 获取安装包；目前无需卸载现有应用。
+            请只从官网或项目正式 Release 获取安装包。备份未验证可恢复时，请继续保留旧版。
           </p>
         </div>
       </section>
@@ -375,7 +375,7 @@
             <p class="kicker" data-i18n="download.kicker">下载</p>
             <h2 data-i18n="download.title">拿一份回去用</h2>
             <p class="section-head__desc" data-i18n="download.desc">
-              0.27.0 仍是早期版本，升级前请先导出备份。云同步暂未开放，记录仍保存在本机。0.13.1 之前的备份可能含明文模型名称和 API Key；若旧备份曾外传或存到云端、邮件，请撤销旧 Key 并重新生成。
+              升级前请先导出备份。云同步暂未开放，记录仍保存在本机。0.13.1 之前的备份可能含明文模型名称和 API Key；若旧备份曾外传或存到云端、邮件，请撤销旧 Key 并重新生成。
             </p>
           </header>
 
@@ -403,14 +403,14 @@
               <div class="download__links">
                 <a
                   class="btn btn--primary btn--sm"
-                  href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.27.0/starburst-recorder-0.27.0-setup.exe"
+                  href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0-setup.exe"
                   target="_blank"
                   rel="noreferrer noopener"
                   >Gitee</a
                 >
                 <a
                   class="btn btn--ghost btn--sm"
-                  href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.27.0/starburst-recorder-0.27.0-setup.exe"
+                  href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0-setup.exe"
                   target="_blank"
                   rel="noreferrer noopener"
                   >GitHub</a
@@ -429,14 +429,14 @@
               <div class="download__links">
                 <a
                   class="btn btn--primary btn--sm"
-                  href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.27.0/starburst-recorder-0.27.0.apk"
+                  href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0.apk"
                   target="_blank"
                   rel="noreferrer noopener"
                   >Gitee</a
                 >
                 <a
                   class="btn btn--ghost btn--sm"
-                  href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.27.0/starburst-recorder-0.27.0.apk"
+                  href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0.apk"
                   target="_blank"
                   rel="noreferrer noopener"
                   >GitHub</a
@@ -462,7 +462,7 @@
         <p>
           <span data-i18n="app.name">星芒记录者</span>
           <span class="footer__dot" aria-hidden="true">·</span>
-          <span data-i18n="footer.version">版本 0.27.0</span>
+          <span data-i18n="footer.version">版本 1.0.0</span>
         </p>
         <p data-i18n="footer.tagline">核心记录保存在本机，AI 与网页推送按需连接</p>
         <p><a href="admin/" data-i18n="footer.admin">管理员入口</a></p>

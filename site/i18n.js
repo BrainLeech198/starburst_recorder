@@ -45,7 +45,7 @@ window.SITE_I18N = {
     'hero.eyebrow': '本地优先 · 内置 AI',
     'announcement.eyebrow': '重要公告 · 2026-12-13',
     'announcement.title': 'Android 后续更新与数据备份说明',
-    'announcement.status': '当前 Android 正式版为 0.27.0，现有安装可以继续使用。发布签名密钥目前未找到，0.27.1 尚未发布 Android 安装包。我们正在继续查找原密钥；如果无法恢复，后续可能改用新签名。Android 不允许新证书直接覆盖旧证书安装的同包名应用，因此届时可能需要卸载旧版再安装新包。方案尚未最终确定，请不要现在卸载或重装。',
+    'announcement.status': 'Android 1.0.0 使用新签名，同包名旧版无法覆盖更新。请先导出完整 ZIP，在另一安装环境确认可恢复，再卸载旧版并安装 1.0.0。',
     'announcement.warning': 'Android 卸载会删除应用专属数据。若后续确需卸载，务必先按下面步骤导出完整备份，并把备份文件保存到手机应用目录之外；没有确认文件可用前不要卸载。',
     'announcement.exportTitle': '卸载前：导出完整备份',
     'announcement.step1': '打开星芒记录者，进入「我的」→「数据与备份」。',
@@ -56,7 +56,7 @@ window.SITE_I18N = {
     'announcement.restore1': '安装新包并首次打开后，进入「我的」→「数据与备份」，点击「导入」，选择刚才保存的 ZIP 文件。',
     'announcement.restore2': '选择备份中的全部分区；若系统询问导入方式，优先选「融合 / 合并」，不要选会清空当前数据的「替换」。输入导出时设置的口令以解锁加密分区。',
     'announcement.restore3': '等待导入报告完成，检查日记、健康、收支、训练、助手对话及设置等重要内容，并确认 AI 模型配置需要的密钥已恢复。确认数据正常前，请保留 ZIP 原件和旧安装中的数据，不要清理备份。',
-    'announcement.footer': '我们会在原签名密钥查找结果和后续安装方案确认后更新本公告。请只从本官网或项目正式 Release 获取安装包；目前无需卸载现有应用。',
+    'announcement.footer': '请只从官网或项目正式 Release 获取安装包。备份未验证可恢复时，请继续保留旧版。',
     'hero.sub':
       '随手记下今天，AI 帮你整理成完整的日记；也可以直接问助手，让它查记录、记账、写随记或记睡眠。核心记录保存在本机；AI 按需发送到你配置的服务，网页离线提醒只同步时间和类别。Windows 和 Android 用的是同一份代码。',
     'hero.cta': '打开网页版',
@@ -143,7 +143,7 @@ window.SITE_I18N = {
 
     'download.kicker': '下载',
     'download.title': '拿一份回去用',
-    'download.desc': '0.26.0 仍是早期版本，升级前请先导出备份。局域网同步仍在验收，不能作为唯一备份；官方云同步尚未开放。0.13.1 之前的备份可能含明文模型名称和 API Key；若旧备份曾外传或存到云端、邮件，请撤销旧 Key 并重新生成。',
+    'download.desc': '升级前请先导出备份。局域网同步仍在验收，不能作为唯一备份；官方云同步尚未开放。0.13.1 之前的备份可能含明文模型名称和 API Key；若旧备份曾外传或存到云端、邮件，请撤销旧 Key 并重新生成。',
     'download.web': '网页版',
     'download.webMeta': '浏览器直接使用 · 支持安装为 PWA',
     'download.webDesc': '无需下载安装，打开即可使用；也可以添加到主屏幕，像应用一样启动。',
@@ -161,7 +161,7 @@ window.SITE_I18N = {
     'changelog.back': '← 回到下载',
     'download.historyLink': '历史版本与更新日志，每版都附下载 →',
 
-    'footer.version': '版本 0.26.0',
+    'footer.version': '版本 1.0.0',
     'footer.tagline': '核心记录保存在本机，AI 与网页推送按需连接',
     'footer.admin': '管理员入口',
   },
@@ -208,7 +208,7 @@ window.SITE_I18N = {
     'hero.eyebrow': 'Local-first · AI inside',
     'announcement.eyebrow': 'Important notice · 2026-12-13',
     'announcement.title': 'Android update and data backup notice',
-    'announcement.status': 'The latest official Android release is 0.27.0, and your current installation can keep working. The release signing key is currently missing, so version 0.27.1 has no Android package. We are still looking for the original key. If it cannot be recovered, a future build may use a new signing key. Android will not let a differently signed package overwrite the existing app with the same package name, so uninstalling the old app before installing a replacement may be necessary. The plan is not final. Do not uninstall or reinstall now.',
+    'announcement.status': 'Android 1.0.0 uses a new signing key and cannot overwrite the previous installation. Export a complete ZIP backup and verify restoration in a separate installation before uninstalling the old app and installing 1.0.0.',
     'announcement.warning': 'Uninstalling an Android app removes its app-specific data. If uninstalling becomes necessary, first export a complete backup using the steps below and save it outside the app folder. Do not uninstall until you have confirmed the backup file is usable.',
     'announcement.exportTitle': 'Before uninstalling: export a full backup',
     'announcement.step1': 'Open Starburst Recorder and go to “Me” → “Data and backup”.',
@@ -219,7 +219,7 @@ window.SITE_I18N = {
     'announcement.restore1': 'After installing and opening the new package, go to “Me” → “Data and backup”, tap “Import”, and select the saved ZIP file.',
     'announcement.restore2': 'Select every backup section. If asked how to import, prefer “Merge”; do not choose “Replace”, which can clear current data. Enter the passphrase used during export to unlock encrypted sections.',
     'announcement.restore3': 'Wait for the import report, then check important diary, health, spending, training, assistant chat and preference data. Confirm any required AI model keys were restored. Keep the original ZIP and old installation data until everything is verified; do not clean up the backup.',
-    'announcement.footer': 'We will update this notice after the original key search and replacement plan are confirmed. Download packages only from this website or an official project release. You do not need to uninstall your current app now.',
+    'announcement.footer': 'Download packages from this website or an official project release. Keep the old app installed until you have verified that the backup can be restored.',
     'hero.sub':
       'Jot down today and let AI shape it into a finished entry — or ask the assistant to look things up, log spending, write a note or record your sleep. Core records stay on this device; AI goes to the service you configure, and web push syncs only reminder times and categories. Windows and Android run the same code.',
     'hero.cta': 'Open web app',
@@ -308,7 +308,7 @@ window.SITE_I18N = {
     'download.kicker': 'Download',
     'download.title': 'Take a copy home',
     'download.desc':
-      '0.26.0 is still an early build. Export a backup before upgrading. LAN sync is still being validated and should not be your only backup; official cloud sync is not available yet. Backups exported before 0.13.1 may contain model names and API keys in plain text; if you shared one or stored it in cloud storage or email, revoke old keys and generate fresh ones.',
+      'Export a backup before upgrading. LAN sync is still being validated and should not be your only backup; official cloud sync is not available yet. Backups exported before 0.13.1 may contain model names and API keys in plain text; if you shared one or stored it in cloud storage or email, revoke old keys and generate fresh ones.',
     'download.web': 'Web app',
     'download.webMeta': 'Use in your browser · Installable as a PWA',
     'download.webDesc': 'No download needed. Open it in your browser, or add it to your home screen like an app.',
@@ -328,7 +328,7 @@ window.SITE_I18N = {
     'changelog.back': '← Back to downloads',
     'download.historyLink': 'Previous versions and changelog, each with downloads →',
 
-    'footer.version': 'Version 0.26.0',
+    'footer.version': 'Version 1.0.0',
     'footer.tagline': 'Core records stay local; AI and web push connect when you choose',
     'footer.admin': 'Admin',
   },

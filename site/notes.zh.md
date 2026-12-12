@@ -1,5 +1,25 @@
 本地优先的个人记录工具，内置 AI：记录默认保存在本机，无需注册；云同步尚未开放。AI 使用你自己准备的模型和 Key。
 
+## 1.0.0 · 2026-12-13
+
+AI 助手完整页面的底部操作区更紧凑，让对话内容能多显示一些。常用操作仍可直接使用，健康提示与 AI 说明合并成一条脚注；悬浮助手布局不变。
+
+### 改进
+
+- **收紧完整页助手底栏**：减少底部留白与模式栏间距，合并健康提示和 AI 说明；计划、深度思考、附件、引用、技能和发送入口均保留。
+
+- **训练动作按保存的名称识别**：动作标签、历史对比和训练趋势使用记录中显示的名称，助手也按这个名称显示训练动作。
+- **云服务进入准备阶段**：更新私有服务器、邮箱认证和双端恢复的实施计划。云同步暂未开放，记录仍保存在本机。
+
+### Android 升级前请备份
+
+1.0.0 计划使用新的 Android 签名，同包名的新包无法覆盖原版。请保留旧应用，等待迁移通知。提前在「我的 → 设置 → 数据与备份」选择「导出数据…」，勾选全部分区，把 ZIP 保存到应用目录之外并另存一份。保管加密口令，并在另一安装环境确认能恢复后，再安排卸载。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-1.0.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0-setup.exe)
+- Android 10 以上：[starburst-recorder-1.0.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0.apk)（正式签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.0/starburst-recorder-1.0.0.apk)
+
 ## 0.27.0 · 2026-12-12
 
 助手现在可以直接帮你修正已经录入的记录：改日期、补打卡、关联套餐、追加照片、按标签整理食物，训练也能只改其中一个动作，改错了还能撤销。
