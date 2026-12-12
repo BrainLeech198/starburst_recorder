@@ -10,6 +10,7 @@ const {
   protocol,
   net,
   shell,
+  dialog,
   Tray,
   Menu,
   screen,
@@ -17,6 +18,7 @@ const {
   safeStorage,
 } = require('electron')
 const path = require('node:path')
+const nodeCrypto = require('node:crypto')
 const nodeUrl = require('node:url')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -24,6 +26,7 @@ const { Readable } = require('node:stream')
 const { createDatabase } = require('./database.cjs')
 const { createCloudCredentialStore } = require('./cloudCredentialStore.cjs')
 const { LocalSyncServerManager, resolveWorkerRuntimePaths } = require('./localSyncServer/serverManager.cjs')
+const { createLocalSyncClientTransport } = require('./localSyncServer/clientTransport.cjs')
 const { isAllowedDownloadUrl, isInstallerName, resolveInstallerPath, INSTALLER_OR_PARTIAL } = require('./updateGuards.cjs')
 const log = require('./log.cjs')
 
@@ -613,6 +616,58 @@ function getDatabase() {
 }
 
 let localSyncServerManager = null
+let localSyncClientTransport = null
+function getLocalSyncClientTransport() {
+  if (!localSyncClientTransport) {
+    localSyncClientTransport = createLocalSyncClientTransport({
+      userDataPath: app.getPath('userData'),
+      safeStorage,
+      dialog,
+      getWindow: () => mainWindow,
+      platform: process.platform,
+    })
+  }
+  return localSyncClientTransport
+}
+
+ipcMain.handle('local-sync-client:pick-root-certificate', async (event, origin, title) => {
+  requireTrustedLocalSyncSender(event)
+  if (typeof title !== 'string' || title.length > 120) throw new Error('LOCAL_SYNC_DIALOG_TITLE_INVALID')
+  return getLocalSyncClientTransport().selectRootCertificate(origin, title)
+})
+ipcMain.handle('local-sync-client:trust-root-certificate', (event, options) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncClientTransport().trustRootCertificate(options)
+})
+ipcMain.handle('local-sync-client:get-trusted-root', (event, origin) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncClientTransport().getTrustedRoot(origin)
+})
+ipcMain.handle('local-sync-client:clear-trusted-root', (event, origin) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncClientTransport().clearTrustedRoot(origin)
+})
+ipcMain.handle('local-sync-client:open-request', (event, options) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncClientTransport().openRequest(options)
+})
+ipcMain.handle('local-sync-client:write-request-chunk', (event, options) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncClientTransport().writeRequestChunk(options)
+})
+ipcMain.handle('local-sync-client:finish-request', (event, options) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncClientTransport().finishRequest(options)
+})
+ipcMain.handle('local-sync-client:read-response-chunk', (event, options) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncClientTransport().readResponseChunk(options)
+})
+ipcMain.handle('local-sync-client:cancel-request', (event, options) => {
+  requireTrustedLocalSyncSender(event)
+  return getLocalSyncClientTransport().cancelRequest(options)
+})
+
 function getLocalSyncServerManager() {
   if (!localSyncServerManager) {
     const appPath = app.getAppPath()
@@ -715,8 +770,21 @@ ipcMain.handle('local-sync-server:open-data-directory', async (event) => {
 ipcMain.handle('local-sync-server:open-trust-certificate', async (event) => {
   requireTrustedLocalSyncSender(event)
   const status = await getLocalSyncServerManager().getStatus()
-  if (!status.trustCertificatePath) return false
-  return (await shell.openPath(status.trustCertificatePath)) === ''
+  if (!status.trustCertificatePath || !fs.existsSync(status.trustCertificatePath)) return false
+  shell.showItemInFolder(status.trustCertificatePath)
+  return true
+})
+ipcMain.handle('local-sync-server:read-trust-certificate', async (event) => {
+  requireTrustedLocalSyncSender(event)
+  const status = await getLocalSyncServerManager().getStatus()
+  if (!status.running || !status.trustCertificatePath) return null
+  const certificate = await fs.promises.readFile(status.trustCertificatePath)
+  if (certificate.byteLength > 24 * 1024) return null
+  const parsed = require('./localSyncServer/clientTransport.cjs').parseRootCertificate(certificate)
+  if (parsed.fingerprint !== status.certificateFingerprint) return null
+  // DER keeps the trust QR compact; Android and Windows both parse X.509 DER directly.
+  const derCertificate = new nodeCrypto.X509Certificate(certificate).raw
+  return { certificateBase64: derCertificate.toString('base64'), fingerprint: parsed.fingerprint }
 })
 
 /**

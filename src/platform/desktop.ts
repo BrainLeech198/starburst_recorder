@@ -79,6 +79,7 @@ export interface LocalSyncServerStatus {
   port: number
   addresses: string[]
   urls: string[]
+  networkAdapters: Array<{ address: string; name: string; recommended: boolean }>
   certificateFingerprint: string | null
   serverCertificateFingerprint: string | null
   trustCertificatePath: string | null
@@ -161,6 +162,42 @@ export interface DesktopBridge {
     createPairingCode: () => Promise<LocalSyncPairingCode>
     openDataDirectory: () => Promise<boolean>
     openTrustCertificate: () => Promise<boolean>
+    readTrustCertificate: () => Promise<{ certificateBase64: string; fingerprint: string } | null>
+  }
+  /** Origin-scoped LAN client trust and HTTPS transport; every request is revalidated in main. */
+  localSyncClient: {
+    pickRootCertificate: (origin: string, title: string) => Promise<{
+      canceled: boolean
+      certificateBase64?: string
+      fingerprint?: string
+    }>
+    trustRootCertificate: (options: {
+      origin: string
+      certificateBase64: string
+      expectedFingerprint: string
+      fingerprintConfirmed: boolean
+    }) => Promise<{ fingerprint: string }>
+    getTrustedRoot: (origin: string) => Promise<{ trusted: boolean; fingerprint?: string }>
+    clearTrustedRoot: (origin: string) => Promise<void>
+    openRequest: (options: {
+      requestId: string
+      origin: string
+      url: string
+      method: string
+      headers: Record<string, string>
+      bodyLength: number
+    }) => Promise<void>
+    writeRequestChunk: (options: { requestId: string; chunkBase64: string }) => Promise<void>
+    finishRequest: (options: { requestId: string }) => Promise<{
+      status: number
+      headers: Record<string, string>
+      hasBody: boolean
+    }>
+    readResponseChunk: (options: { requestId: string; maxBytes: number }) => Promise<{
+      done: boolean
+      chunkBase64: string
+    }>
+    cancelRequest: (options: { requestId: string }) => Promise<void>
   }
   /** 用系统浏览器打开 https 链接 */
   openExternal: (url: string) => Promise<boolean>

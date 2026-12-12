@@ -6,6 +6,7 @@
  * 保证两种后端写出来的数据形状完全一致。
  */
 import { desktopBridge } from '@/platform/desktop'
+import { translate } from '@/shared/i18n/context'
 import { formatClock } from '@/core/utils/dateKey'
 import { newCode, newId } from '@/core/utils/id'
 import { cleanTags } from './normalize'
@@ -20,7 +21,6 @@ import type {
   HealthMeasurement,
   HealthProfile,
   HealthSleep,
-  HealthTraining,
   ScheduleItem,
 } from './schema'
 import type { DiaryStore } from './store'
@@ -54,8 +54,8 @@ export const sqliteStore: DiaryStore = {
     return entry
   },
 
-  updateContent: async (id, content, images) => {
-    await call('updateContent', id, content, images)
+  updateContent: async (id, content, images, dateKey) => {
+    await call('updateContent', id, content, images, dateKey)
   },
   pendingCloudChanges: (limit) => call('pendingCloudChanges', limit),
   pendingCloudEntryChanges: (limit) => call('pendingCloudEntryChanges', limit),
@@ -189,9 +189,10 @@ export const sqliteStore: DiaryStore = {
 
   // ─────────── 健康 ───────────
   healthProfile: () => call('healthProfile'),
-  saveHealthProfile: async (profile) => {
-    const next: HealthProfile = { ...profile, id: 'me', updatedAt: Date.now() }
-    await call('saveHealthProfile', next)
+  saveHealthProfile: async (profile, expectedUpdatedAt) => {
+    const next: HealthProfile = { ...profile, id: 'me', updatedAt: Math.max(Date.now(), (expectedUpdatedAt ?? 0) + 1) }
+    const saved = await call('saveHealthProfile', next, expectedUpdatedAt)
+    if (!saved) throw new Error(translate('assistant.dateMove.stale'))
     return next
   },
   deleteHealthProfile: () => call('deleteHealthProfile'),
@@ -274,9 +275,10 @@ export const sqliteStore: DiaryStore = {
   purgeTrashedFinance: () => call('purgeTrashedFinance'),
   intakeDays: () => call('intakeDays'),
   addIntake: (intake) => call('insertIntake', intake),
-  saveIntake: async (intake) => {
-    const next: HealthIntake = { ...intake, updatedAt: Date.now() }
-    await call('insertIntake', next)
+  saveIntake: async (intake, expectedUpdatedAt) => {
+    const next: HealthIntake = { ...intake, updatedAt: Math.max(Date.now(), (expectedUpdatedAt ?? 0) + 1) }
+    if (expectedUpdatedAt === undefined) await call('insertIntake', next)
+    else await call('insertIntake', next, expectedUpdatedAt)
     return next
   },
   removeIntake: async (id) => {
@@ -297,9 +299,14 @@ export const sqliteStore: DiaryStore = {
   sleepOfDay: (dateKey) => call('sleepOfDay', dateKey),
   sleepsBetween: (from, to) => call('sleepsBetween', from, to),
   sleepDays: () => call('sleepDays'),
-  saveHealthSleep: async (sleep) => {
-    const next: HealthSleep = { ...sleep, updatedAt: Date.now() }
-    await call('saveHealthSleep', next)
+  saveHealthSleep: async (sleep, expected) => {
+    const next: HealthSleep = { ...sleep, updatedAt: Math.max(Date.now(), (expected?.updatedAt ?? 0) + 1) }
+    const saved = await call('saveHealthSleep', next, expected)
+    if (!saved) {
+      const target = await call<HealthSleep | undefined>('sleepOfDay', sleep.dateKey)
+      if (target && target.id !== sleep.id) throw new Error(translate('assistant.dateMove.sleepOccupied', { date: sleep.dateKey }))
+      throw new Error(translate('assistant.dateMove.stale'))
+    }
     return next
   },
   removeHealthSleep: async (id) => {
@@ -327,11 +334,7 @@ export const sqliteStore: DiaryStore = {
   trainingsBetween: (from, to) => call('trainingsBetween', from, to),
   trainingDays: () => call('trainingDays'),
   latestTraining: () => call('latestTraining'),
-  saveHealthTraining: async (training) => {
-    const next: HealthTraining = { ...training, updatedAt: Date.now() }
-    await call('saveHealthTraining', next)
-    return next
-  },
+  saveHealthTraining: (training, expectedUpdatedAt) => call('saveHealthTraining', training, expectedUpdatedAt),
   removeHealthTraining: async (id) => {
     await call('removeHealthTraining', id)
   },
@@ -349,10 +352,10 @@ export const sqliteStore: DiaryStore = {
   // ─────────── 日程 / 定期任务 ───────────
   schedules: () => call('schedules'),
   trashedSchedules: () => call('trashedSchedules'),
-  saveSchedule: async (item) => {
+  saveSchedule: async (item, expectedUpdatedAt) => {
     const next: ScheduleItem = { ...item, updatedAt: Date.now() }
-    await call('saveSchedule', next)
-    return next
+    const updatedAt = await call<number>('saveSchedule', next, expectedUpdatedAt)
+    return { ...next, updatedAt }
   },
   removeSchedule: async (id) => {
     await call('removeSchedule', id)

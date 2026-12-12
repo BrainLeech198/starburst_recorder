@@ -9,6 +9,7 @@ const {
   allowedHosts,
   createWorkerRequestHandler,
   listLanIpv4Addresses,
+  listLanIpv4NetworkAdapters,
   startLocalSyncListeners,
 } = require('./httpServer.cjs')
 
@@ -42,6 +43,19 @@ describe('local sync HTTPS listener boundaries', () => {
       loopback: [{ family: 4, address: '127.0.0.1', internal: true }],
       public: [{ family: 4, address: '8.8.8.8', internal: false }],
     })).toEqual(['10.8.0.2', '192.168.1.7'])
+  })
+
+  it('labels adapters and recommends Wi-Fi before virtual network adapters', () => {
+    const adapters = listLanIpv4NetworkAdapters({
+      'VMware Network Adapter': [{ family: 'IPv4', address: '192.168.200.1', internal: false }],
+      Ethernet: [{ family: 'IPv4', address: '192.168.1.9', internal: false }],
+      WLAN: [{ family: 'IPv4', address: '192.168.1.7', internal: false }],
+    })
+    expect(adapters).toEqual([
+      { address: '192.168.1.7', name: 'WLAN', recommended: true },
+      { address: '192.168.1.9', name: 'Ethernet', recommended: false },
+      { address: '192.168.200.1', name: 'VMware Network Adapter', recommended: false },
+    ])
   })
 
   it('forwards a request only when Host exactly matches a bound private address', async () => {

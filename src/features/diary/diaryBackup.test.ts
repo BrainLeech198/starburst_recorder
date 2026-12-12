@@ -543,7 +543,12 @@ describe('备份读写的兼容口径', () => {
             name: '卧推',
             kind: 'strength',
             muscle: 'chest',
-            sets: [{ reps: 8, weightKg: 60, durationSec: null, restSec: 90, rpe: 8 }],
+            sets: [
+              { reps: 8, weightKg: 60, durationSec: null, restSec: 90, rpe: 8 },
+              { reps: 10, weightKg: 50, durationSec: null, restSec: null, rpe: null, loadMode: 'assisted' },
+              { reps: 10, weightKg: null, durationSec: null, restSec: null, rpe: null, loadMode: 'bodyweight' },
+              { reps: 5, weightKg: 10, durationSec: null, restSec: null, rpe: null, loadMode: 'weighted' },
+            ],
             durationMin: null,
             distanceKm: null,
             note: '',
@@ -574,9 +579,7 @@ describe('备份读写的兼容口径', () => {
     expect(read.payload.trainings).toHaveLength(1)
     expect(read.payload.trainings[0].title).toBe('推日')
     expect(read.payload.trainings[0].kcalBurned).toBe(320)
-    expect(read.payload.trainings[0].exercises[0].sets).toEqual([
-      { reps: 8, weightKg: 60, durationSec: null, restSec: 90, rpe: 8 },
-    ])
+    expect(read.payload.trainings[0].exercises[0].sets).toEqual(payload.trainings[0].exercises[0].sets)
     expect(read.payload.trainings[0].exercises[0].tagId).toBe('tag-battle-rope')
 
     const legacyRaw = JSON.parse(buildBackup(payload).content) as {

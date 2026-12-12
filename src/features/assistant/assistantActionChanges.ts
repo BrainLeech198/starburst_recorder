@@ -1,10 +1,12 @@
 import type { AssistantDataSource } from '@/core/db/store'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
-import { findMemoryByText, type AssistantMemory } from './assistantMemory'
+import { resolveMemoryTarget, type AssistantMemory } from './assistantMemory'
 import type { AssistantAction } from './assistantActionBuild'
+import { translate } from '@/shared/i18n/context'
 
 export interface AssistantActionChange {
   field: MessageKey
+  context?: string
   before: string
   after: string
 }
@@ -23,10 +25,13 @@ export function buildAssistantActionChanges(
   memories: AssistantMemory[] = [],
 ): AssistantActionChange[] {
   const changes: AssistantActionChange[] = []
-  const add = (field: MessageKey, before: unknown, after: unknown) => {
+  const add = (field: MessageKey, before: unknown, after: unknown, context?: string) => {
     if (after === undefined || Object.is(before, after)) return
-    changes.push({ field, before: shown(before), after: shown(after) })
+    changes.push({ field, before: shown(before), after: shown(after), ...(context ? { context } : {}) })
   }
+
+  if ('newDate' in action) add('schedule.fieldDate', action.dateKey, action.newDate)
+  if (action.kind === 'sleepEdit' && action.nap) add('assistant.dateMove.nap', undefined, `${action.nap.start}–${action.nap.end}`)
 
   switch (action.kind) {
     case 'scheduleEdit': {
@@ -69,8 +74,9 @@ export function buildAssistantActionChanges(
       const old = data.intakes.find((item) => item.code === action.code)
       if (!old) break
       add('assistant.edit.time', old.time, action.time)
-      add('assistant.edit.name', old.name, action.name)
-      add('assistant.edit.grams', old.grams, action.grams)
+      add('intake.mealTag', data.meals.find((meal) => meal.id === old.mealId)?.name, action.meal?.name)
+      add('assistant.edit.name', old.name, action.meal?.name ?? action.name)
+      add('assistant.edit.grams', old.grams, action.meal?.grams ?? action.grams)
       add('assistant.edit.kcal', old.kcal, action.kcal)
       add('assistant.change.protein', old.protein, action.protein)
       add('assistant.change.carbs', old.carbs, action.carbs)
@@ -97,6 +103,7 @@ export function buildAssistantActionChanges(
       add('assistant.change.protein', old.protein, action.protein)
       add('assistant.change.carbs', old.carbs, action.carbs)
       add('assistant.change.fat', old.fat, action.fat)
+      add('foods.tags', old.tags.join(' · '), action.tags?.join(' · '))
       add('assistant.change.servingName', old.servingName, action.servingName)
       add('assistant.change.servingGrams', old.servingGrams, action.servingGrams)
       break
@@ -148,6 +155,24 @@ export function buildAssistantActionChanges(
       add('training.kcalBurned', old.kcalBurned, action.kcalBurned)
       add('training.feeling', old.feeling, action.feeling)
       add('training.note', old.note, action.note)
+      for (const { before, after } of action.exerciseEdits ?? []) {
+        add('training.exerciseName', before.name, after.name, before.id)
+        before.sets.forEach((set, index) => {
+          const next = after.sets[index]
+          const context = `${before.name} [${before.id}] #${index + 1}`
+          if (set.loadMode !== next.loadMode) {
+            const modeLabel = (mode: typeof set.loadMode) => translate(mode === 'weighted' ? 'training.loadLabel'
+              : mode === 'assisted' ? 'training.assistanceLabel'
+              : mode === 'bodyweight' ? 'training.loadBodyweight' : 'training.loadUnspecified')
+            add('training.loadMode', modeLabel(set.loadMode), modeLabel(next.loadMode), context)
+          }
+          add('training.reps', set.reps, next.reps, context)
+          add('training.weightKg', set.weightKg, next.weightKg, context)
+          add('training.setDurationSec', set.durationSec, next.durationSec, context)
+          add('training.restSec', set.restSec, next.restSec, context)
+          add('training.rpe', set.rpe, next.rpe, context)
+        })
+      }
       break
     }
     case 'weatherEdit': {
@@ -156,7 +181,7 @@ export function buildAssistantActionChanges(
       break
     }
     case 'memoryEdit': {
-      const old = findMemoryByText(memories, action.text)
+      const old = resolveMemoryTarget(memories, action.id, action.text)
       if (!old) break
       add('assistant.edit.content', old.text, action.newText)
       add('assistant.change.kind', old.kind, action.memoryKind)

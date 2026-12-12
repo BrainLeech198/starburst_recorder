@@ -15,7 +15,7 @@
 import ErrorNote from '@/shared/ui/ErrorNote'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import type { ChangeEvent, ReactNode } from 'react'
+import type { ChangeEvent, ReactNode, RefObject } from 'react'
 import { useLiveQuery } from '@/core/db/live'
 import { countRecords } from '@/core/db/store'
 import { useToast } from '@/app/providers/ToastProvider'
@@ -385,6 +385,7 @@ function SectionPicker({
   confirmLabel,
   hint,
   footer,
+  returnFocusRef,
 }: {
   title: string
   description: string
@@ -398,6 +399,7 @@ function SectionPicker({
   confirmLabel: string
   hint?: string
   footer?: ReactNode
+  returnFocusRef?: RefObject<HTMLElement | null>
 }) {
   const { t } = useI18n()
   const rows: { section: BackupSection; label: string; detail: string }[] = [
@@ -448,6 +450,7 @@ function SectionPicker({
       size="sm"
       label={title}
       onClose={busy ? undefined : onCancel}
+      returnFocusRef={returnFocusRef}
     >
       <p className="m-0 text-sm text-fg">{title}</p>
       <p className="m-0 mt-1 text-xs text-muted">{description}</p>
@@ -684,6 +687,7 @@ export default function DataPage() {
   const trayAction = (location.state as { trayAction?: unknown } | null)?.trayAction
   const fileRef = useRef<HTMLInputElement>(null)
   const exportRunningRef = useRef(false)
+  const exportButtonRef = useRef<HTMLButtonElement>(null)
   /** 点的是「融合」还是「替换」；文件选择框是同一个，用 ref 带过去 */
   const pickModeRef = useRef<ImportMode>('merge')
   const counts = useLiveQuery(() => totals(), [])
@@ -1535,6 +1539,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
         <SettingGroup label={t('data.exportGroup')}>
           <button
             id="tray-backup-export"
+            ref={exportButtonRef}
             type="button"
             disabled={busy}
             onClick={() => void handleExportStart()}
@@ -1724,6 +1729,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
         <SectionPicker
           title={t('data.exportRangeTitle')}
           description={t('data.exportRangeDesc')}
+          returnFocusRef={exportButtonRef}
           payload={exportData}
           selected={exportSelected}
           busy={busy}

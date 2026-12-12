@@ -76,6 +76,8 @@ import {
   imageParts,
   MAX_ATTACHMENTS,
   readAttachment,
+  resolveSubmittedImages,
+  submittedImagesFor,
 } from './assistantAttachments'
 import { contextWindow, formatTokens } from './assistantContext'
 import { requestSuggestions, suggestKeys, summarizeSituation } from './assistantSuggest'
@@ -543,11 +545,20 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
         content: historyContent(item, index === lastUserIndex),
       }))
 
+      const submittedImages = userMessage ? submittedImagesFor(sessionId, userMessage) : undefined
+      if (submittedImages && lastUserIndex >= 0) {
+        const message = history[lastUserIndex]!
+        const refs = `本次发送的本地图片引用（用于 attachmentRefs）：${submittedImages.images.map(({ ref }) => ref).join('、')}`
+        message.content = typeof message.content === 'string'
+          ? `${message.content}\n\n${refs}`
+          : [{ type: 'text', text: refs }, ...message.content]
+      }
       const actionMemories = loadMemories()
       setAssistantRunPhase(sessionId, handle.id, 'generating')
       const result = await runAssistant({
         config,
         history,
+        submittedImages,
         data,
         loadRecordPhoto: loadAssistantRecordPhoto,
         today: todayKey(),
@@ -801,13 +812,19 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     void run(t('assistant.questionAnswer', { choices: selectedOptions.join('、') }), true)
   }
 
+  function executeConfirmedAction(state: ChatActionState, sessionId: string) {
+    return executeAssistantAction(state.action, (source) =>
+      resolveSubmittedImages(source, sessionId, getChatMessages(sessionId)),
+    )
+  }
+
   async function confirmAction(messageId: string, index: number, state: ChatActionState) {
     const key = `${messageId}:${index}`
     if (working !== '' || busy || actionWriteLockRef.current) return
     actionWriteLockRef.current = true
     setWorking(key)
     try {
-      const done: ActionDone = await executeAssistantAction(state.action)
+      const done: ActionDone = await executeConfirmedAction(state, getCurrentSessionId())
       patchAction(messageId, index, {
         status: 'done',
         recordId: done.recordId,
@@ -832,7 +849,8 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
   /** 用户明确授权后，按卡片顺序执行本条回复中仍待确认的动作。 */
   async function confirmBatchActions(messageId: string) {
     if (working !== '' || busy || actionWriteLockRef.current) return
-    const message = getChatMessages().find((item) => item.id === messageId)
+    const sessionId = getCurrentSessionId()
+    const message = getChatMessages(sessionId).find((item) => item.id === messageId)
     const pending = (message?.actions ?? [])
       .map((state, index) => ({ state, index }))
       .filter((item) => item.state.status === 'pending')
@@ -845,7 +863,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     try {
       result = await processAssistantActionBatch(
         pending.map(({ state, index }) => ({ index, action: state })),
-        (state) => executeAssistantAction(state.action),
+        (state) => executeConfirmedAction(state, sessionId),
         (index, outcome) => {
           setBatchProgress((current) =>
             current?.messageId === messageId ? { ...current, done: current.done + 1 } : current,

@@ -6,7 +6,7 @@
  *
  * 三条约束：
  *   1. 只有用户点过确认的内容才写进来，助手不能自己偷偷记
- *   2. 同一条重复说只保留一份，避免「不吃香菜」记十遍
+ *   2. 新增时同一条重复说只保留一份，避免「不吃香菜」记十遍
  *   3. 最多 200 条、每条 300 字，防止模型把整篇日记塞成记忆
  */
 import { newId } from '@/core/utils/id'
@@ -57,12 +57,13 @@ function cleanText(value: unknown) {
 }
 
 /**
- * 把存下来的数组收成合法形状：缺 text / kind 的丢掉，重复文字只留最早的一条。
+ * 把存下来的数组收成合法形状：缺 text / kind 的丢掉，已有 ID 的同文记忆保持独立，无 ID 的旧数据按文字去重。
  * 导出成纯函数，单测不用碰 localStorage。
  */
 export function normalizeMemories(raw: unknown): AssistantMemory[] {
   if (!Array.isArray(raw)) return []
   const seen = new Set<string>()
+  const ids = new Set<string>()
   const list: AssistantMemory[] = []
   for (const entry of raw) {
     if (!entry || typeof entry !== 'object') continue
@@ -70,13 +71,15 @@ export function normalizeMemories(raw: unknown): AssistantMemory[] {
     const text = cleanText(item.text)
     if (text === '' || !isKind(item.kind)) continue
     const key = text.toLowerCase()
-    if (seen.has(key)) continue
+    const id = typeof item.id === "string" && item.id !== "" ? item.id : null
+    if (id ? ids.has(id) : seen.has(key)) continue
+    if (id) ids.add(id)
     seen.add(key)
     const createdAt = typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
       ? item.createdAt
       : Date.now()
     list.push({
-      id: typeof item.id === 'string' && item.id !== '' ? item.id : newId(),
+      id: id ?? newId(),
       kind: item.kind,
       text,
       createdAt,
@@ -96,7 +99,14 @@ export function loadMemories(): AssistantMemory[] {
   if (!store) return []
   try {
     const raw = store.getItem(KEY)
-    return raw ? normalizeMemories(JSON.parse(raw) as unknown) : []
+    if (!raw) return []
+    const decoded: unknown = JSON.parse(raw)
+    const list = normalizeMemories(decoded)
+    // Keep generated legacy IDs stable across proposal and confirmation.
+    if (Array.isArray(decoded) && decoded.some((row) => row && typeof row === 'object' && !row.id)) {
+      store.setItem(KEY, JSON.stringify(list))
+    }
+    return list
   } catch {
     return []
   }
@@ -156,16 +166,17 @@ export function addMemory(input: MemoryInput): { memory: AssistantMemory; existi
 export function updateMemory(
   id: string,
   patch: { text?: string; kind?: AssistantMemoryKind },
+  expectedUpdatedAt?: number,
 ): AssistantMemory | null {
   const list = loadMemories()
   const target = list.find((item) => item.id === id)
-  if (!target) return null
+  if (!target || (expectedUpdatedAt !== undefined && target.updatedAt !== expectedUpdatedAt)) return null
   const text = patch.text === undefined ? target.text : cleanText(patch.text)
   if (text === '') return null
   const kind = isKind(patch.kind) ? patch.kind : target.kind
-  const next: AssistantMemory = { ...target, text, kind, updatedAt: Date.now() }
+  const next: AssistantMemory = { ...target, text, kind, updatedAt: Math.max(Date.now(), target.updatedAt + 1) }
   persist(list.map((item) => (item.id === id ? next : item)))
-  return next
+  return loadMemories().some((item) => item.id === id && item.updatedAt === next.updatedAt && item.text === text && item.kind === kind) ? next : null
 }
 
 export function removeMemory(id: string) {
@@ -174,15 +185,28 @@ export function removeMemory(id: string) {
 
 /**
  * 按原文找一条记忆：先精确匹配（忽略大小写），再退到「只有一条包含它」。
- * 助手看不到记忆 id，改删都靠这句话定位。
+ * 旧调用才按文字定位，精确匹配也必须唯一。
  */
 export function findMemoryByText(list: AssistantMemory[], text: string): AssistantMemory | null {
   const key = text.trim().toLowerCase()
   if (key === '') return null
-  const exact = list.find((item) => item.text.toLowerCase() === key)
-  if (exact) return exact
+  const exact = list.filter((item) => item.text.toLowerCase() === key)
+  if (exact.length > 0) return exact.length === 1 ? exact[0] : null
   const partial = list.filter((item) => item.text.toLowerCase().includes(key))
   return partial.length === 1 ? partial[0] : null
+}
+
+export function resolveMemoryTarget(list: AssistantMemory[], id: unknown, text: string): AssistantMemory | null {
+  if (id === undefined) return findMemoryByText(list, text)
+  const matches = list.filter((item) => item.id === id)
+  return matches.length === 1 ? matches[0] : null
+}
+
+export function restoreMemory(memory: AssistantMemory): boolean {
+  const list = loadMemories()
+  if (list.length >= MAX_MEMORIES || list.some((item) => item.id === memory.id)) return false
+  persist([memory, ...list])
+  return loadMemories().some((item) => item.id === memory.id)
 }
 
 export function clearMemories() {

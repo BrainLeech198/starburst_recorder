@@ -1,5 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readAttachment } from './assistantAttachments'
+import { readAttachment, resolveSubmittedImages, submittedImagesFor } from './assistantAttachments'
+import type { ChatMessageRecord } from './assistantChatStore'
+
+it('only resolves selected local images from the bound user message and session', () => {
+  const dataUrl = 'data:image/png;base64,AAAA'
+  const message: ChatMessageRecord = { id: 'user-1', role: 'user', content: '', at: 1, attachments: [
+    { name: 'notes.txt', text: 'text' }, { name: 'meal.png', dataUrl },
+  ] }
+  const source = submittedImagesFor('session-1', message)!
+  expect(source.images).toEqual([{ ref: 'image-2', name: 'meal.png' }])
+  expect(resolveSubmittedImages(source, 'session-1', [message])).toEqual([dataUrl])
+  expect(() => resolveSubmittedImages(source, 'other-session', [message])).toThrow()
+  expect(() => resolveSubmittedImages(source, 'session-1', [{ ...message, role: 'assistant' }])).toThrow()
+  expect(() => resolveSubmittedImages(source, 'session-1', [{ ...message, attachments: [
+    { name: 'notes.txt', text: 'text' }, { name: 'meal.png', dataUrl: 'https://example.invalid/photo.png' },
+  ] }])).toThrow()
+})
 
 const JPEG_DATA_URL = 'data:image/jpeg;base64,compressed-image'
 

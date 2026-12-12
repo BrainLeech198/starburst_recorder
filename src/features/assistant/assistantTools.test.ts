@@ -10,7 +10,14 @@ import type {
   HealthSleep,
   ScheduleItem,
 } from '@/core/db/schema'
-import { resolveRange, runAssistantTool } from './assistantTools'
+import { ASSISTANT_ACTION_TOOLS, resolveRange, runAssistantTool } from './assistantTools'
+
+it('advertises occurrence check-in to the model as a confirmation action', () => {
+  expect(ASSISTANT_ACTION_TOOLS.find(({ name }) => name === 'check_in_schedule')?.parameters).toMatchObject({
+    required: ['code', 'date'],
+    properties: { note: { type: 'string' }, recordedAt: { type: 'string' } },
+  })
+})
 
 function emptyData(): BackupData {
   return {

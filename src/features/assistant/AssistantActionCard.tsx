@@ -1,3 +1,4 @@
+import { RESTORE_KINDS } from './assistantRestoreTarget'
 /**
  * 一张待确认的动作卡片。
  *
@@ -198,6 +199,14 @@ export default function AssistantActionCard({
             : t('schedule.onlyOnce')
         return `${t('schedule.addTitle')} · ${date}${action.time ? ` ${action.time}` : ''} · ${preview(action.title)} · ${repeat}${action.remind ? ` · ${t('schedule.remindOn')}` : ''}${action.note ? ` · ${preview(action.note, 100)}` : ''}`
       }
+      case 'recordPhotoAttach':
+        return `${action.title} [${action.code}] · ${action.attachment.images.map(({ name }) => name).join('、')}`
+      case 'scheduleCheckIn': {
+        const recordedAt = action.recordedAt === null
+          ? t('schedule.checkIn.timeUnavailable')
+          : `${t('schedule.checkIn.recordedTime')} ${new Date(action.recordedAt).toLocaleString()}`
+        return `${t('schedule.checkIn.title')} · ${date} · ${preview(action.title)} [${action.code}] · ${recordedAt}${action.note === undefined ? '' : ` · ${t('schedule.fieldNote')} ${preview(action.note) || '—'}`}`
+      }
       case 'scheduleEdit': {
         const details = [
           action.newDateKey ? `${t('schedule.fieldDate')} ${formatDate(action.newDateKey, t)}` : '',
@@ -252,8 +261,12 @@ export default function AssistantActionCard({
         return t('assistant.action.weigh', { date, weight: action.weightKg })
       case 'weighEdit':
         return `${t('assistant.action.weigh', { date, weight: action.weightKg })}（${action.previousKg} → ${action.weightKg} kg）`
+      case 'restoreRecord':
+        return `${t('trash.restore')} · ${t(RESTORE_KINDS[action.recordKind])} · ${preview(action.label)} [${action.code}]`
+      case 'intakeEdit':
+        return action.meal ? `${t('intake.mealTag')} · ${action.meal.name} · ${formatNum(action.meal.grams)} g · ${formatNum(action.meal.kcal)} kcal [${action.code}]` : undefined
       case 'intake':
-        return t('assistant.action.intake', {
+        return (action.mealId ? `${t('intake.mealTag')} · ` : '') + t('assistant.action.intake', {
           date,
           time: action.time,
           name: action.name,
@@ -356,7 +369,8 @@ export default function AssistantActionCard({
           wakeTime: action.wakeTime,
         })
       case 'foodCreate':
-        return `${t('foods.add')} · ${action.name}\n${foodNutrition(action, t)}${action.servingName || action.servingGrams ? `\n${t('foods.servingName')}：${action.servingName || '—'}${action.servingGrams ? ` · ${action.servingGrams} g` : ''}` : ''}`
+        return `${t('foods.add')} · ${action.name}\n${foodNutrition(action, t)}${action.tags ? `
+${t('foods.tags')}：${action.tags.join(' · ') || '—'}` : ''}${action.servingName || action.servingGrams ? `\n${t('foods.servingName')}：${action.servingName || '—'}${action.servingGrams ? ` · ${action.servingGrams} g` : ''}` : ''}`
       case 'foodEdit': {
         const old = data?.foods.find((item) => item.code === action.code && item.deletedAt === null)
         const targetName = action.name ?? old?.name ?? action.code
@@ -600,7 +614,7 @@ export default function AssistantActionCard({
           <dl className="m-0 flex flex-col gap-1.5">
             {state.changes.map((change, index) => (
               <div key={`${change.field}-${index}`} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 text-xs">
-                <dt className="m-0 text-muted">{t(change.field)}</dt>
+                <dt className="m-0 text-muted">{change.context ? `${change.context} · ` : ''}{t(change.field)}</dt>
                 <dd className="m-0 max-h-40 overflow-y-auto break-words whitespace-pre-wrap text-fg">
                   <span className="text-muted">{changeValue(change.field, change.before, action, t)}</span>
                   <span className="px-1.5 text-muted">→</span>

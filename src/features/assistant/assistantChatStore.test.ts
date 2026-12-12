@@ -108,6 +108,20 @@ describe('后台生成时按原会话保存', () => {
 })
 
 describe('备份里的对话校验', () => {
+  it('保留刷新后可撤销的指定日期打卡卡片', () => {
+    const checkIn = {
+      action: { kind: 'scheduleCheckIn' as const, id: 's1', code: 'r000001', title: '散步', dateKey: '2026-10-25', recordedAt: 1792978200000, expectedUpdatedAt: 1 },
+      status: 'done' as const,
+      recordId: 's1',
+      previous: { checkIn: null, applied: { dateKey: '2026-10-25', recordedAt: 1792978200000 }, done: false, doneAt: null },
+    }
+    const sessions = normalizeChatSessions(JSON.parse(JSON.stringify([{
+      id: 'session', title: '补打卡', createdAt: 1, updatedAt: 2,
+      messages: [message({ actions: [checkIn] })],
+    }])))
+    expect(sessions[0]?.messages[0]?.actions).toEqual([checkIn])
+  })
+
   it('读到中断生成的版本时恢复旧问题、回答和后续消息', () => {
     const sessions = normalizeChatSessions([{
       id: 'interrupted', title: '旧问题', createdAt: 1, updatedAt: 2,

@@ -18,6 +18,18 @@ function training(dateKey: string, sets: TrainingExercise['sets'], name = '俯�
 }
 
 describe('动作进步回顾', () => {
+  it('辅助重量不成为动作最大负重或容量，切换模式不判为平台期', () => {
+    const set = { reps: 10, weightKg: 50, durationSec: null, restSec: null, rpe: null }
+    const progress = exerciseProgressOf([
+      training('2026-11-01', [set]),
+      training('2026-11-02', [{ ...set, loadMode: 'assisted' }]),
+      training('2026-11-03', [{ ...set, loadMode: 'assisted' }]),
+    ])[0]
+    expect(progress.points[0]).toMatchObject({ reps: 10, loadKg: null, volumeKg: null })
+    expect(progress.points[2]).toMatchObject({ loadKg: 50, volumeKg: 500 })
+    expect(progress.plateau).toBe(false)
+  })
+
   it('最多留最近八次，并且三次连续完全相同才提示平台期', () => {
     const rows = Array.from({ length: 9 }, (_, index) =>
       training(`2026-11-${String(index + 1).padStart(2, '0')}`, [

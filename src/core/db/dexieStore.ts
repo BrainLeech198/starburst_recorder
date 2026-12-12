@@ -5,6 +5,7 @@
  * 再按 `store.ts` 的契约写一份新的实现即可。
  */
 import { db } from './db'
+import { translate } from '@/shared/i18n/context'
 import type {
   DiaryEntry,
   DiaryPreset,
@@ -43,6 +44,28 @@ import { newCode, newId } from '@/core/utils/id'
 import { formatClock } from '@/core/utils/dateKey'
 import { syncFoodIntakeSnapshot } from './syncFoodIntakeSnapshot'
 import type { CloudOutboxDelete } from './cloudOutbox'
+
+// SQLite 的 UTF-8 BINARY 顺序与 Unicode 码点一致，而非 JS 的 UTF-16 码元顺序。
+function compareBinaryText(a: string, b: string): number {
+  if (a === b) return 0
+  for (let i = 0; i < a.length && i < b.length;) {
+    const left = a.codePointAt(i)!
+    const right = b.codePointAt(i)!
+    if (left !== right) return left - right
+    i += left > 0xffff ? 2 : 1
+  }
+  return a.length - b.length
+}
+
+type TimedRecord = Pick<DiaryStamp, 'time' | 'createdAt' | 'id'>
+
+function compareTimedRecords(a: TimedRecord, b: TimedRecord): number {
+  return compareBinaryText(a.time, b.time) || a.createdAt - b.createdAt || compareBinaryText(a.id, b.id)
+}
+
+function compareTrainingChronology(a: HealthTraining, b: HealthTraining): number {
+  return compareBinaryText(a.dateKey, b.dateKey) || compareTimedRecords(a, b)
+}
 
 async function briefEntryRows(): Promise<DiaryEntryBrief[]> {
   const result: DiaryEntryBrief[] = []
@@ -132,8 +155,8 @@ export const dexieStore: DiaryStore = {
     return entry
   },
 
-  async updateContent(id, content, images) {
-    await db.diaryEntries.update(id, { content, images, updatedAt: Date.now() })
+  async updateContent(id, content, images, dateKey) {
+    await db.diaryEntries.update(id, { content, images, ...(dateKey === undefined ? {} : { dateKey }), updatedAt: Date.now() })
   },
 
   async pendingCloudChanges(limit = 100) {
@@ -239,12 +262,13 @@ export const dexieStore: DiaryStore = {
     await db.diaryDays.put({ dateKey, weather, updatedAt: Date.now() })
   },
 
-  stampsOfDay(dateKey) {
-    return db.diaryStamps
+  async stampsOfDay(dateKey) {
+    const rows = await db.diaryStamps
       .where('dateKey')
       .equals(dateKey)
       .filter((stamp) => stamp.deletedAt === null)
-      .sortBy('time')
+      .toArray()
+    return rows.sort(compareTimedRecords)
   },
 
   async briefStampsOfDay(dateKey) {
@@ -252,7 +276,7 @@ export const dexieStore: DiaryStore = {
     await db.diaryStamps.where('dateKey').equals(dateKey).each((stamp) => {
       if (stamp.deletedAt === null) result.push(briefStamp(stamp))
     })
-    return result.sort((a, b) => a.time.localeCompare(b.time))
+    return result.sort(compareTimedRecords)
   },
 
   stampById(id) {
@@ -313,7 +337,7 @@ export const dexieStore: DiaryStore = {
   async diaryPresets() {
     const rows = await db.diaryPresets.filter((preset) => preset.deletedAt === null).toArray()
     return rows.sort(
-      (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
+      (a, b) => compareBinaryText(a.kind, b.kind) || compareBinaryText(a.name, b.name) || compareBinaryText(a.id, b.id),
     )
   },
 
@@ -753,10 +777,15 @@ export const dexieStore: DiaryStore = {
     return db.healthProfile.get('me')
   },
 
-  async saveHealthProfile(profile) {
-    const next: HealthProfile = { ...profile, id: 'me', updatedAt: Date.now() }
-    await db.healthProfile.put(next)
-    return next
+  async saveHealthProfile(profile, expectedUpdatedAt) {
+    const next: HealthProfile = { ...profile, id: 'me', updatedAt: Math.max(Date.now(), (expectedUpdatedAt ?? 0) + 1) }
+    return db.transaction('rw', db.healthProfile, async () => {
+      if (expectedUpdatedAt !== undefined && (await db.healthProfile.get('me'))?.updatedAt !== expectedUpdatedAt) {
+        throw new Error(translate('assistant.dateMove.stale'))
+      }
+      await db.healthProfile.put(next)
+      return next
+    })
   },
   async deleteHealthProfile() {
     await db.healthProfile.delete('me')
@@ -813,7 +842,9 @@ export const dexieStore: DiaryStore = {
         db.healthFoods.get(sourceId),
         db.healthFoods.get(targetId),
       ])
-      if (!source || !target) throw new Error('merge: food not found')
+      if (!source || !target || source.deletedAt !== null || target.deletedAt !== null) {
+        throw new Error('merge: food not found')
+      }
       const now = Date.now()
 
       // 套餐只存组合：把索引换掉就行，两份同时在场时保留两行
@@ -982,10 +1013,16 @@ export const dexieStore: DiaryStore = {
     return intake
   },
 
-  async saveIntake(intake) {
-    const next: HealthIntake = { ...intake, updatedAt: Date.now() }
-    await db.healthIntakes.put(next)
-    return next
+  async saveIntake(intake, expectedUpdatedAt) {
+    const next: HealthIntake = { ...intake, updatedAt: Math.max(Date.now(), (expectedUpdatedAt ?? 0) + 1) }
+    return db.transaction('rw', db.healthIntakes, async () => {
+      if (expectedUpdatedAt !== undefined) {
+        const current = await db.healthIntakes.get(intake.id)
+        if (current?.deletedAt !== null || current.updatedAt !== expectedUpdatedAt) throw new Error('STALE_INTAKE')
+      }
+      await db.healthIntakes.put(next)
+      return next
+    })
   },
 
   async removeIntake(id) {
@@ -1041,10 +1078,22 @@ export const dexieStore: DiaryStore = {
     return [...new Set(rows.map((sleep) => sleep.dateKey))]
   },
 
-  async saveHealthSleep(sleep) {
-    const next: HealthSleep = { ...sleep, updatedAt: Date.now() }
-    await db.healthSleeps.put(next)
-    return next
+  async saveHealthSleep(sleep, expected) {
+    const next: HealthSleep = { ...sleep, updatedAt: Math.max(Date.now(), (expected?.updatedAt ?? 0) + 1) }
+    return db.transaction('rw', db.healthSleeps, async () => {
+      if (expected !== undefined) {
+        const occupied = await db.healthSleeps.where('dateKey').equals(sleep.dateKey)
+          .filter((row) => row.deletedAt === null && row.id !== sleep.id).first()
+        if (occupied) throw new Error(translate('assistant.dateMove.sleepOccupied', { date: sleep.dateKey }))
+        const source = await db.healthSleeps.get(sleep.id)
+        if (expected === null ? source !== undefined :
+          (!source || source.deletedAt !== null || source.dateKey !== expected.dateKey || source.updatedAt !== expected.updatedAt)) {
+          throw new Error(translate('assistant.dateMove.stale'))
+        }
+      }
+      await db.healthSleeps.put(next)
+      return next
+    })
   },
 
   async removeHealthSleep(id) {
@@ -1102,7 +1151,7 @@ export const dexieStore: DiaryStore = {
       .equals(dateKey)
       .filter((training) => training.deletedAt === null)
       .toArray()
-    return rows.sort((a, b) => a.time.localeCompare(b.time) || a.createdAt - b.createdAt)
+    return rows.sort(compareTimedRecords)
   },
 
   async trainingsBetween(from: string, to: string): Promise<HealthTraining[]> {
@@ -1111,9 +1160,7 @@ export const dexieStore: DiaryStore = {
       .between(from, to, true, true)
       .filter((training) => training.deletedAt === null)
       .toArray()
-    return rows.sort(
-      (a, b) => a.dateKey.localeCompare(b.dateKey) || a.time.localeCompare(b.time),
-    )
+    return rows.sort(compareTrainingChronology)
   },
 
   async trainingDays(): Promise<string[]> {
@@ -1127,15 +1174,19 @@ export const dexieStore: DiaryStore = {
     const rows = await db.healthTrainings
       .filter((training) => training.deletedAt === null)
       .toArray()
-    return rows.sort(
-      (a, b) => b.dateKey.localeCompare(a.dateKey) || b.time.localeCompare(a.time),
-    )[0]
+    return rows.sort((a, b) => compareTrainingChronology(b, a))[0]
   },
 
-  async saveHealthTraining(training) {
-    const next: HealthTraining = { ...training, updatedAt: Date.now() }
-    await db.healthTrainings.put(next)
-    return next
+  async saveHealthTraining(training, expectedUpdatedAt) {
+    return db.transaction('rw', db.healthTrainings, async () => {
+      const current = await db.healthTrainings.get(training.id)
+      if (expectedUpdatedAt != null && (!current || current.deletedAt !== null || current.updatedAt !== expectedUpdatedAt)) {
+        throw new Error('STALE_TRAINING')
+      }
+      const next = { ...training, updatedAt: Math.max(Date.now(), (current?.updatedAt ?? 0) + 1) }
+      await db.healthTrainings.put(next)
+      return next
+    })
   },
 
   async removeHealthTraining(id) {
@@ -1274,10 +1325,16 @@ export const dexieStore: DiaryStore = {
     return rows.map(ensureScheduleCheckInCodes).sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
   },
 
-  async saveSchedule(item) {
-    const next: ScheduleItem = { ...item, updatedAt: Date.now() }
-    await db.schedules.put(next)
-    return next
+  async saveSchedule(item, expectedUpdatedAt) {
+    return db.transaction('rw', db.schedules, async () => {
+      const current = await db.schedules.get(item.id)
+      if (expectedUpdatedAt !== undefined && (current?.deletedAt !== null || current.updatedAt !== expectedUpdatedAt)) {
+        throw new Error('STALE_SCHEDULE')
+      }
+      const next: ScheduleItem = { ...item, updatedAt: Math.max(Date.now(), (current?.updatedAt ?? 0) + 1) }
+      await db.schedules.put(next)
+      return next
+    })
   },
 
   async removeSchedule(id) {

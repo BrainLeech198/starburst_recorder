@@ -105,6 +105,45 @@ describe('add_schedule', () => {
   })
 })
 
+describe('check_in_schedule', () => {
+  it('keeps actual time separate from the occurrence and rejects non-occurrences', () => {
+    const data = emptyData()
+    data.schedules.push({
+      id: 's1', code: 'd000001', dateKey: '2026-10-01', endDate: '2026-11-01', time: '',
+      title: 'Walk', note: '', repeat: 'daily', weeklyDays: [], remind: false,
+      doneAt: null, doneDays: [], checkIns: [], createdAt: 1, updatedAt: 1, deletedAt: null,
+    })
+    const ctx = { ...CTX, data }
+    const args = { code: 'd000001', date: '2026-10-25', note: 'walked', recordedAt: '2026-10-26T09:30:00+08:00' }
+    expect(buildAssistantAction('check_in_schedule', args, ctx)).toMatchObject({ ok: true, action: {
+      kind: 'scheduleCheckIn', dateKey: '2026-10-25', recordedAt: Date.parse(args.recordedAt),
+    } })
+    expect(buildAssistantAction('check_in_schedule', { ...args, date: '2026-11-02' }, ctx).ok).toBe(false)
+    expect(buildAssistantAction('check_in_schedule', { ...args, recordedAt: '2026-02-30T09:30:00Z' }, ctx).ok).toBe(false)
+  })
+
+  it('builds an attachment action using only the submitted local image reference', () => {
+    const ctx = { ...CTX, data: { ...emptyData(), foods: [food()] }, submittedImages: {
+      sessionId: 'session', messageId: 'message', images: [{ ref: 'local-1', name: 'lunch.jpg' }],
+    } }
+    const args = { target: 'food', code: 'a000001', attachmentRefs: ['local-1'] }
+    expect(buildAssistantAction('attach_record_photo', args, ctx)).toMatchObject({ ok: true, action: {
+      kind: 'recordPhotoAttach', target: 'food', id: 'food_1',
+      attachment: { sessionId: 'session', messageId: 'message', images: [{ ref: 'local-1', name: 'lunch.jpg' }] },
+    } })
+    expect(buildAssistantAction('attach_record_photo', { ...args, attachmentRefs: ['local-1', 'local-1'] }, ctx).ok).toBe(false)
+    expect(buildAssistantAction('attach_record_photo', args, { ...ctx, data: {
+      ...ctx.data, foods: [food({ photo: 'existing' })],
+    } }).ok).toBe(false)
+  })
+
+  it('does not turn a model URL into a record attachment', () => {
+    expect(buildAssistantAction('attach_record_photo', {
+      target: 'food', code: 'a000001', attachmentRefs: ['https://example.com/photo.jpg'],
+    }, { ...CTX, data: { ...emptyData(), foods: [food()] } }).ok).toBe(false)
+  })
+})
+
 describe('update_schedule / delete_schedule', () => {
   const existing: ScheduleItem = {
     id: 'schedule-1', code: 'd000001', dateKey: '2026-11-02', time: '09:00',
@@ -239,10 +278,12 @@ describe('add_stamp / add_diary / add_sleep', () => {
       { bedtime: '23:30', wakeTime: '07:10', quality: 4 },
       { data, today: '2026-10-28' },
     )
-    expect(result.ok).toBe(true)
-    if (result.ok && result.action.kind === 'sleep') {
-      expect(result.action).toMatchObject({ bedtime: '23:30', wakeTime: '07:10', quality: 4, overwrite: true })
-    }
+    expect(result.ok).toBe(false)
+    expect(buildAssistantAction('update_sleep', {
+      date: '2026-10-28', napStart: '13:00', napEnd: '13:25',
+    }, { data, today: '2026-10-28' })).toMatchObject({
+      ok: true, action: { kind: 'sleepEdit', id: 'sl_1', nap: { start: '13:00', end: '13:25' } },
+    })
   })
 })
 
@@ -443,7 +484,33 @@ describe('改与删已有记录', () => {
     return data
   }
 
-  const editCtx = { data: dataWithRecords(), today: '2026-10-28' }
+  const editCtx = { data: dataWithRecords(), today: '2026-10-30' }
+
+  it.each([
+    ['update_diary', 'a000001', 'entries'],
+    ['update_stamp', 'b000001', 'stamps'],
+    ['update_finance', 'c000001', 'finance'],
+    ['update_intake', 'd000001', 'intakes'],
+  ] as const)('%s moves by stable ID without blocking independent rows', (tool, code, table) => {
+    const data = dataWithRecords()
+    const rows = data[table] as Array<{ id: string; code: string; dateKey: string }>
+    const source = rows[0]
+    rows.push({ ...source, id: 'other', code: 'z000001', dateKey: '2026-10-29' })
+    const ctx = { ...editCtx, data }
+    expect(buildAssistantAction(tool, { code, newDate: '2026-10-29' }, ctx)).toMatchObject({
+      ok: true, action: { id: source.id, dateKey: source.dateKey, newDate: '2026-10-29' },
+    })
+    expect(buildAssistantAction(tool, { code, newDate: '2026-02-30' }, ctx).ok).toBe(false)
+  })
+
+  it('rejects duplicate main sleep and allows moving to an empty wake day', () => {
+    expect(buildAssistantAction('add_sleep', {
+      date: '2026-10-27', bedtime: '23:00', wakeTime: '07:00',
+    }, editCtx).ok).toBe(false)
+    expect(buildAssistantAction('update_sleep', {
+      date: '2026-10-27', newDate: '2026-10-29',
+    }, editCtx)).toMatchObject({ ok: true, action: { dateKey: '2026-10-27', newDate: '2026-10-29' } })
+  })
 
   it('改日记要能按 code 找到那一条', () => {
     const result = buildAssistantAction(
@@ -623,6 +690,46 @@ describe('食物库、套餐、预设与记忆的增删改', () => {
   }
 
   const ctx = { data: libraryData(), today: '2026-10-28' }
+
+  it('snapshots one meal serving and refuses competing replacements', () => {
+    expect(buildAssistantAction('add_intake', { mealId: 'meal_1' }, ctx)).toMatchObject({
+      ok: true,
+      action: { mealId: 'meal_1', foodId: null, name: '鸡腿饭', grams: 120, kcal: 159.6,
+        components: [{ foodId: 'food_1', grams: 120, protein: 28.8 }] },
+    })
+    expect(buildAssistantAction('add_intake', { mealId: 'missing' }, ctx).ok).toBe(false)
+    expect(buildAssistantAction('add_intake', { mealId: 'meal_1', foodId: 'food_1', grams: 120 }, ctx).ok).toBe(false)
+  })
+
+  it('normalizes food tags and distinguishes omission from clearing', () => {
+    expect(buildAssistantAction('add_food', {
+      name: 'Rice', kcal: 130, carbs: 28, protein: 2, fat: 0, tags: [' lunch ', 'lunch', ''],
+    }, ctx)).toMatchObject({ action: { tags: ['lunch'] } })
+    expect(buildAssistantAction('update_food', { code: 'a000001', tags: [] }, ctx))
+      .toMatchObject({ action: { tags: [] } })
+    expect(buildAssistantAction('update_food', { code: 'a000001', name: 'Chicken' }, ctx))
+      .not.toHaveProperty('action.tags')
+  })
+
+  it('uses exact memory ID even with duplicate text and refuses ambiguous legacy text', () => {
+    const first = { id: 'one', kind: 'fact' as const, text: 'same', createdAt: 0, updatedAt: 0, source: 'user' as const }
+    const memoryCtx = { ...ctx, memories: [first, { ...first, id: 'two' }] }
+    expect(buildAssistantAction('update_memory', { id: 'two', newText: 'different' }, memoryCtx))
+      .toMatchObject({ action: { id: 'two', text: 'same' } })
+    expect(buildAssistantAction('delete_memory', { id: 'one' }, memoryCtx))
+      .toMatchObject({ action: { id: 'one' } })
+    expect(buildAssistantAction('delete_memory', { text: 'same' }, memoryCtx).ok).toBe(false)
+    expect(buildAssistantAction('delete_memory', { id: 'missing', text: 'same' }, { ...ctx, memories: [first] }).ok).toBe(false)
+  })
+
+  it('binds restore confirmation to a supported trashed identity', () => {
+    const data = libraryData()
+    data.foods[0].deletedAt = 42
+    expect(buildAssistantAction('restore_record', { kind: 'food', code: 'a000001' }, { ...ctx, data }))
+      .toMatchObject({ action: { kind: 'restoreRecord', recordKind: 'food', id: 'food_1', deletedAt: 42 } })
+    expect(buildAssistantAction('restore_record', { kind: 'food', code: 'a000001' }, ctx).ok).toBe(false)
+    expect(buildAssistantAction('restore_record', { kind: 'weigh', code: 'a000001' }, { ...ctx, data }).ok).toBe(false)
+  })
 
   it('新增食物时营养按每 100g 收下', () => {
     const result = buildAssistantAction(
@@ -835,6 +942,28 @@ describe('训练动作', () => {
     if (result.ok && result.action.kind === 'training') {
       expect(result.action.exercises[0].name).toBe('高位下拉')
     }
+  })
+
+  it('patches only the exercise identified by ID and keeps unspecified set values', () => {
+    const target = trainingCtx.data.trainings[0]
+    const first = {
+      id: 'ex-1', name: '卧推', kind: 'strength' as const, tagId: 'original', muscle: 'chest',
+      note: 'keep', durationMin: null, distanceKm: null,
+      sets: [{ reps: 10, weightKg: 50, durationSec: 30, restSec: 60, rpe: 7 }],
+    }
+    const neighbor = { ...first, id: 'ex-2' }
+    const ctx = { ...trainingCtx, data: { ...trainingCtx.data, trainings: [{ ...target, exercises: [first, neighbor] }] } }
+    const patch = { id: first.id, name: '上斜卧推', sets: [{ index: 1, weightKg: 55, rpe: null }] }
+    const build = (exercisePatches: unknown) => buildAssistantAction('update_training', { code: target.code, exercisePatches, note: 'updated' }, ctx)
+    expect(build([patch])).toMatchObject({ ok: true, action: {
+      expectedTraining: { id: target.id, exercises: [first, neighbor] },
+      exerciseEdits: [{ before: first, after: { ...first, name: '上斜卧推', sets: [{ ...first.sets[0], weightKg: 55, rpe: null }] } }],
+    } })
+    expect(build([patch, { ...patch, id: 'unknown' }]).ok).toBe(false)
+    expect(build([patch, patch]).ok).toBe(false)
+    expect(build([{ ...patch, sets: [{ index: 2, weightKg: 55 }] }]).ok).toBe(false)
+    ctx.data.trainings[0].exercises.push(first)
+    expect(build([patch]).ok).toBe(false)
   })
 
   it('code 留空表示最近一次', () => {

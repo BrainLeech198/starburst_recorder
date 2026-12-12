@@ -11,7 +11,7 @@
  * 的口径是「先关弹窗，再回上一级」，得靠这份登记簿找到最上面那一层。
  */
 import { useEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useScrollLock } from './useScrollLock'
 import { useOverlayEntry } from './useOverlayEntry'
@@ -30,6 +30,7 @@ export default function Modal({
   onClose,
   panelClassName = '',
   resetKey,
+  returnFocusRef,
   children,
 }: {
   size?: keyof typeof WIDTHS
@@ -41,6 +42,7 @@ export default function Modal({
   panelClassName?: string
   /** 步骤切换时传它（例如 step）：内容换了一屏就把面板滚回顶部 */
   resetKey?: unknown
+  returnFocusRef?: RefObject<HTMLElement | null>
   children: ReactNode
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
@@ -56,7 +58,7 @@ export default function Modal({
   useEffect(() => {
     const panel = panelRef.current
     if (!panel) return
-    const previous = document.activeElement as HTMLElement | null
+    const previous = returnFocusRef?.current ?? (document.activeElement as HTMLElement | null)
     // 子元素自己 autoFocus 时（例如日期选择器的手填年月）不抢它的焦点
     if (!panel.contains(document.activeElement)) panel.focus()
 
@@ -91,7 +93,7 @@ export default function Modal({
       document.removeEventListener('keydown', onKey)
       if (previous?.isConnected) previous.focus()
     }
-  }, [])
+  }, [returnFocusRef])
 
   useEffect(() => {
     if (!onClose) return

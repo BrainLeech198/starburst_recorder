@@ -1,5 +1,5 @@
 import { lazy } from 'react'
-import { createHashRouter, Navigate, useLocation } from 'react-router'
+import { createHashRouter, Navigate, useLocation, type RouteObject } from 'react-router'
 import AppShell from './layout/AppShell'
 import RouteError from './RouteError'
 
@@ -67,15 +67,18 @@ function LegacyTrainingRedirect() {
   return <Navigate to={{ pathname, search: location.search, hash: location.hash }} replace />
 }
 
+function withPageBoundary(children: RouteObject[]): RouteObject[] {
+  return [{ errorElement: <RouteError />, children }]
+}
+
 export const router = createHashRouter([
   // 桌面版「快速记一笔」的独立小窗：不套 AppShell，没有导航栏
   { path: '/quick', element: <QuickCapturePage /> },
   {
     path: '/',
     element: <AppShell />,
-    // 页面渲染或懒加载分块失败时，至少给一句人话和一个刷新入口
     errorElement: <RouteError />,
-    children: [
+    children: withPageBoundary([
       { index: true, element: <HomePage /> },
       { path: 'diary', element: <DiaryPage /> },
       { path: 'diary/all', element: <DiaryArchivePage /> },
@@ -136,6 +139,6 @@ export const router = createHashRouter([
       { path: 'me/agent/reasoning', element: <ReasoningPage /> },
       // 设置页曾经在一级（/settings），老书签留个跳转，免得打开是一片空白
       { path: 'settings/*', element: <Navigate to="/me/settings" replace /> },
-    ],
+    ]),
   },
 ])

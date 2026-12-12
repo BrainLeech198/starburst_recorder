@@ -86,6 +86,30 @@ afterEach(() => {
 })
 
 describe('桌面端 SQLite 分块导入', () => {
+  it('moves sleep and rejects an occupied or stale wake day without losing either row', () => {
+    const sleep = {
+      id: 'sleep-1', code: 'e000001', dateKey: '2026-10-28', bedtime: '23:00', wakeTime: '07:00',
+      createdAt: 11, updatedAt: 12, deepMinutes: 110, naps: [{ start: '12:00', end: '12:25' }],
+    }
+    call('saveHealthSleep', sleep)
+    call('saveHealthSleep', { ...sleep, id: 'sleep-2', code: 'e000002', dateKey: '2026-10-30' })
+    expect(call('saveHealthSleep', { ...sleep, dateKey: '2026-10-30' }, { dateKey: sleep.dateKey, updatedAt: 12 })).toBeUndefined()
+    expect(call('saveHealthSleep', { ...sleep, dateKey: '2026-10-29' }, { dateKey: sleep.dateKey, updatedAt: 9 })).toBeUndefined()
+    expect(call('sleepOfDay', sleep.dateKey)).toMatchObject(sleep)
+    expect(call('sleepOfDay', '2026-10-30')).toMatchObject({ id: 'sleep-2' })
+    const moved = { ...sleep, dateKey: '2026-10-29', updatedAt: 13 }
+    expect(call('saveHealthSleep', moved, { dateKey: sleep.dateKey, updatedAt: 12 })).toMatchObject(moved)
+    expect(call('sleepOfDay', sleep.dateKey)).toBeUndefined()
+    expect(call('sleepOfDay', moved.dateKey)).toMatchObject(moved)
+    expect(call('saveHealthSleep', { ...moved, id: 'sleep-3' }, null)).toBeUndefined()
+  })
+
+  it('rejects a stale guarded health profile write', () => {
+    const profile = { id: 'me', updatedAt: 12, weighIns: [{ dateKey: '2026-10-28', weightKg: 70, createdAt: 11 }] }
+    call('saveHealthProfile', profile)
+    expect(call('saveHealthProfile', { ...profile, weighIns: [], updatedAt: 13 }, 10)).toBeUndefined()
+    expect(call('healthProfile')).toMatchObject(profile)
+  })
   it('编辑食物并同步时重算直接摄入与套餐成分快照', () => {
     const food: HealthFood = {
       id: 'f1',
@@ -461,7 +485,9 @@ describe('桌面端 SQLite 分块导入', () => {
           sets: [
             { reps: 8, weightKg: 40, durationSec: null, restSec: 90, rpe: 8 },
             { reps: 8, weightKg: 40, durationSec: null, restSec: null, rpe: null },
-            { reps: 6, weightKg: 42.5, durationSec: null, restSec: null, rpe: 9 },
+            { reps: 6, weightKg: 42.5, durationSec: null, restSec: null, rpe: 9, loadMode: 'weighted' },
+            { reps: 10, weightKg: 50, durationSec: null, restSec: null, rpe: null, loadMode: 'assisted' },
+            { reps: 10, weightKg: null, durationSec: null, restSec: null, rpe: null, loadMode: 'bodyweight' },
           ],
           durationMin: null,
           distanceKm: null,
@@ -492,6 +518,7 @@ describe('桌面端 SQLite 分块导入', () => {
     call('saveHealthTraining', training)
     const before = call<{ trainings: HealthTraining[] }>('exportAllData')
     expect(before.trainings[0].exercises).toHaveLength(2)
+    expect(before.trainings[0].exercises[0].sets).toEqual(training.exercises[0].sets)
 
     call('replaceSections', {
       health: {
@@ -560,7 +587,10 @@ describe('桌面端 SQLite 分块导入', () => {
       updatedAt: 1_700_000_000_000,
       deletedAt: null,
     }
-    call('saveSchedule', item)
+    const revision = call<number>('saveSchedule', item)
+    expect(revision).toBeGreaterThan(item.updatedAt)
+    expect(call<number>('saveSchedule', { ...item, title: '练腿更新' }, revision)).toBeGreaterThan(revision)
+    expect(() => call('saveSchedule', { ...item, title: '过期写入' }, revision)).toThrow('STALE_SCHEDULE')
     const yearlyItem: ScheduleItem = {
       ...item,
       id: 'sc2',
@@ -616,8 +646,13 @@ describe('桌面端 SQLite 分块导入', () => {
       updatedAt: 1_700_000_000_000,
       deletedAt: null,
     }
-    call('saveHealthTraining', training)
+    const before = call<HealthTraining>('saveHealthTraining', training)
+    const saved = call<HealthTraining>('saveHealthTraining', { ...training, note: 'newer' }, before.updatedAt)
+    expect(saved.updatedAt).toBeGreaterThan(before.updatedAt)
+    expect(() => call('saveHealthTraining', training, before.updatedAt)).toThrow('STALE_TRAINING')
+    expect(call<HealthTraining[]>('trainingOfDay', training.dateKey)[0]).toMatchObject({ note: 'newer', updatedAt: saved.updatedAt })
     call('removeHealthTraining', 'tr2')
+    expect(() => call('saveHealthTraining', training, saved.updatedAt)).toThrow('STALE_TRAINING')
     expect(call<HealthTraining[]>('trainingOfDay', '2026-11-01')).toHaveLength(0)
     expect(call<HealthTraining[]>('trashedHealthTrainings')).toHaveLength(1)
 

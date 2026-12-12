@@ -32,6 +32,7 @@ export default function LocalSyncServerPage() {
   const { t, locale } = useI18n()
   const { showToast } = useToast()
   const [status, setStatus] = useState<LocalSyncServerStatus | null>(null)
+  const [trustCertificate, setTrustCertificate] = useState<{ certificateBase64: string; fingerprint: string } | null>(null)
   const [loading, setLoading] = useState(Boolean(server))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<'load' | 'action' | null>(null)
@@ -47,7 +48,9 @@ export default function LocalSyncServerPage() {
     setLoading(true)
     setError(null)
     try {
-      setStatus(await server.status())
+      const nextStatus = await server.status()
+      setStatus(nextStatus)
+      setTrustCertificate(nextStatus.running ? await server.readTrustCertificate() : null)
     } catch {
       setError('load')
     } finally {
@@ -58,8 +61,12 @@ export default function LocalSyncServerPage() {
   useEffect(() => {
     if (!server) return
     let active = true
-    void server.status().then((nextStatus) => {
-      if (active) setStatus(nextStatus)
+    void server.status().then(async (nextStatus) => {
+      const certificate = nextStatus.running ? await server.readTrustCertificate().catch(() => null) : null
+      if (active) {
+        setStatus(nextStatus)
+        setTrustCertificate(certificate)
+      }
     }).catch(() => {
       if (active) setError('load')
     }).finally(() => {
@@ -88,6 +95,7 @@ export default function LocalSyncServerPage() {
     try {
       const nextStatus = status.running ? await server.stop() : await server.start()
       setStatus(nextStatus)
+      setTrustCertificate(nextStatus.running ? await server.readTrustCertificate() : null)
       if (!nextStatus.running) {
         setPairingCode(null)
         setPairingCodeExpired(false)
@@ -144,8 +152,8 @@ export default function LocalSyncServerPage() {
     <PageShell
       title={t('localServer.title')}
       description={t('localServer.description')}
-      backTo="/me/settings"
-      backLabel={t('common.settings')}
+      backTo="/me"
+      backLabel={t('me.title')}
       badge={status && (
         <SettingBadge tone={status.running ? 'ok' : 'plain'}>
           {t(status.running ? 'localServer.statusOn' : 'localServer.statusOff')}
@@ -198,10 +206,18 @@ export default function LocalSyncServerPage() {
                     {status.urls.length > 0 ? (
                       <dd className="mt-2 grid gap-3">
                         {status.urls.map((url) => {
-                          const qrSvg = renderSVG(url, {
+                          const address = new URL(url).hostname
+                          const adapter = status.networkAdapters?.find((item) => item.address === address)
+                          const qrSvg = renderSVG(trustCertificate ? JSON.stringify({
+                            type: 'starburst-lan-sync',
+                            version: 1,
+                            origin: url,
+                            certificateBase64: trustCertificate.certificateBase64,
+                            fingerprint: trustCertificate.fingerprint,
+                          }) : url, {
                             ecc: 'M',
                             border: 4,
-                            pixelSize: 5,
+                            pixelSize: 4,
                             whiteColor: '#ffffff',
                             blackColor: '#111111',
                           })
@@ -210,10 +226,14 @@ export default function LocalSyncServerPage() {
                               <img
                                 src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}`}
                                 alt={t('localServer.addressQrAlt')}
-                                className="h-28 w-28 shrink-0 bg-white p-1"
+                                className="h-52 w-52 shrink-0 bg-white p-1"
                               />
                               <div className="min-w-0 flex-1">
-                                <p className="break-all font-mono text-xs text-fg">{url}</p>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="break-all font-mono text-xs text-fg">{url}</p>
+                                  {adapter?.recommended && <SettingBadge tone="ok">{t('localServer.recommendedAddress')}</SettingBadge>}
+                                </div>
+                                {adapter && <p className="mt-1 break-all text-xs text-muted">{t('localServer.networkAdapter', { name: adapter.name })}</p>}
                                 <button
                                   type="button"
                                   onClick={async () => {

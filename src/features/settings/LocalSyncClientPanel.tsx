@@ -5,9 +5,9 @@ import { OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { useI18n } from '@/shared/i18n/context'
 import { scanQrCode } from '@/platform/scanCode'
 import {
-  getAndroidLocalServerTrust,
-  pickAndroidLocalServerRoot,
-  trustAndroidLocalServerRoot,
+  getLocalServerTrust,
+  pickLocalServerRoot,
+  trustLocalServerRoot,
 } from '@/platform/localServerTrust'
 import { normalizeLocalPairingServiceOrigin } from '@/features/cloudSync/cloudSyncClient'
 import type { CloudSyncEndpointSelection } from '@/features/cloudSync/cloudSyncEndpoint'
@@ -30,12 +30,29 @@ function compactFingerprint(value: string) {
   return /^[A-F0-9]{64}$/.test(compact) ? compact : null
 }
 
+function fingerprintFromCertificateBase64(certificateBase64: string) {
+  if (certificateBase64.length > 48 * 1024) throw new Error('certificate_too_large')
+  const text = atob(certificateBase64)
+  const pem = /-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/.exec(text)
+  const derBytes = pem
+    ? Uint8Array.from(atob(pem[1].replace(/\s/g, '')), (character) => character.charCodeAt(0))
+    : Uint8Array.from(text, (character) => character.charCodeAt(0))
+  return crypto.subtle.digest('SHA-256', derBytes).then((digest) =>
+    [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join(':').toUpperCase(),
+  )
+}
+
 export default function LocalSyncClientPanel({ selection, officialAvailable, disabled, onActivate }: Props) {
   const { t } = useI18n()
-  const canUseLocal = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
+  const canUseLocal = Boolean(window.desktop?.isDesktop) ||
+    (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android')
+  const [targetMode, setTargetMode] = useState<'official' | 'local'>(
+    selection?.kind === 'local' ? 'local' : 'official',
+  )
   const [originDraft, setOriginDraft] = useState<string | null>(null)
   const [expectedFingerprint, setExpectedFingerprint] = useState('')
   const [selectedCertificate, setSelectedCertificate] = useState<SelectedCertificate | null>(null)
+  const [certificateFromQr, setCertificateFromQr] = useState(false)
   const [trusted, setTrusted] = useState<{ origin: string; fingerprint: string } | null>(null)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<'certificate' | 'trust' | null>(null)
@@ -64,7 +81,7 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
   useEffect(() => {
     let active = true
     if (!canUseLocal || !normalizedOrigin) return () => { active = false }
-    void getAndroidLocalServerTrust(normalizedOrigin).then((result) => {
+    void getLocalServerTrust(normalizedOrigin).then((result) => {
       if (active && result.trusted && result.fingerprint) {
         setTrusted({ origin: normalizedOrigin, fingerprint: result.fingerprint })
       }
@@ -77,7 +94,7 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
     setWorking(true)
     setError(null)
     try {
-      const result = await pickAndroidLocalServerRoot()
+      const result = await pickLocalServerRoot(normalizedOrigin, t('localServer.clientChooseCertificateTitle'))
       if (result.canceled) return
       if (!result.certificateBase64 || !result.fingerprint) throw new Error('certificate_missing')
       setSelectedCertificate({
@@ -85,6 +102,7 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
         certificateBase64: result.certificateBase64,
         fingerprint: result.fingerprint,
       })
+      setCertificateFromQr(false)
       setExpectedFingerprint('')
     } catch {
       setError('certificate')
@@ -100,10 +118,35 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
     try {
       const scanned = await scanQrCode()
       if (!scanned) return
-      const origin = normalizeLocalPairingServiceOrigin(scanned)
+      let origin: string
+      let qrCertificate: SelectedCertificate | null = null
+      let qrFingerprint = ''
+      if (scanned.startsWith('{')) {
+        if (scanned.length > 64 * 1024) throw new Error('local_qr_too_large')
+        const payload: unknown = JSON.parse(scanned)
+        if (
+          !payload || typeof payload !== 'object' ||
+          (payload as Record<string, unknown>).type !== 'starburst-lan-sync' ||
+          (payload as Record<string, unknown>).version !== 1 ||
+          typeof (payload as Record<string, unknown>).origin !== 'string' ||
+          typeof (payload as Record<string, unknown>).certificateBase64 !== 'string' ||
+          typeof (payload as Record<string, unknown>).fingerprint !== 'string'
+        ) throw new Error('local_qr_invalid')
+        const value = payload as { origin: string; certificateBase64: string; fingerprint: string }
+        origin = normalizeLocalPairingServiceOrigin(value.origin)
+        const fingerprint = await fingerprintFromCertificateBase64(value.certificateBase64)
+        if (compactFingerprint(fingerprint) !== compactFingerprint(value.fingerprint)) {
+          throw new Error('local_qr_fingerprint_mismatch')
+        }
+        qrCertificate = { origin, certificateBase64: value.certificateBase64, fingerprint }
+        qrFingerprint = value.fingerprint
+      } else {
+        origin = normalizeLocalPairingServiceOrigin(scanned)
+      }
       setOriginDraft(origin)
-      setSelectedCertificate(null)
-      setExpectedFingerprint('')
+      setSelectedCertificate(qrCertificate)
+      setCertificateFromQr(Boolean(qrCertificate))
+      setExpectedFingerprint(qrFingerprint)
       setTrusted(null)
       setError(null)
     } catch {
@@ -118,7 +161,7 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
     setWorking(true)
     setError(null)
     try {
-      const result = await trustAndroidLocalServerRoot({
+      const result = await trustLocalServerRoot({
         origin: normalizedOrigin,
         certificateBase64: selectedCertificate.certificateBase64,
         expectedFingerprint: expectedCompactFingerprint!.match(/.{2}/g)!.join(':'),
@@ -137,7 +180,7 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
     setWorking(true)
     setError(null)
     try {
-      const latestTrust = await getAndroidLocalServerTrust(normalizedOrigin)
+      const latestTrust = await getLocalServerTrust(normalizedOrigin)
       if (!latestTrust.trusted) {
         setTrusted(null)
         setError('trust')
@@ -159,17 +202,31 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
             ? `${t('localServer.clientLocal')}: ${selection.origin}`
             : t('localServer.clientOfficial')}
         </p>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label={t('localServer.clientTarget')}>
           <button
             type="button"
             disabled={!officialAvailable || disabled || working}
-            aria-pressed={selection?.kind === 'official'}
-            onClick={() => void onActivate({ kind: 'official' })}
-            className={selection?.kind === 'official' ? SOLID_BUTTON : OUTLINE_BUTTON}
+            aria-pressed={targetMode === 'official'}
+            onClick={() => {
+              setTargetMode('official')
+              void onActivate({ kind: 'official' })
+            }}
+            className={targetMode === 'official' ? SOLID_BUTTON : OUTLINE_BUTTON}
           >{t('localServer.clientOfficial')}</button>
+          <button
+            type="button"
+            disabled={disabled || working}
+            aria-pressed={targetMode === 'local'}
+            onClick={() => setTargetMode('local')}
+            className={targetMode === 'local' ? SOLID_BUTTON : OUTLINE_BUTTON}
+          >{t('localServer.clientThirdParty')}</button>
         </div>
 
-        {!canUseLocal ? (
+        {targetMode === 'official' ? (
+          !officialAvailable && (
+            <p className="mt-4 text-sm text-muted">{t('cloudSync.endpointUnavailable')}</p>
+          )
+        ) : !canUseLocal ? (
           <p className="mt-4 text-sm text-muted">{t('localServer.clientUnsupported')}</p>
         ) : (
           <div className="mt-4 border-t border-line pt-4">
@@ -190,6 +247,7 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
               onChange={(event) => {
                 setOriginDraft(event.target.value)
                 setSelectedCertificate(null)
+                setCertificateFromQr(false)
                 setExpectedFingerprint('')
                 setTrusted(null)
                 setError(null)
@@ -210,6 +268,11 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
               <p role="alert" className="mt-2 text-xs text-danger">{t('localServer.clientInvalidOrigin')}</p>
             )}
 
+            <p className="mt-3 rounded-lg border border-line bg-surface px-3 py-2 text-xs text-muted">
+              {t(certificateFromQr
+                ? 'localServer.clientQrCertificateHint'
+                : 'localServer.clientCertificateTransferHint')}
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -227,7 +290,9 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
             {selectedCertificate?.origin === normalizedOrigin && (
               <>
                 <label className="mt-3 block text-sm font-medium text-fg" htmlFor="local-sync-expected-fingerprint">
-                  {t('localServer.clientExpectedFingerprint')}
+                  {t(certificateFromQr
+                    ? 'localServer.clientQrExpectedFingerprint'
+                    : 'localServer.clientExpectedFingerprint')}
                 </label>
                 <input
                   id="local-sync-expected-fingerprint"
@@ -237,7 +302,7 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
                   autoCorrect="off"
                   spellCheck={false}
                   value={expectedFingerprint}
-                  disabled={disabled || working}
+                  disabled={disabled || working || certificateFromQr}
                   onChange={(event) => setExpectedFingerprint(event.target.value)}
                   className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 font-mono text-xs text-fg"
                 />
@@ -258,9 +323,10 @@ export default function LocalSyncClientPanel({ selection, officialAvailable, dis
             )}
 
             {currentTrust && (
-              <p role="status" className="mt-3 break-all text-xs text-fg">
-                {t('localServer.clientAlreadyTrusted')} <span className="font-mono">{currentTrust.fingerprint}</span>
-              </p>
+              <div role="status" className="mt-3 space-y-1 break-all text-xs text-fg">
+                <p>{t('localServer.clientAlreadyTrusted')} <span className="font-mono">{currentTrust.fingerprint}</span></p>
+                <p className="text-muted">{t('localServer.clientTrustNextHint')}</p>
+              </div>
             )}
             {currentTrust && !isCurrentLocalOrigin && (
               <button

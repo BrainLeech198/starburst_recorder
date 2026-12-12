@@ -239,7 +239,7 @@ export interface DiaryStore {
   /** 按短编号找一篇（URL 里用的就是它） */
   entryByCode(code: string): Promise<DiaryEntry | undefined>
   createEntry(dateKey: string): Promise<DiaryEntry>
-  updateContent(id: string, content: string, images: DiaryImage[]): Promise<void>
+  updateContent(id: string, content: string, images: DiaryImage[], dateKey?: string): Promise<void>
   /** Pending local entities across all structured database tables. */
   pendingCloudChanges(limit?: number): Promise<PendingCloudChange[]>
   /** Pending diary content writes; one latest snapshot per record, loaded consistently with its marker. */
@@ -280,7 +280,7 @@ export interface DiaryStore {
   addStamp(dateKey: string): Promise<DiaryStamp>
   updateStamp(
     id: string,
-    patch: { time?: string; content?: string; images?: DiaryImage[] },
+    patch: { dateKey?: string; time?: string; content?: string; images?: DiaryImage[] },
   ): Promise<void>
   /** 整组替换标签 */
   setStampTags(id: string, tags: string[]): Promise<void>
@@ -386,7 +386,7 @@ export interface DiaryStore {
   /** 身体档案；还没填过就是 undefined，页面据此显示「先补全」 */
   healthProfile(): Promise<HealthProfile | undefined>
   /** 整行覆盖保存，不做字段级合并：页面拿到的就是完整一份 */
-  saveHealthProfile(profile: HealthProfile): Promise<HealthProfile>
+  saveHealthProfile(profile: HealthProfile, expectedUpdatedAt?: number): Promise<HealthProfile>
   /** 只删除固定 id='me' 的档案；调用方负责确认与撤销快照。 */
   deleteHealthProfile(): Promise<void>
   /** 食物库，按名称排序，已软删除的不算 */
@@ -435,8 +435,7 @@ export interface DiaryStore {
   /** 有摄入记录的所有日期，日历上用来标「这天记过」 */
   intakeDays(): Promise<string[]>
   addIntake(intake: HealthIntake): Promise<HealthIntake>
-  /** 整行更新已有摄入；找不到 id 时按新增处理 */
-  saveIntake(intake: HealthIntake): Promise<HealthIntake>
+  saveIntake(intake: HealthIntake, expectedUpdatedAt?: number): Promise<HealthIntake>
   removeIntake(id: string): Promise<void>
   /** 批量软删除，返回实际改到的行数 */
   removeIntakes(ids: string[]): Promise<number>
@@ -453,7 +452,7 @@ export interface DiaryStore {
   /** 有睡眠记录的所有日期，日历上用来标「这天记过」 */
   sleepDays(): Promise<string[]>
   /** 新增或整行覆盖；返回存进去的那一条 */
-  saveHealthSleep(sleep: HealthSleep): Promise<HealthSleep>
+  saveHealthSleep(sleep: HealthSleep, expected?: { dateKey: string; updatedAt: number } | null): Promise<HealthSleep>
   /** 软删除：只打标记，可撤销 */
   removeHealthSleep(id: string): Promise<void>
   restoreHealthSleep(id: string): Promise<void>
@@ -480,7 +479,7 @@ export interface DiaryStore {
   /** 最近一次训练（不含回收站），用来算断档天数与「复制上次」 */
   latestTraining(): Promise<HealthTraining | undefined>
   /** 新增或整行覆盖；返回存进去的那一条 */
-  saveHealthTraining(training: HealthTraining): Promise<HealthTraining>
+  saveHealthTraining(training: HealthTraining, expectedUpdatedAt?: number): Promise<HealthTraining>
   /** 软删除：只打标记，可撤销 */
   removeHealthTraining(id: string): Promise<void>
   restoreHealthTraining(id: string): Promise<void>
@@ -524,7 +523,7 @@ export interface DiaryStore {
   /** 回收站里的日程，最近删的排前面 */
   trashedSchedules(): Promise<ScheduleItem[]>
   /** 新增或整行覆盖；返回存进去的那一条 */
-  saveSchedule(item: ScheduleItem): Promise<ScheduleItem>
+  saveSchedule(item: ScheduleItem, expectedUpdatedAt?: number): Promise<ScheduleItem>
   /** 软删除：只打标记，可撤销 */
   removeSchedule(id: string): Promise<void>
   restoreSchedule(id: string): Promise<void>

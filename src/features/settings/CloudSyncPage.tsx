@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import PageShell from '@/shared/ui/PageShell'
 import SettingCard, { SettingGroup } from '@/shared/ui/SettingCard'
+import SettingRow from '@/shared/ui/SettingRow'
 import ConfirmDialog from '@/shared/ui/ConfirmDialog'
 import { useI18n } from '@/shared/i18n/context'
 import { useToast } from '@/app/providers/ToastProvider'
@@ -47,7 +48,7 @@ import { applyPrefs } from '@/features/settings/userPrefs'
 import { importChatSessions } from '@/features/assistant/assistantChatStore'
 import { saveBinaryStreamFile, describeSave } from '@/platform/saveFile'
 import { desktopBridge } from '@/platform/desktop'
-import { getAndroidLocalServerTrust } from '@/platform/localServerTrust'
+import { getLocalServerTrust } from '@/platform/localServerTrust'
 import LocalSyncClientPanel from './LocalSyncClientPanel'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 import {
@@ -153,6 +154,8 @@ export default function CloudSyncPage() {
   const [identifier, setIdentifier] = useState('')
   const [code, setCode] = useState('')
   const [localPairingCode, setLocalPairingCode] = useState('')
+  const [pairingInputOpen, setPairingInputOpen] = useState(false)
+  const [pairingCodeError, setPairingCodeError] = useState(false)
   const [identities, setIdentities] = useState<CloudSyncIdentitySummary[]>([])
   const [linkChannel, setLinkChannel] = useState<CloudSyncIdentityChannel | null>(null)
   const [linkIdentifier, setLinkIdentifier] = useState('')
@@ -283,7 +286,7 @@ export default function CloudSyncPage() {
     setBusy(true)
     try {
       if (localPairing && endpointSelection?.kind === 'local') {
-        const trust = await getAndroidLocalServerTrust(endpointSelection.origin)
+        const trust = await getLocalServerTrust(endpointSelection.origin)
         if (!trust.trusted) {
           showToast({ message: t('localServer.clientTrustError') })
           return
@@ -307,9 +310,16 @@ export default function CloudSyncPage() {
       setIdentifier('')
       setCode('')
       setLocalPairingCode('')
+      setPairingInputOpen(false)
+      setPairingCodeError(false)
       await refresh()
     } catch (error) {
-      showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+      if (error instanceof ClientError && error.code === 'local_pairing_code_invalid') {
+        setLocalPairingCode('')
+        setPairingCodeError(true)
+      } else {
+        showToast({ message: t('cloudSync.error', { detail: errorCode(error, t) }) })
+      }
     } finally { setBusy(false) }
   }
 
@@ -392,6 +402,8 @@ export default function CloudSyncPage() {
       setIdentifier('')
       setCode('')
       setLocalPairingCode('')
+      setPairingInputOpen(false)
+      setPairingCodeError(false)
       cancelIdentityLink()
       notifyCloudSyncSessionChanged(null)
       notifyCloudSyncStateChanged()
@@ -756,19 +768,31 @@ export default function CloudSyncPage() {
 
   return (
     <PageShell
-      title={endpointSelection?.kind === 'local' ? t('localServer.clientTitle') : t('cloudSync.title')}
-      description={endpointSelection?.kind === 'local' ? t('localServer.clientDescription') : t('cloudSync.description')}
-      backTo="/me/settings"
-      backLabel={t('common.settings')}
+      title={t('syncHub.title')}
+      description={t('syncHub.description')}
+      backTo="/me"
+      backLabel={t('me.title')}
     >
-      {devicePlatform() === 'android' && (
-        <LocalSyncClientPanel
-          selection={endpointSelection}
-          officialAvailable={Boolean(CLOUD_API)}
-          disabled={operationBusy || endpointSelection === null}
-          onActivate={activateEndpoint}
-        />
+      {window.desktop?.isDesktop && (
+        <div className="mb-3">
+          <SettingRow
+            to="/me/settings/local-sync-server"
+            emoji="🖧"
+            title={t('syncHub.hostTitle')}
+            hint={t('syncHub.hostHint')}
+          />
+        </div>
       )}
+
+      <LocalSyncClientPanel
+        key={endpointSelection
+          ? `${endpointSelection.kind}:${endpointSelection.kind === 'local' ? endpointSelection.origin : ''}`
+          : 'loading'}
+        selection={endpointSelection}
+        officialAvailable={Boolean(CLOUD_API)}
+        disabled={operationBusy || endpointSelection === null}
+        onActivate={activateEndpoint}
+      />
 
       <SettingGroup label={t('cloudSync.status')}>
         <SettingCard>
@@ -790,30 +814,42 @@ export default function CloudSyncPage() {
         </SettingCard>
       </SettingGroup>
 
-      {runtime && enabled && !session && devicePlatform() === 'android' && endpointSelection?.kind === 'local' && (
+      {runtime && enabled && !session && endpointSelection?.kind === 'local' && (
         <SettingGroup label={t('localServer.pairing')}>
           <SettingCard>
             <p className="text-xs text-muted">{t('localServer.clientPairingHint')}</p>
-            <label className="mt-3 block text-sm font-medium text-fg" htmlFor="local-sync-pairing-code">
-              {t('localServer.clientPairingCode')}
-            </label>
-            <input
-              id="local-sync-pairing-code"
-              type="tel"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={8}
-              value={localPairingCode}
-              disabled={busy}
-              onChange={(event) => setLocalPairingCode(event.target.value.replace(/\D/g, '').slice(0, 8))}
-              className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 font-mono text-lg tracking-[0.2em] text-fg"
-            />
-            <button
-              type="button"
-              disabled={operationBusy || localPairingCode.length !== 8}
-              onClick={() => void signIn()}
-              className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-            >{t('localServer.clientPair')}</button>
+            {!pairingInputOpen ? (
+              <button
+                type="button"
+                disabled={operationBusy}
+                onClick={() => { setPairingInputOpen(true); setPairingCodeError(false) }}
+                className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              >{t('localServer.clientPairingStart')}</button>
+            ) : (
+              <>
+                <label className="mt-3 block text-sm font-medium text-fg" htmlFor="local-sync-pairing-code">
+                  {t('localServer.clientPairingCode')}
+                </label>
+                <input
+                  id="local-sync-pairing-code"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={8}
+                  value={localPairingCode}
+                  disabled={busy}
+                  onChange={(event) => { setLocalPairingCode(event.target.value.replace(/\D/g, '').slice(0, 8)); setPairingCodeError(false) }}
+                  className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2 font-mono text-lg tracking-[0.2em] text-fg"
+                />
+                {pairingCodeError && <p role="alert" className="mt-2 text-xs text-danger">{t('localServer.clientPairingInvalid')}</p>}
+                <button
+                  type="button"
+                  disabled={operationBusy || localPairingCode.length !== 8}
+                  onClick={() => void signIn()}
+                  className="mt-3 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                >{t('localServer.clientPair')}</button>
+              </>
+            )}
           </SettingCard>
         </SettingGroup>
       )}

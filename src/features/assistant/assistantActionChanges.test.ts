@@ -11,6 +11,22 @@ function emptyData(): BackupData {
 }
 
 describe('assistant action change preview', () => {
+  it('shows before and after for the identified exercise and set', () => {
+    const set = { reps: 10, weightKg: 50, durationSec: null, restSec: null, rpe: 7 }
+    const before = { id: 'ex-1', name: 'Bench', kind: 'strength' as const, muscle: 'chest', note: '', durationMin: null, distanceKm: null, sets: [set] }
+    const old = { id: 't1', code: 't000001', dateKey: '2026-11-12', time: '12:00:00', kind: 'strength' as const,
+      title: '', durationMin: null, kcalBurned: null, feeling: null, note: '', createdAt: 1, updatedAt: 1, deletedAt: null, exercises: [before] }
+    const data = emptyData()
+    data.trainings.push(old)
+    const action: AssistantAction = { kind: 'trainingEdit', code: old.code, dateKey: old.dateKey, expectedTraining: old,
+      exerciseEdits: [{ before, after: { ...before, name: 'Incline bench', sets: [{ ...set, weightKg: 55, rpe: null }] } }] }
+    expect(buildAssistantActionChanges(action, data)).toEqual([
+      { field: 'training.exerciseName', context: 'ex-1', before: 'Bench', after: 'Incline bench' },
+      { field: 'training.weightKg', context: 'Bench [ex-1] #1', before: '50', after: '55' },
+      { field: 'training.rpe', context: 'Bench [ex-1] #1', before: '7', after: '—' },
+    ])
+  })
+
   it('captures only changed finance fields as before/after values', () => {
     const data = emptyData()
     data.finance.push({

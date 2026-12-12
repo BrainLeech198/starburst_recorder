@@ -62,6 +62,18 @@ contextBridge.exposeInMainWorld('desktop', {
     createPairingCode: () => ipcRenderer.invoke('local-sync-server:create-pairing-code'),
     openDataDirectory: () => ipcRenderer.invoke('local-sync-server:open-data-directory'),
     openTrustCertificate: () => ipcRenderer.invoke('local-sync-server:open-trust-certificate'),
+    readTrustCertificate: () => ipcRenderer.invoke('local-sync-server:read-trust-certificate'),
+  },
+  localSyncClient: {
+    pickRootCertificate: (origin, title) => ipcRenderer.invoke('local-sync-client:pick-root-certificate', origin, title),
+    trustRootCertificate: (options) => ipcRenderer.invoke('local-sync-client:trust-root-certificate', options),
+    getTrustedRoot: (origin) => ipcRenderer.invoke('local-sync-client:get-trusted-root', origin),
+    clearTrustedRoot: (origin) => ipcRenderer.invoke('local-sync-client:clear-trusted-root', origin),
+    openRequest: (options) => ipcRenderer.invoke('local-sync-client:open-request', options),
+    writeRequestChunk: (options) => ipcRenderer.invoke('local-sync-client:write-request-chunk', options),
+    finishRequest: (options) => ipcRenderer.invoke('local-sync-client:finish-request', options),
+    readResponseChunk: (options) => ipcRenderer.invoke('local-sync-client:read-response-chunk', options),
+    cancelRequest: (options) => ipcRenderer.invoke('local-sync-client:cancel-request', options),
   },
   // 快速记一笔的小窗：记完自己关掉，并顺手通知其他窗口刷新
   quick: {

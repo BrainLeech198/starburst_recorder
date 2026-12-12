@@ -14,13 +14,79 @@ import type {
   HealthTraining,
   PresetKind,
   TrainingKind,
+  TrainingExercise,
+  TrainingSet,
 } from '@/core/db/schema'
 import { formatClock, isDateKey, shiftDay } from '@/core/utils/dateKey'
+import { translate } from '@/shared/i18n/context'
 import { trainingLabel } from '@/features/training/trainingMath'
 import { canonicalizeExercises } from '@/features/training/exerciseLibrary'
 import { FINANCE_CATEGORIES } from '@/features/finance/financeCategories'
-import { findMemoryByText, type AssistantMemory, type AssistantMemoryKind } from './assistantMemory'
-import { pickMonthlyDays, pickYearlyDates } from '@/core/db/normalize'
+import { resolveMemoryTarget, type AssistantMemory, type AssistantMemoryKind } from './assistantMemory'
+import { pickMonthlyDays, pickTags, pickYearlyDates } from '@/core/db/normalize'
+import { combineIntakeDrafts, foodMacros, mealServingGrams, round2 } from '@/features/health/healthMath'
+import { isRestoreKind, restoreCandidate, type RestoreKind } from './assistantRestoreTarget'
+import type { IntakeComponent, ScheduleItem, SleepNap } from '@/core/db/schema'
+import { checkInFor, isDoneOn, occursOn, recordedAtForCheckIn } from '@/features/schedule/scheduleMath'
+
+type DateMove = { id?: string; newDate?: string; expectedUpdatedAt?: number }
+
+export type SubmittedImages = { sessionId: string; messageId: string; images: { ref: string; name: string }[] }
+export type RecordPhotoTarget = 'diary' | 'stamp' | 'finance' | 'food' | 'meal'
+
+function selectImages(raw: unknown, source?: SubmittedImages): SubmittedImages | null {
+  if (!source || !Array.isArray(raw) || raw.length < 1 || raw.length > 3 || new Set(raw).size !== raw.length) return null
+  const images = raw.flatMap((ref) => {
+    if (typeof ref !== 'string' || !/^[\w-]+$/.test(ref)) return []
+    const matches = source.images.filter((image) => image.ref === ref)
+    return matches.length === 1 ? matches : []
+  })
+  return images.length === raw.length ? { ...source, images } : null
+}
+
+export function hasCheckInRoom(item: ScheduleItem, dateKey: string): boolean {
+  return (item.repeat === 'none' || isDoneOn(item, dateKey) || item.doneDays.length < 400) &&
+    (checkInFor(item, dateKey) !== null || (item.checkIns ?? []).length < 400)
+}
+
+export function photoTargetRows(data: AssistantDataSource, target: RecordPhotoTarget) {
+  switch (target) {
+    case 'diary': return data.entries
+    case 'stamp': return data.stamps
+    case 'finance': return data.finance
+    case 'food': return data.foods
+    case 'meal': return data.meals
+  }
+}
+
+function parseCheckInTime(raw: unknown): number | null {
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(raw) || !isDateKey(raw.slice(0, 10))) return null
+  const timestamp = Date.parse(raw)
+  return Number.isFinite(timestamp) ? timestamp : null
+}
+
+type MealSnapshot = {
+  mealId: string
+  requestedGrams: number
+  name: string
+  grams: number
+  kcal: number
+  protein: number
+  carbs: number
+  fat: number
+  components: IntakeComponent[]
+}
+
+type RestoreRecord = {
+  kind: 'restoreRecord'
+  recordKind: RestoreKind
+  code: string
+  id: string
+  createdAt: number
+  updatedAt: number
+  deletedAt: number
+  label: string
+}
 
 type ProfileFields = {
   sex?: HealthSex
@@ -37,6 +103,9 @@ type ProfileFields = {
 }
 
 export type AssistantAction =
+  | { kind: 'scheduleCheckIn'; id: string; code: string; title: string; dateKey: string; note?: string; recordedAt: number | null; expectedUpdatedAt: number; attachment?: SubmittedImages }
+  | { kind: 'recordPhotoAttach'; target: RecordPhotoTarget; id: string; code: string; title: string; expectedUpdatedAt: number; attachment: SubmittedImages }
+  | RestoreRecord
   | { kind: 'scheduleCreate'; dateKey: string; endDate: string | null; time: string; title: string; note: string; repeat: ScheduleRepeat; weeklyDays: number[]; monthlyDays: number[]; yearlyDates: string[]; remind: boolean }
   | { kind: 'scheduleEdit'; code: string; dateKey: string; title: string; time?: string; newDateKey?: string; newTitle?: string; note?: string; repeat?: ScheduleRepeat; endDate?: string; weeklyDays?: number[]; monthlyDays?: number[]; yearlyDates?: string[]; remind?: boolean }
   | { kind: 'scheduleDelete'; code: string; dateKey: string; title: string }
@@ -63,12 +132,15 @@ export type AssistantAction =
       overwrite: boolean
     }
   | { kind: 'weigh'; dateKey: string; weightKg: number }
-  | { kind: 'weighEdit'; dateKey: string; weightKg: number; previousKg: number }
+  | ({ kind: 'weighEdit'; dateKey: string; weightKg: number; previousKg: number; createdAt?: number } & DateMove)
   | {
       kind: 'intake'
       dateKey: string
       time: string
       foodId: string | null
+      mealId?: string
+      requestedGrams?: number
+      components?: IntakeComponent[]
       name: string
       grams: number
       kcal: number
@@ -76,15 +148,15 @@ export type AssistantAction =
       carbs: number
       fat: number
     }
-  | { kind: 'diaryEdit'; code: string; dateKey: string; content: string }
-  | {
+  | ({ kind: 'diaryEdit'; code: string; dateKey: string; content: string } & DateMove)
+  | ({
       kind: 'stampEdit'
       code: string
       dateKey: string
       time?: string
       content?: string
-    }
-  | {
+    } & DateMove)
+  | ({
       kind: 'financeEdit'
       code: string
       dateKey: string
@@ -93,7 +165,7 @@ export type AssistantAction =
       direction?: FinanceKind
       category?: string
       note?: string
-    }
+    } & DateMove)
   | {
       kind: 'financeDelete'
       code: string
@@ -111,27 +183,29 @@ export type AssistantAction =
       wakeTime: string
     }
   | { kind: 'diaryDelete'; code: string; dateKey: string; content: string }
-  | {
+  | ({
       kind: 'intakeEdit'
       code: string
       dateKey: string
       time?: string
       foodId?: string
+      meal?: MealSnapshot
       name?: string
       grams?: number
       kcal?: number
       protein?: number
       carbs?: number
       fat?: number
-    }
-  | {
+    } & DateMove)
+  | ({
       kind: 'sleepEdit'
       dateKey: string
       bedtime?: string
       wakeTime?: string
       quality?: number
       note?: string
-    }
+      nap?: SleepNap
+    } & DateMove)
   | { kind: 'weighDelete'; dateKey: string; weightKg: number; createdAt: number }
   | {
       kind: 'foodCreate'
@@ -140,6 +214,7 @@ export type AssistantAction =
       protein: number
       carbs: number
       fat: number
+      tags?: string[]
       servingName: string | null
       servingGrams: number | null
     }
@@ -151,6 +226,7 @@ export type AssistantAction =
       protein?: number
       carbs?: number
       fat?: number
+      tags?: string[]
       servingName?: string | null
       servingGrams?: number | null
     }
@@ -181,6 +257,8 @@ export type AssistantAction =
       kind: 'trainingEdit'
       code: string
       dateKey: string
+      expectedTraining: HealthTraining
+      exerciseEdits?: { before: TrainingExercise; after: TrainingExercise }[]
       time?: string
       trainingKind?: TrainingKind
       title?: string
@@ -192,11 +270,13 @@ export type AssistantAction =
   | { kind: 'trainingDelete'; code: string; dateKey: string; label: string }
   | {
       kind: 'memoryEdit'
+      id?: string
+      expectedUpdatedAt?: number
       text: string
       newText?: string
       memoryKind?: AssistantMemoryKind
     }
-  | { kind: 'memoryDelete'; text: string; memoryKind: AssistantMemoryKind }
+  | { kind: 'memoryDelete'; id?: string; expectedUpdatedAt?: number; text: string; memoryKind: AssistantMemoryKind }
 
 /** 套餐成分：foodId 用来落库，name 只用于描述卡片 */
 export interface MealItemArg {
@@ -205,14 +285,7 @@ export interface MealItemArg {
   grams: number
 }
 
-/** 训练的一组：没填的字段一律 null */
-export interface TrainingSetArg {
-  reps: number | null
-  weightKg: number | null
-  durationSec: number | null
-  restSec: number | null
-  rpe: number | null
-}
+export type TrainingSetArg = TrainingSet
 
 export interface TrainingExerciseArg {
   name: string
@@ -231,6 +304,7 @@ export interface ActionBuildContext {
   now?: number
   /** 长期记忆；改删记忆时用来核对原文 */
   memories?: AssistantMemory[]
+  submittedImages?: SubmittedImages
 }
 
 export type ActionBuildResult =
@@ -293,7 +367,7 @@ function findFood(ctx: ActionBuildContext, code: string) {
 }
 
 /** 套餐没有短编号，只能按 mealId 定位 */
-function findMeal(ctx: ActionBuildContext, mealId: string) {
+function findMeal(ctx: Pick<ActionBuildContext, 'data'>, mealId: string) {
   return ctx.data.meals.find((item) => item.deletedAt === null && item.id === mealId) ?? null
 }
 
@@ -373,11 +447,30 @@ function mealItemsArg(
   return { ok: true, items }
 }
 
-function memoryArg(
-  ctx: ActionBuildContext,
-  text: string,
-): AssistantMemory | null {
-  return findMemoryByText(ctx.memories ?? [], text)
+function memoryArg(ctx: ActionBuildContext, args: Record<string, unknown>) {
+  return resolveMemoryTarget(ctx.memories ?? [], args.id, textArg(args, 'text'))
+}
+
+export function mealSnapshot(ctx: Pick<ActionBuildContext, 'data'>, args: Record<string, unknown>): MealSnapshot | null {
+  const meal = findMeal(ctx, textArg(args, 'mealId'))
+  if (!meal) return null
+  const serving = mealServingGrams(meal.items)
+  const grams = args.grams === undefined ? serving : numberArg(args, 'grams')
+  if (!serving || grams === null || grams <= 0 || grams > 5000) return null
+  const components: IntakeComponent[] = []
+  for (const item of meal.items) {
+    const food = ctx.data.foods.find((food) => food.id === item.foodId && food.deletedAt === null)
+    const amount = round2(item.grams * (grams / serving))
+    if (!food || amount <= 0) return null
+    components.push({ foodId: food.id, name: food.name, grams: amount, ...foodMacros(food, amount) })
+  }
+  return { mealId: meal.id, requestedGrams: grams, name: meal.name, ...combineIntakeDrafts([{
+    foodId: null, name: meal.name, grams, kcal: 0, protein: 0, carbs: 0, fat: 0, components,
+  }]) }
+}
+
+function hasMealOverrides(args: Record<string, unknown>) {
+  return ['foodId', 'name', 'kcal', 'protein', 'carbs', 'fat', 'nutrition', 'macros'].some((key) => args[key] !== undefined)
 }
 
 /**
@@ -415,9 +508,11 @@ function trainingSetsArg(raw: unknown): TrainingSetArg[] {
   if (!Array.isArray(raw)) return []
   return raw.slice(0, 30).map((entry) => {
     const record = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {}
+    const { loadMode } = record
     return {
+      ...(loadMode === 'weighted' || loadMode === 'assisted' || loadMode === 'bodyweight' ? { loadMode } : {}),
       reps: boundedNumber(record.reps, 0, 1000),
-      weightKg: boundedNumber(record.weightKg, 0, 1000),
+      weightKg: loadMode === 'bodyweight' ? null : boundedNumber(record.weightKg, 0, 1000),
       durationSec: boundedNumber(record.durationSec, 0, 86400),
       restSec: boundedNumber(record.restSec, 0, 3600),
       rpe: boundedNumber(record.rpe, 1, 10),
@@ -452,6 +547,68 @@ function trainingExercisesArg(
 }
 
 /** 按短编号找训练；编号为空时退回「最近一次」 */
+const SET_PATCH_LIMITS = {
+  reps: [0, 1000], weightKg: [0, 1000], durationSec: [0, 86400], restSec: [0, 3600], rpe: [1, 10],
+} as const satisfies Record<Exclude<keyof TrainingSet, 'loadMode'>, readonly [number, number]>
+
+function objectArg(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+}
+
+function buildExerciseEdits(raw: unknown, target: HealthTraining) {
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  const ids = new Set<string>()
+  const edits: NonNullable<Extract<AssistantAction, { kind: 'trainingEdit' }>['exerciseEdits']> = []
+  for (const entry of raw) {
+    const patch = objectArg(entry)
+    if (!patch || typeof patch.id !== 'string' || !patch.id.trim() || ids.has(patch.id) ||
+      Object.keys(patch).some((key) => !['id', 'name', 'sets'].includes(key))) return null
+    ids.add(patch.id)
+    const matches = target.exercises.filter((exercise) => exercise.id === patch.id)
+    if (matches.length !== 1) return null
+    const before = matches[0]
+    const after = { ...before }
+    if ('name' in patch) {
+      if (typeof patch.name !== 'string' || !patch.name.trim()) return null
+      after.name = patch.name.trim().slice(0, 60)
+    }
+    if ('sets' in patch) {
+      if (!Array.isArray(patch.sets) || patch.sets.length === 0) return null
+      const indices = new Set<number>()
+      after.sets = [...before.sets]
+      for (const entry of patch.sets) {
+        const set = objectArg(entry)
+        const index = set?.index
+        if (!set || typeof index !== 'number' || !Number.isInteger(index) || index < 1 || index > before.sets.length ||
+          indices.has(index) || Object.keys(set).length < 2) return null
+        indices.add(index)
+        const next = { ...before.sets[index - 1] }
+        for (const [key, value] of Object.entries(set)) {
+          if (key === 'index') continue
+          if (key === 'loadMode') {
+            if (value !== 'weighted' && value !== 'assisted' && value !== 'bodyweight') return null
+            next.loadMode = value
+            continue
+          }
+          if (!Object.hasOwn(SET_PATCH_LIMITS, key)) return null
+          const field = key as keyof typeof SET_PATCH_LIMITS
+          const [min, max] = SET_PATCH_LIMITS[field]
+          if (value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)) return null
+          next[field] = value
+        }
+        if (next.loadMode === 'bodyweight') {
+          if ('weightKg' in set && set.weightKg !== null) return null
+          next.weightKg = null
+        }
+        after.sets[index - 1] = next
+      }
+    }
+    if (JSON.stringify(before) === JSON.stringify(after)) return null
+    edits.push({ before, after })
+  }
+  return edits
+}
+
 function trainingRef(ctx: ActionBuildContext, code: string): HealthTraining | null {
   const alive = ctx.data.trainings.filter((item) => item.deletedAt === null)
   if (code !== '') return alive.find((item) => item.code === code) ?? null
@@ -468,7 +625,39 @@ export function buildAssistantAction(
   args: Record<string, unknown>,
   ctx: ActionBuildContext,
 ): ActionBuildResult {
+  const hasNewDate = ['update_diary', 'update_stamp', 'update_finance', 'update_intake', 'update_sleep', 'update_weigh'].includes(name) && args.newDate !== undefined
+  const newDate = hasNewDate ? explicitDayArg({ date: args.newDate }, ctx) : undefined
+  if (newDate === null) return fail(translate('assistant.dateMove.invalid'))
+  const move = (row: { id: string; dateKey: string; updatedAt: number }): DateMove =>
+    newDate && newDate !== row.dateKey ? { id: row.id, newDate, expectedUpdatedAt: row.updatedAt } : {}
   switch (name) {
+    case 'check_in_schedule': {
+      const code = textArg(args, 'code')
+      const dateKey = explicitDayArg(args, ctx)
+      const matches = ctx.data.schedules.filter((row) => row.deletedAt === null && row.code === code)
+      const item = matches.length === 1 ? matches[0] : null
+      if (!item || !dateKey || !occursOn(item, dateKey) || !hasCheckInRoom(item, dateKey)) return fail(translate('assistant.checkInUnavailable'))
+      const timestamp = args.recordedAt === undefined ? undefined : parseCheckInTime(args.recordedAt)
+      if (timestamp === null) return fail(translate('assistant.checkInUnavailable'))
+      const attachment = args.attachmentRefs === undefined ? undefined : selectImages(args.attachmentRefs, ctx.submittedImages)
+      if (attachment === null) return fail(translate('assistant.attachmentUnavailable'))
+      return { ok: true, action: {
+        kind: 'scheduleCheckIn', id: item.id, code, title: item.title, dateKey, expectedUpdatedAt: item.updatedAt,
+        recordedAt: timestamp ?? recordedAtForCheckIn(item, dateKey, ctx.now),
+        ...(typeof args.note === 'string' ? { note: args.note.trim().slice(0, 500) } : {}),
+        ...(attachment ? { attachment } : {}),
+      } }
+    }
+    case 'attach_record_photo': {
+      const target = args.target
+      if (target !== 'diary' && target !== 'stamp' && target !== 'finance' && target !== 'food' && target !== 'meal') return fail(translate('assistant.attachmentUnavailable'))
+      const attachment = selectImages(args.attachmentRefs, ctx.submittedImages)
+      const code = textArg(args, 'code')
+      const rows = photoTargetRows(ctx.data, target).filter((row) => row.deletedAt === null && ('code' in row ? row.code : row.id) === code)
+      const row = rows.length === 1 ? rows[0] : null
+      if (!attachment || !row || ('photo' in row && (row.photo !== null || attachment.images.length !== 1))) return fail(translate('assistant.attachmentUnavailable'))
+      return { ok: true, action: { kind: 'recordPhotoAttach', target, id: row.id, code, title: 'name' in row ? row.name : code, expectedUpdatedAt: row.updatedAt, attachment } }
+    }
     case 'update_schedule': {
       const code = textArg(args, 'code')
       const item = ctx.data.schedules.find((row) => row.deletedAt === null && row.code === code)
@@ -654,9 +843,9 @@ export function buildAssistantAction(
       const rawQuality = numberArg(args, 'quality')
       const quality =
         rawQuality !== null && rawQuality >= 1 && rawQuality <= 5 ? Math.round(rawQuality) : null
-      const overwrite = ctx.data.sleeps.some(
-        (item) => item.deletedAt === null && item.dateKey === day,
-      )
+      if (ctx.data.sleeps.some((item) => item.deletedAt === null && item.dateKey === day)) {
+        return fail(translate('assistant.dateMove.sleepOccupied', { date: day }))
+      }
       return {
         ok: true,
         action: {
@@ -666,7 +855,7 @@ export function buildAssistantAction(
           wakeTime,
           quality,
           note: textArg(args, 'note').slice(0, 500),
-          overwrite,
+          overwrite: false,
         },
       }
     }
@@ -679,7 +868,7 @@ export function buildAssistantAction(
         return fail('体重看起来不对：需要在 20–400 kg 之间。')
       }
       if (ctx.data.profile?.weighIns.some((item) => item.dateKey === day)) {
-        return fail(`${day} 已有称重；要改这一天的值请用 update_weigh。`)
+        return fail(translate('assistant.dateMove.weightOccupied', { date: day }))
       }
       return { ok: true, action: { kind: 'weigh', dateKey: day, weightKg: round(weightKg, 1) } }
     }
@@ -689,15 +878,38 @@ export function buildAssistantAction(
       if (!day) return fail('修改称重要指明日期（YYYY-MM-DD）。')
       const item = ctx.data.profile?.weighIns.find((entry) => entry.dateKey === day)
       if (!item) return fail(`${day} 没有称重记录，先用 profile_stats 或 browse_records 查一下。`)
-      const weightKg = numberArg(args, 'weightKg')
+      const target = newDate !== day ? newDate : undefined
+      if (target && ctx.data.profile?.weighIns.some((row) => row.dateKey === target)) {
+        return fail(translate('assistant.dateMove.weightOccupied', { date: target }))
+      }
+      const weightKg = args.weightKg === undefined && target ? item.weightKg : numberArg(args, 'weightKg')
       if (weightKg === null || weightKg < 20 || weightKg > 400) return fail('体重需要在 20–400 kg 之间。')
-      if (round(weightKg, 1) === item.weightKg) return fail('新体重与原记录相同。')
-      return { ok: true, action: { kind: 'weighEdit', dateKey: day, weightKg: round(weightKg, 1), previousKg: item.weightKg } }
+      if (!target && round(weightKg, 1) === item.weightKg) return fail('新体重与原记录相同。')
+      return { ok: true, action: { kind: 'weighEdit', dateKey: day, newDate: target, weightKg: round(weightKg, 1), previousKg: item.weightKg, createdAt: item.createdAt } }
+    }
+
+    case 'restore_record': {
+      const kind = textArg(args, 'kind')
+      const code = textArg(args, 'code')
+      if (!isRestoreKind(kind) || !code) return fail(translate('assistant.restoreUnavailable'))
+      const target = restoreCandidate(ctx.data, kind, code)
+      if (!target) return fail(translate('assistant.restoreUnavailable'))
+      const { row, deletedAt } = target
+      const label = 'name' in row ? row.name : 'title' in row ? row.title :
+        'content' in row ? row.content : 'dateKey' in row ? row.dateKey : code
+      return { ok: true, action: { kind: 'restoreRecord', recordKind: kind, code, id: row.id,
+        createdAt: row.createdAt, updatedAt: row.updatedAt, deletedAt, label: label.slice(0, 100) } }
     }
 
     case 'add_intake': {
       const day = dayArg(args, ctx)
       if (!day) return fail('日期不对：需要 YYYY-MM-DD，且不能是未来。')
+      if (args.mealId !== undefined) {
+        if (hasMealOverrides(args)) return fail(translate('assistant.mealMixedReplacement'))
+        const meal = mealSnapshot(ctx, args)
+        if (!meal) return fail(translate('assistant.mealUnavailable'))
+        return { ok: true, action: { kind: 'intake', dateKey: day, time: clockArg(args, ctx), foodId: null, ...meal } }
+      }
       const grams = numberArg(args, 'grams')
       if (grams === null || grams <= 0 || grams > 5000) {
         return fail('份量要大于 0 克，且不超过 5000 克。')
@@ -753,6 +965,7 @@ export function buildAssistantAction(
     }
 
     case 'add_food': {
+      if (args.tags !== undefined && !Array.isArray(args.tags)) return fail(translate('assistant.invalidFoodTags'))
       const foodName = textArg(args, 'name')
       if (foodName === '') return fail('食物名不能为空。')
       const macros = macroArgs(args)
@@ -777,6 +990,7 @@ export function buildAssistantAction(
         ok: true,
         action: {
           kind: 'foodCreate',
+          ...(args.tags === undefined ? {} : { tags: pickTags(args.tags) }),
           name: foodName.slice(0, 60),
           kcal: round(kcal, 1),
           protein: round(macros.protein, 1),
@@ -917,12 +1131,23 @@ export function buildAssistantAction(
     }
 
     case 'update_training': {
-      const target = trainingRef(ctx, textArg(args, 'code'))
+      const code = textArg(args, 'code')
+      if (args.exercises !== undefined || (args.exercisePatches !== undefined &&
+        (!code || ctx.data.trainings.filter((item) => item.deletedAt === null && item.code === code).length !== 1))) {
+        return fail(translate('training.invalidExercisePatch'))
+      }
+      const target = trainingRef(ctx, code)
       if (!target) return fail('找不到这次训练；先用 training_stats 查一下，或把 code 留空表示最近一次。')
       const action: Extract<AssistantAction, { kind: 'trainingEdit' }> = {
         kind: 'trainingEdit',
         code: target.code,
         dateKey: target.dateKey,
+        expectedTraining: target,
+      }
+      if (args.exercisePatches !== undefined) {
+        const edits = buildExerciseEdits(args.exercisePatches, target)
+        if (!edits) return fail(translate('training.invalidExercisePatch'))
+        action.exerciseEdits = edits
       }
       const day = textArg(args, 'date') || textArg(args, 'dateKey')
       if (day !== '') {
@@ -951,6 +1176,7 @@ export function buildAssistantAction(
         action.kcalBurned === undefined &&
         action.feeling === undefined &&
         action.note === undefined &&
+        action.exerciseEdits === undefined &&
         action.dateKey === target.dateKey
       ) {
         return fail('没有要改的字段。')
@@ -984,14 +1210,16 @@ export function buildAssistantAction(
       const entry = ctx.data.entries.find((item) => item.deletedAt === null && item.code === code)
       if (!entry) return fail(`找不到编号 ${code || '（空）'} 的日记，先用 search_diary 查一下。`)
       const content = textArg(args, 'content')
-      if (content === '') return fail('新的正文不能为空。')
+      const moving = move(entry)
+      if (content === '' && (!moving.newDate || args.content !== undefined)) return fail('新的正文不能为空。')
       return {
         ok: true,
         action: {
           kind: 'diaryEdit',
           code: entry.code,
           dateKey: entry.dateKey,
-          content: content.slice(0, 20000),
+          ...moving,
+          content: content === '' ? entry.content : content.slice(0, 20000),
         },
       }
     }
@@ -1003,13 +1231,15 @@ export function buildAssistantAction(
       const time = textArg(args, 'time')
       if (time !== '' && !CLOCK.test(time)) return fail('时刻要是 HH:MM，例如 14:30。')
       const content = textArg(args, 'content')
-      if (time === '' && content === '') return fail('要改时刻还是内容？time 和 content 至少给一个。')
+      const moving = move(stamp)
+      if (time === '' && content === '' && !moving.newDate) return fail('要改时刻还是内容？time 和 content 至少给一个。')
       return {
         ok: true,
         action: {
           kind: 'stampEdit',
           code: stamp.code,
           dateKey: stamp.dateKey,
+          ...moving,
           ...(time === '' ? {} : { time }),
           ...(content === '' ? {} : { content: content.slice(0, 2000) }),
         },
@@ -1042,12 +1272,14 @@ export function buildAssistantAction(
         amount !== null ||
         direction !== undefined ||
         rawCategory !== '' ||
-        hasNote
+        hasNote ||
+        Boolean(move(entry).newDate)
       if (!changed) return fail('要改金额、名称、分类还是备注？至少给一个字段。')
       return {
         ok: true,
         action: {
           kind: 'financeEdit',
+          ...move(entry),
           code: entry.code,
           dateKey: entry.dateKey,
           ...(name === '' ? {} : { name: name.slice(0, 120) }),
@@ -1065,6 +1297,7 @@ export function buildAssistantAction(
       if (!intake) return fail(`找不到编号 ${code || '（空）'} 的摄入，先用 query_day 查一下。`)
       const action: Extract<AssistantAction, { kind: 'intakeEdit' }> = {
         kind: 'intakeEdit',
+        ...move(intake),
         code: intake.code,
         dateKey: intake.dateKey,
       }
@@ -1072,6 +1305,12 @@ export function buildAssistantAction(
       if (time !== '') {
         if (!CLOCK.test(time)) return fail('时刻要是 HH:MM，例如 12:30。')
         action.time = time
+      }
+      if (args.mealId !== undefined) {
+        if (hasMealOverrides(args)) return fail(translate('assistant.mealMixedReplacement'))
+        const meal = mealSnapshot(ctx, args)
+        if (!meal) return fail(translate('assistant.mealUnavailable'))
+        return { ok: true, action: { ...action, meal } }
       }
       const foodId = textArg(args, 'foodId')
       if (foodId !== '') {
@@ -1113,9 +1352,22 @@ export function buildAssistantAction(
         (item) => item.deletedAt === null && item.dateKey === day,
       )
       if (!sleep) return fail(`${day} 没有睡眠记录，要新增就用 add_sleep。`)
+      const moving = move(sleep)
+      if (moving.newDate && ctx.data.sleeps.some((row) => row.deletedAt === null && row.dateKey === moving.newDate)) {
+        return fail(translate('assistant.dateMove.sleepOccupied', { date: moving.newDate }))
+      }
       const action: Extract<AssistantAction, { kind: 'sleepEdit' }> = {
         kind: 'sleepEdit',
         dateKey: sleep.dateKey,
+        id: sleep.id,
+        expectedUpdatedAt: sleep.updatedAt,
+        ...moving,
+      }
+      if (args.napStart !== undefined || args.napEnd !== undefined) {
+        const start = textArg(args, 'napStart')
+        const end = textArg(args, 'napEnd')
+        if (!CLOCK.test(start) || !CLOCK.test(end) || start === end) return fail(translate('assistant.dateMove.invalidNap'))
+        action.nap = { start, end }
       }
       const bedtime = textArg(args, 'bedtime')
       if (bedtime !== '') {
@@ -1133,7 +1385,7 @@ export function buildAssistantAction(
         action.quality = Math.round(quality)
       }
       if (typeof args.note === 'string') action.note = textArg(args, 'note').slice(0, 500)
-      if (Object.keys(action).length === 2) {
+      if (!action.newDate && !action.nap && !action.bedtime && !action.wakeTime && action.quality === undefined && action.note === undefined) {
         return fail('要改入睡、起床、质量还是备注？至少给一个字段。')
       }
       return { ok: true, action }
@@ -1177,6 +1429,10 @@ export function buildAssistantAction(
       const action: Extract<AssistantAction, { kind: 'foodEdit' }> = {
         kind: 'foodEdit',
         code: food.code,
+      }
+      if (args.tags !== undefined) {
+        if (!Array.isArray(args.tags)) return fail(translate('assistant.invalidFoodTags'))
+        action.tags = pickTags(args.tags)
       }
       const name = textArg(args, 'name')
       if (name !== '') action.name = name.slice(0, 60)
@@ -1277,12 +1533,12 @@ export function buildAssistantAction(
     }
 
     case 'update_memory': {
-      const text = textArg(args, 'text')
-      if (text === '') return fail('要改哪条记忆？text 传原文。')
-      const memory = memoryArg(ctx, text)
-      if (!memory) return fail('没找到这条记忆，先用 list_memory 看一下原文。')
+      const memory = memoryArg(ctx, args)
+      if (!memory) return fail(translate('assistant.memoryTargetUnavailable'))
       const action: Extract<AssistantAction, { kind: 'memoryEdit' }> = {
         kind: 'memoryEdit',
+        id: memory.id,
+        expectedUpdatedAt: memory.updatedAt,
         text: memory.text,
       }
       if (typeof args.newText === 'string') {
@@ -1309,13 +1565,11 @@ export function buildAssistantAction(
     }
 
     case 'delete_memory': {
-      const text = textArg(args, 'text')
-      if (text === '') return fail('要删哪条记忆？text 传原文。')
-      const memory = memoryArg(ctx, text)
-      if (!memory) return fail('没找到这条记忆，先用 list_memory 看一下原文。')
+      const memory = memoryArg(ctx, args)
+      if (!memory) return fail(translate('assistant.memoryTargetUnavailable'))
       return {
         ok: true,
-        action: { kind: 'memoryDelete', text: memory.text, memoryKind: memory.kind },
+        action: { kind: 'memoryDelete', id: memory.id, expectedUpdatedAt: memory.updatedAt, text: memory.text, memoryKind: memory.kind },
       }
     }
 
@@ -1391,6 +1645,10 @@ export function buildAssistantAction(
 /** 给模型看的动作描述（中文固定），也用于「已确认写入」的上下文 */
 export function describeAction(action: AssistantAction): string {
   switch (action.kind) {
+    case 'scheduleCheckIn':
+      return `${action.dateKey} · ${action.title} [${action.code}]${action.note ? ` · ${action.note}` : ''}`
+    case 'recordPhotoAttach':
+      return `${action.title} [${action.code}] · ${action.attachment.images.map((image) => image.name).join(', ')}`
     case 'scheduleCreate': {
       const repeat = action.repeat === 'daily' ? '每天' : action.repeat === 'weekly' ? `每周 ${action.weeklyDays.join('、')}` : action.repeat === 'monthly' ? `每月 ${action.monthlyDays.join('、')} 号` : action.repeat === 'yearly' ? `每年 ${action.yearlyDates.join('、')}` : ''
       return `${action.dateKey} ${action.time || '全天'} 新增日程「${action.title}」${repeat ? `（${repeat}，截止 ${action.endDate}）` : ''}${action.remind ? '，到点提醒' : ''}`
@@ -1448,7 +1706,10 @@ export function describeAction(action: AssistantAction): string {
       return `${action.dateKey} 删除睡眠：${action.bedtime}→${action.wakeTime}`
     case 'diaryDelete':
       return `${action.dateKey} 删除日记（${action.code}）：${action.content}`
+    case 'restoreRecord':
+      return `${translate('trash.restore')} · ${action.label} [${action.code}]`
     case 'intakeEdit':
+      if (action.meal) return `${translate('intake.mealTag')} · ${action.meal.name} [${action.code}]`
       return `${action.dateKey} 原地改摄入（${action.code}）${
         action.name === undefined ? '' : `：${action.name}`
       }${action.grams === undefined ? '' : ` ${action.grams}g`}${
@@ -1502,8 +1763,8 @@ export function describeAction(action: AssistantAction): string {
     case 'weatherEdit':
       return `${action.dateKey} 天气：${action.weather || '清空'}`
     case 'memoryEdit':
-      return `改记忆：${action.newText ?? action.text}`
+      return `改记忆：${action.newText ?? action.text}${action.id ? ` [${action.id}]` : ''}`
     case 'memoryDelete':
-      return `删掉记忆「${action.text}」`
+      return `删掉记忆「${action.text}」${action.id ? ` [${action.id}]` : ''}`
   }
 }

@@ -417,7 +417,9 @@ function pickSets(raw: unknown): TrainingSet[] {
   if (!Array.isArray(raw)) return []
   return raw.slice(0, MAX_SETS).map((entry) => {
     const item = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {}
+    const mode = item.loadMode
     return {
+      ...(mode === 'weighted' || mode === 'assisted' || mode === 'bodyweight' ? { loadMode: mode } : {}),
       reps: setNumber(item.reps, 0, 1000),
       weightKg: setNumber(item.weightKg, 0, 1000),
       durationSec: setNumber(item.durationSec, 0, 86400),

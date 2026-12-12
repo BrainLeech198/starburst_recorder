@@ -1,5 +1,5 @@
 /**
- * 「我的」：本地账户占位 + 三个入口（设置、助手、版本）。
+ * 「我的」：账户、同步服务、设置、助手和版本入口。
  *
  * 版本页里放着检查更新和「进入官网」；有新版时这里点一个红点，
  * 平时不打扰，但不至于让人翻不到。
@@ -7,27 +7,68 @@
 import SettingRow from '@/shared/ui/SettingRow'
 import { useI18n } from '@/shared/i18n/context'
 import { APP_VERSION } from '@/core/version'
+import { useEffect, useState } from 'react'
 import { useUpdate } from '@/features/update/UpdateProvider'
 import { useUrgentNoticeCount } from '@/features/notices/useUrgentNoticeCount'
 import { isWebApp } from '@/platform/pwa'
+import { store } from '@/core/db'
+import { SettingBadge } from '@/shared/ui/SettingCard'
+
+const CLOUD_SYNC_ENABLED_KEY = 'cloud-sync-enabled-v1'
+const CLOUD_SYNC_STATE_EVENT = 'starburst:cloud-sync-state'
 
 export default function MePage() {
   const { t } = useI18n()
   const { info } = useUpdate()
   const urgentCount = useUrgentNoticeCount()
+  const [syncEnabled, setSyncEnabled] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    let active = true
+    const readSyncState = async () => {
+      try {
+        const value = await store.getCloudSyncState(CLOUD_SYNC_ENABLED_KEY)
+        if (active) setSyncEnabled(value === 'true')
+      } catch {
+        if (active) setSyncEnabled(null)
+      }
+    }
+    const onSyncSettingsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ settings?: boolean }>).detail
+      if (detail?.settings) void readSyncState()
+    }
+    void readSyncState()
+    window.addEventListener(CLOUD_SYNC_STATE_EVENT, onSyncSettingsChanged)
+    return () => {
+      active = false
+      window.removeEventListener(CLOUD_SYNC_STATE_EVENT, onSyncSettingsChanged)
+    }
+  }, [])
 
   return (
     <div className="mx-auto w-full max-w-md p-4">
       <h1 className="text-lg font-medium">{t('me.title')}</h1>
 
-      <div className="mt-5 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full border border-line bg-surface-2 text-xs text-muted">
-          {t('me.avatar')}
-        </div>
-        <div>
-          <div className="text-base font-medium">{t('me.localAccount')}</div>
-          <div className="mt-1 text-xs text-muted">{t('me.localAccountHint')}</div>
-        </div>
+      <div className="mt-5">
+        <SettingRow
+          to="/me/settings/cloud-sync"
+          emoji="🗃️"
+          title={t('me.syncHubTitle')}
+          hint={t(syncEnabled === null
+            ? 'me.syncHubUnknownHint'
+            : syncEnabled
+              ? 'me.syncHubEnabledHint'
+              : 'me.syncHubLocalHint')}
+          value={(
+            <SettingBadge tone={syncEnabled ? 'ok' : 'plain'}>
+              {t(syncEnabled === null
+                ? 'me.syncHubUnknownBadge'
+                : syncEnabled
+                  ? 'me.syncHubEnabledBadge'
+                  : 'me.syncHubLocalBadge')}
+            </SettingBadge>
+          )}
+        />
       </div>
 
       <div className="mt-4 space-y-3">
@@ -82,8 +123,6 @@ export default function MePage() {
           }
         />
       </div>
-
-      <p className="mt-4 text-xs text-muted">{t('me.futureNote')}</p>
     </div>
   )
 }

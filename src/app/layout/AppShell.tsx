@@ -27,10 +27,8 @@ const NAV_ICON =
 
 /**
  * 「记录」下面的四项。
- * variant = 'bar'：手机底栏展开的那一行，横排、图标在上（跟底栏其他项一致）
- * variant = 'list'：桌面侧栏里缩进的一列
  */
-function RecordLinks({ variant }: { variant: 'bar' | 'list' }) {
+function RecordLinks() {
   const { t } = useI18n()
   return (
     <>
@@ -41,9 +39,7 @@ function RecordLinks({ variant }: { variant: 'bar' | 'list' }) {
           className={({ isActive }) =>
             [
               'group',
-              variant === 'bar'
-                ? 'flex flex-1 flex-col items-center justify-center gap-1 py-2 text-xs'
-                : 'flex items-center gap-2 py-2 pl-9 pr-5 text-xs',
+              'flex flex-1 flex-col items-center justify-center gap-1 py-2 text-xs md:flex-none md:flex-row md:justify-start md:gap-2 md:pl-9 md:pr-5',
               'transition-colors',
               isActive ? 'font-medium text-brand' : 'text-muted hover:text-fg',
             ].join(' ')
@@ -120,6 +116,7 @@ export default function AppShell() {
 
   const contentRef = useRef<HTMLElement>(null)
   const navRef = useRef<HTMLElement>(null)
+  const recordsButtonRef = useRef<HTMLButtonElement>(null)
   const { pathname, search } = useLocation()
   const section = pathname.split('/')[1] ?? ''
   const inRecords = RECORDS.some((item) => pathname.startsWith(item.to))
@@ -263,20 +260,19 @@ export default function AppShell() {
           底部留给底栏自己处理（见下面 nav 的 pb），所以这里不重复加。 */}
       <nav
         ref={navRef}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !recordsOpen) return
+          event.preventDefault()
+          setManualOpen(false)
+          recordsButtonRef.current?.focus()
+        }}
         className="relative z-10 order-last flex shrink-0 flex-col border-t border-line bg-nav pb-[env(safe-area-inset-bottom)] md:order-first md:w-56 md:border-t-0 md:border-r md:pb-0"
       >
         <div className="hidden border-b-2 border-brand bg-nav-strong px-5 py-6 text-base font-medium tracking-wide md:block">
           {t('app.name')}
         </div>
 
-        {/* 手机：展开的子菜单占底栏上方的一行 */}
-        {recordsOpen && (
-          <div className="flex border-b border-line md:hidden">
-            <RecordLinks variant="bar" />
-          </div>
-        )}
-
-        <div className="flex flex-1 md:flex-none md:flex-col md:divide-y md:divide-line">
+        <div className="grid grid-cols-5 md:flex md:flex-col md:divide-y md:divide-line">
           <NavLink to="/" end className={({ isActive }) => itemClass(isActive)}>
             <span aria-hidden="true" className={NAV_ICON}>
               🏠
@@ -287,9 +283,11 @@ export default function AppShell() {
           {/* 不用 ▾ 箭头：展开与否靠颜色说——开着就是主题色文字 + 一层淡主题色底。
               展开的子项本身也在旁边/上方，点一下就有反应，认得出来 */}
           <button
+            ref={recordsButtonRef}
             type="button"
             onClick={advanceRecords}
             aria-expanded={recordsOpen}
+            aria-controls={recordsOpen ? 'record-nav-links' : undefined}
             className={[itemClass(inRecords || recordsOpen), recordsOpen ? 'bg-brand/15' : ''].join(
               ' ',
             )}
@@ -300,10 +298,12 @@ export default function AppShell() {
             {t('nav.records')}
           </button>
 
-          {/* 桌面：展开的子项缩进挂在「记录」下面 */}
           {recordsOpen && (
-            <div className="hidden md:flex md:flex-col md:divide-y md:divide-line">
-              <RecordLinks variant="list" />
+            <div
+              id="record-nav-links"
+              className="col-span-5 row-start-1 flex border-b border-line md:flex-col md:divide-y md:divide-line md:border-b-0"
+            >
+              <RecordLinks />
             </div>
           )}
 

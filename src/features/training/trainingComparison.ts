@@ -1,5 +1,6 @@
 import type { HealthTraining, TrainingExerciseTag } from '@/core/db/schema'
 import { exerciseIdentityOf } from './exerciseTags'
+import { externalLoadKgOf } from './trainingMath'
 
 export interface TrainingComparison {
   exerciseName: string
@@ -18,7 +19,7 @@ function exerciseMax(
   const matches = exercises.filter((exercise) => exerciseIdentityOf(exercise, exerciseTags).key === key)
   const reps = matches.flatMap((exercise) => exercise.sets.map((set) => set.reps))
     .filter((value): value is number => value !== null)
-  const loads = matches.flatMap((exercise) => exercise.sets.map((set) => set.weightKg))
+  const loads = matches.flatMap((exercise) => exercise.sets.map(externalLoadKgOf))
     .filter((value): value is number => value !== null)
   return {
     reps: reps.length ? Math.max(...reps) : null,

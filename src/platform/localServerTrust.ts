@@ -27,31 +27,50 @@ function requireAndroidTrustStore() {
   }
 }
 
+function windowsClientBridge() {
+  const desktop = window.desktop
+  return desktop?.isDesktop ? desktop.localSyncClient : null
+}
+
 /** Let the user select a certificate file; it is validated but not saved or trusted yet. */
 export async function pickAndroidLocalServerRoot() {
   requireAndroidTrustStore()
   return androidPlugin.pickRootCertificate()
 }
 
-/** Save a public CA certificate only after its fingerprint has been checked against the Windows server. */
-export async function trustAndroidLocalServerRoot(options: {
+/** Save a public CA certificate only after its fingerprint has been checked. */
+export async function trustLocalServerRoot(options: {
   origin: string
   certificateBase64: string
   expectedFingerprint: string
   fingerprintConfirmed: boolean
 }) {
+  const desktop = windowsClientBridge()
+  if (desktop) return desktop.trustRootCertificate(options)
   requireAndroidTrustStore()
   return androidPlugin.trustRootCertificate(options)
 }
 
 /** Read the pin for one exact origin; the root certificate itself never leaves native storage. */
-export async function getAndroidLocalServerTrust(origin: string) {
+export async function getLocalServerTrust(origin: string) {
+  const desktop = windowsClientBridge()
+  if (desktop) return desktop.getTrustedRoot(origin)
   requireAndroidTrustStore()
   return androidPlugin.getTrustedRootFingerprint({ origin })
 }
 
 /** Remove only the certificate pin for the selected local server origin. */
-export async function clearAndroidLocalServerTrust(origin: string) {
+export async function clearLocalServerTrust(origin: string) {
+  const desktop = windowsClientBridge()
+  if (desktop) return desktop.clearTrustedRoot(origin)
   requireAndroidTrustStore()
   await androidPlugin.clearTrustedRootCertificate({ origin })
+}
+
+/** Let Windows users choose a CA file through a native dialog without exposing arbitrary paths. */
+export async function pickLocalServerRoot(origin: string, title: string) {
+  const desktop = windowsClientBridge()
+  if (desktop) return desktop.pickRootCertificate(origin, title)
+  requireAndroidTrustStore()
+  return androidPlugin.pickRootCertificate()
 }

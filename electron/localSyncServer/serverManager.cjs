@@ -1,12 +1,13 @@
 const fs = require('node:fs')
 const path = require('node:path')
+const os = require('node:os')
 const { pathToFileURL } = require('node:url')
 const { defaultServerDirectory, resolveServerPaths, summarizeServerDirectory, validateSeparateDirectory } = require('./serverPaths.cjs')
 const { openLocalD1 } = require('./sqliteD1.cjs')
 const { FilesystemObjectStorage } = require('./filesystemObjectStorage.cjs')
 const { applyCloudSyncMigrations } = require('./migrations.cjs')
 const { loadOrCreateTlsBundle } = require('./tlsCertificates.cjs')
-const { DEFAULT_PORT, listLanIpv4Addresses, startLocalSyncListeners } = require('./httpServer.cjs')
+const { DEFAULT_PORT, listLanIpv4Addresses, listLanIpv4NetworkAdapters, startLocalSyncListeners } = require('./httpServer.cjs')
 const { LocalPairingAuthority } = require('./pairingAuthority.cjs')
 
 const DEFAULT_APP_ORIGINS = [
@@ -131,6 +132,7 @@ class LocalSyncServerManager {
       objectsPath: paths.objects,
       port: this.active?.listeners.port ?? this.port,
       addresses: this.active?.listeners.addresses ?? [],
+      networkAdapters: listLanIpv4NetworkAdapters(os.networkInterfaces(), this.active?.listeners.addresses ?? []),
       urls: this.active?.listeners.urls ?? [],
       certificateFingerprint: this.active?.tls.fingerprint ?? null,
       serverCertificateFingerprint: this.active?.tls.serverFingerprint ?? null,

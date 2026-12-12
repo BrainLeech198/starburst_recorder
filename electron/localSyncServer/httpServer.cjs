@@ -20,16 +20,27 @@ const BLOCKED_LOCAL_PATHS = new Set([
   '/v1/auth/otp/verify',
 ])
 
-function listLanIpv4Addresses(networkInterfaces = os.networkInterfaces()) {
-  const addresses = []
-  for (const entries of Object.values(networkInterfaces)) {
+function listLanIpv4NetworkAdapters(networkInterfaces = os.networkInterfaces(), includedAddresses = null) {
+  const candidates = []
+  for (const [name, entries] of Object.entries(networkInterfaces)) {
     for (const entry of entries ?? []) {
       const isIpv4 = entry.family === 'IPv4' || entry.family === 4
       if (!isIpv4 || entry.internal || !isPrivateIpv4(entry.address)) continue
-      addresses.push(entry.address)
+      if (includedAddresses && !includedAddresses.includes(entry.address)) continue
+      const adapterName = name.slice(0, 100)
+      const virtual = /virtual|vmware|virtualbox|hyper[- ]?v|wsl|docker|vpn|tunnel|loopback/i.test(name)
+      const rank = virtual ? 3 : /wi[- ]?fi|wireless|\bwlan\b|无线/i.test(name) ? 0 : /ethernet|以太网|有线/i.test(name) ? 1 : 2
+      candidates.push({ address: entry.address, name: adapterName, rank })
     }
   }
-  return normalizeAddresses(addresses)
+  const unique = [...new Map(candidates.map((entry) => [entry.address, entry])).values()]
+    .sort((left, right) => left.rank - right.rank || left.name.localeCompare(right.name))
+  const recommended = unique.find((entry) => entry.rank < 3)?.address ?? unique[0]?.address
+  return unique.map(({ address, name }) => ({ address, name, recommended: address === recommended }))
+}
+
+function listLanIpv4Addresses(networkInterfaces = os.networkInterfaces()) {
+  return normalizeAddresses(listLanIpv4NetworkAdapters(networkInterfaces).map(({ address }) => address))
 }
 
 function allowedHostHeader(address, port) {
@@ -189,6 +200,7 @@ module.exports = {
   allowedHostHeader,
   allowedHosts,
   createWorkerRequestHandler,
+  listLanIpv4NetworkAdapters,
   listLanIpv4Addresses,
   startLocalSyncListeners,
 }

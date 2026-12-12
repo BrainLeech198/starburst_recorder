@@ -670,13 +670,17 @@ function exercisesFromDb(text) {
         kind: typeof item.kind === 'string' ? item.kind : 'other',
         muscle: typeof item.muscle === 'string' ? item.muscle : 'other',
         sets: Array.isArray(item.sets)
-          ? item.sets.map((set) => ({
-              reps: num(set?.reps),
-              weightKg: num(set?.weightKg),
-              durationSec: num(set?.durationSec),
-              restSec: num(set?.restSec),
-              rpe: num(set?.rpe),
-            }))
+          ? item.sets.map((set) => {
+              const mode = set?.loadMode
+              return {
+                ...(mode === 'weighted' || mode === 'assisted' || mode === 'bodyweight' ? { loadMode: mode } : {}),
+                reps: num(set?.reps),
+                weightKg: num(set?.weightKg),
+                durationSec: num(set?.durationSec),
+                restSec: num(set?.restSec),
+                rpe: num(set?.rpe),
+              }
+            })
           : [],
         durationMin: num(item.durationMin),
         distanceKm: num(item.distanceKm),
@@ -1188,7 +1192,7 @@ function createDatabase(file) {
     ),
     entryByCode: db.prepare('SELECT * FROM diaryEntries WHERE code = ? LIMIT 1'),
     updateContent: db.prepare(
-      'UPDATE diaryEntries SET content = ?, images = ?, updatedAt = ? WHERE id = ?',
+      'UPDATE diaryEntries SET content = ?, images = ?, dateKey = COALESCE(?, dateKey), updatedAt = ? WHERE id = ?',
     ),
     pendingCloudEntryChanges: db.prepare(
       `SELECT o.key AS outboxKey, o.entityType, o.entityId, o.changeId, o.changedAt, o.operation,
@@ -1217,12 +1221,14 @@ function createDatabase(file) {
        ON CONFLICT(dateKey) DO UPDATE SET weather = excluded.weather, updatedAt = excluded.updatedAt`,
     ),
     stampsOfDay: db.prepare(
-      'SELECT * FROM diaryStamps WHERE dateKey = ? AND deletedAt IS NULL ORDER BY time ASC',
+      `SELECT * FROM diaryStamps WHERE dateKey = ? AND deletedAt IS NULL
+       ORDER BY time ASC, createdAt ASC, id ASC`,
     ),
     briefStampsOfDay: db.prepare(
       `SELECT id, code, dateKey, time, content, tags, createdAt, updatedAt, deletedAt,
               CASE WHEN json_valid(images) THEN json_array_length(images) ELSE 0 END AS imageCount
-       FROM diaryStamps WHERE dateKey = ? AND deletedAt IS NULL ORDER BY time ASC`,
+       FROM diaryStamps WHERE dateKey = ? AND deletedAt IS NULL
+       ORDER BY time ASC, createdAt ASC, id ASC`,
     ),
     stampById: db.prepare('SELECT * FROM diaryStamps WHERE id = ? LIMIT 1'),
     removeStamp: db.prepare('UPDATE diaryStamps SET deletedAt = ? WHERE id = ?'),
@@ -1301,7 +1307,7 @@ function createDatabase(file) {
 
     // ─────────── 预设库 ───────────
     diaryPresets: db.prepare(
-      'SELECT * FROM diaryPresets WHERE deletedAt IS NULL ORDER BY kind ASC, name ASC',
+      'SELECT * FROM diaryPresets WHERE deletedAt IS NULL ORDER BY kind ASC, name ASC, id ASC',
     ),
     trashedPresets: db.prepare(
       'SELECT * FROM diaryPresets WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC',
@@ -1537,17 +1543,21 @@ function createDatabase(file) {
     purgeSleep: db.prepare('DELETE FROM healthSleeps WHERE id = ?'),
     purgeTrashedSleeps: db.prepare('DELETE FROM healthSleeps WHERE deletedAt IS NOT NULL'),
     trainingOfDay: db.prepare(
-      'SELECT * FROM healthTrainings WHERE dateKey = ? AND deletedAt IS NULL ORDER BY time ASC, createdAt ASC',
+      `SELECT * FROM healthTrainings WHERE dateKey = ? AND deletedAt IS NULL
+       ORDER BY time ASC, createdAt ASC, id ASC`,
     ),
     trainingsBetween: db.prepare(
-      'SELECT * FROM healthTrainings WHERE dateKey >= ? AND dateKey <= ? AND deletedAt IS NULL ORDER BY dateKey ASC, time ASC',
+      `SELECT * FROM healthTrainings WHERE dateKey >= ? AND dateKey <= ? AND deletedAt IS NULL
+       ORDER BY dateKey ASC, time ASC, createdAt ASC, id ASC`,
     ),
     trainingDays: db.prepare(
       'SELECT DISTINCT dateKey FROM healthTrainings WHERE deletedAt IS NULL',
     ),
     latestTraining: db.prepare(
-      'SELECT * FROM healthTrainings WHERE deletedAt IS NULL ORDER BY dateKey DESC, time DESC LIMIT 1',
+      `SELECT * FROM healthTrainings WHERE deletedAt IS NULL
+       ORDER BY dateKey DESC, time DESC, createdAt DESC, id DESC LIMIT 1`,
     ),
+    trainingRevision: db.prepare('SELECT updatedAt, deletedAt FROM healthTrainings WHERE id = ?'),
     upsertTraining: db.prepare(
       `INSERT INTO healthTrainings
          (id, code, dateKey, time, kind, title, exercises, durationMin, kcalBurned, feeling, note, createdAt, updatedAt, deletedAt)
@@ -2497,7 +2507,11 @@ function createDatabase(file) {
   function updateStamp(id, patch) {
     const sets = ['updatedAt = ?']
     const values = [Date.now()]
-    // 只认时间、正文、图片这三样，别的一律忽略（渲染进程传来的对象不可全信）
+    // Whitelist fields accepted from the renderer.
+    if (typeof patch?.dateKey === 'string') {
+      sets.push('dateKey = ?')
+      values.push(patch.dateKey)
+    }
     if (typeof patch?.time === 'string') {
       sets.push('time = ?')
       values.push(patch.time)
@@ -2520,8 +2534,8 @@ function createDatabase(file) {
     briefEntriesOfDay: (dateKey) => q.briefEntriesOfDay.all(dateKey).map(entryBriefRow),
     entryByCode: (code) => entryRow(q.entryByCode.get(code)),
     insertEntry,
-    updateContent: (id, content, images) => {
-      q.updateContent.run(String(content ?? ''), imagesText(images), Date.now(), id)
+    updateContent: (id, content, images, dateKey) => {
+      q.updateContent.run(String(content ?? ''), imagesText(images), typeof dateKey === 'string' ? dateKey : null, Date.now(), id)
     },
     pendingCloudChanges: (limit) => {
       const safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limit) || 100)))
@@ -2770,7 +2784,18 @@ function createDatabase(file) {
 
     // ─────────── 健康 ───────────
     healthProfile: () => profileRow(q.healthProfile.get()),
-    saveHealthProfile: (profile) => saveProfile(profile),
+    saveHealthProfile: (profile, expectedUpdatedAt) => {
+      if (expectedUpdatedAt === undefined) return saveProfile(profile)
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const result = q.healthProfile.get()?.updatedAt === expectedUpdatedAt ? saveProfile(profile) : undefined
+        db.exec('COMMIT')
+        return result
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    },
     deleteHealthProfile: () => db.prepare("DELETE FROM healthProfile WHERE id = 'me'").run(),
     healthFoods: () => q.healthFoods.all().map(foodRow),
     healthFoodBriefs: () => q.healthFoodBriefs.all().map(foodBriefRow),
@@ -2801,7 +2826,20 @@ function createDatabase(file) {
     intakesOfDay: (dateKey) => q.intakesOfDay.all(dateKey).map(intakeRow),
     intakesBetween: (from, to) => q.intakesBetween.all(from, to).map(intakeRow),
     intakeDays: () => q.intakeDays.all().map((row) => row.dateKey),
-    insertIntake,
+    insertIntake(intake, expectedUpdatedAt) {
+      if (expectedUpdatedAt === undefined) return insertIntake(intake)
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const current = db.prepare('SELECT updatedAt FROM healthIntakes WHERE id = ? AND deletedAt IS NULL').get(intake.id)
+        if (current?.updatedAt !== expectedUpdatedAt) throw new Error('STALE_INTAKE')
+        const saved = insertIntake(intake)
+        db.exec('COMMIT')
+        return saved
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    },
     removeIntake: (id) => {
       q.removeIntake.run(Date.now(), id)
     },
@@ -2852,7 +2890,21 @@ function createDatabase(file) {
       q.purgeTrashedFinance.run()
     },
     sleepDays: () => q.sleepDays.all().map((row) => row.dateKey),
-    saveHealthSleep: (sleep) => saveSleep(sleep),
+    saveHealthSleep: (sleep, expected) => {
+      if (expected === undefined) return saveSleep(sleep)
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const source = expected && q.sleepOfDay.get(expected.dateKey)
+        const occupied = db.prepare('SELECT 1 FROM healthSleeps WHERE dateKey = ? AND deletedAt IS NULL AND id <> ?').get(sleep.dateKey, sleep.id)
+        const valid = !occupied && (expected === null || (source?.id === sleep.id && source.updatedAt === expected.updatedAt))
+        const result = valid ? saveSleep(sleep) : undefined
+        db.exec('COMMIT')
+        return result
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    },
     removeHealthSleep: (id) => {
       q.removeSleep.run(Date.now(), id)
     },
@@ -2870,7 +2922,21 @@ function createDatabase(file) {
     trainingsBetween: (from, to) => q.trainingsBetween.all(from, to).map(trainingRow),
     trainingDays: () => q.trainingDays.all().map((row) => row.dateKey),
     latestTraining: () => trainingRow(q.latestTraining.get()),
-    saveHealthTraining: (training) => saveTraining(training),
+    saveHealthTraining: (training, expectedUpdatedAt) => {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const row = q.trainingRevision.get(training.id)
+        if (expectedUpdatedAt != null && (!row || row.deletedAt !== null || row.updatedAt !== expectedUpdatedAt)) {
+          throw new Error('STALE_TRAINING')
+        }
+        const saved = saveTraining({ ...training, updatedAt: Math.max(Date.now(), (row?.updatedAt ?? 0) + 1) })
+        db.exec('COMMIT')
+        return saved
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    },
     removeHealthTraining: (id) => {
       q.removeTraining.run(Date.now(), id)
     },
@@ -2920,7 +2986,21 @@ function createDatabase(file) {
     // ─────────── 日程 / 定期任务 ───────────
     schedules: () => q.schedules.all().map(scheduleRow),
     trashedSchedules: () => q.trashedSchedules.all().map(scheduleRow),
-    saveSchedule: (item) => saveSchedule(item),
+    saveSchedule: (item, expectedUpdatedAt) => {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const row = db.prepare('SELECT updatedAt, deletedAt FROM schedules WHERE id = ?').get(item.id)
+        if (expectedUpdatedAt != null && (!row || row.deletedAt !== null || row.updatedAt !== expectedUpdatedAt)) {
+          throw new Error('STALE_SCHEDULE')
+        }
+        const saved = saveSchedule({ ...item, updatedAt: Math.max(Date.now(), (row?.updatedAt ?? 0) + 1) })
+        db.exec('COMMIT')
+        return saved.updatedAt
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    },
     removeSchedule: (id) => {
       q.removeSchedule.run(Date.now(), id)
     },

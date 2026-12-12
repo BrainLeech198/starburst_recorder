@@ -54,7 +54,7 @@ function abortError() {
   return new DOMException('The local sync request was aborted.', 'AbortError')
 }
 
-/** Create a Fetch-compatible transport that relies on the Android native, per-origin CA pin. */
+/** Create a Fetch-compatible transport that relies on a native, per-origin CA pin. */
 export function createLocalServerFetch(plugin: LocalServerHttpPlugin): typeof fetch {
   return async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const requestUrl = input instanceof URL ? input.href : input
@@ -155,4 +155,10 @@ export function createAndroidLocalServerFetch(): typeof fetch {
     throw new Error('local_server_http_android_only')
   }
   return createLocalServerFetch(androidPlugin)
+}
+
+/** Desktop HTTPS is forwarded to Electron main, which applies a per-origin CA pin. */
+export function createDesktopLocalServerFetch(): typeof fetch {
+  if (!window.desktop?.isDesktop) throw new Error('local_server_http_desktop_only')
+  return createLocalServerFetch(window.desktop.localSyncClient)
 }

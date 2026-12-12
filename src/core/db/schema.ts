@@ -295,10 +295,15 @@ export interface HealthSleep {
 /** 运动大类：决定表单显示哪些字段 */
 export type TrainingKind = 'strength' | 'cardio' | 'mobility' | 'sport' | 'other'
 
-/** 一组。没填的字段一律 null，不要用 0 冒充「没填」 */
+export type TrainingLoadMode = 'weighted' | 'assisted' | 'bodyweight'
+
+/** 一组。没填的数字一律 null，不要用 0 冒充「没填」 */
 export interface TrainingSet {
   reps: number | null
+  /** 辅助模式下是辅助重量，不是外部负重。 */
   weightKg: number | null
+  /** 缺省是旧记录，沿用原重量口径，不推断模式。 */
+  loadMode?: TrainingLoadMode
   durationSec: number | null
   restSec: number | null
   /** 自觉强度 1–10 */

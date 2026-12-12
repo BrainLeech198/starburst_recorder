@@ -497,6 +497,7 @@ export default function WeightsPage() {
         </h2>
       </div>
 
+      <p className="m-0 mt-1 text-xs text-muted">{t('health.oneDailyWeight')}</p>
       <ul className="m-0 mt-2 list-none space-y-2 p-0">
         {entry ? (
           <li className="flex items-start gap-3 rounded-xl border border-line bg-surface p-3">

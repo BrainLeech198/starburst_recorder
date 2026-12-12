@@ -12,6 +12,7 @@ import type {
   HealthTraining,
   TrainingExercise,
   TrainingKind,
+  TrainingLoadMode,
   TrainingSet,
 } from '@/core/db/schema'
 import { newCode, newId } from '@/core/utils/id'
@@ -48,6 +49,7 @@ import {
 type Mode = 'mode' | 'pick' | 'quick' | 'phrase'
 
 interface SetDraft {
+  loadMode: TrainingLoadMode | ''
   reps: string
   weightKg: string
   restSec: string
@@ -80,7 +82,7 @@ const MUSCLES = [
 ]
 
 function blankSet(): SetDraft {
-  return { reps: '', weightKg: '', restSec: '', rpe: '' }
+  return { loadMode: 'weighted', reps: '', weightKg: '', restSec: '', rpe: '' }
 }
 
 function textOf(value: number | null | undefined) {
@@ -95,6 +97,7 @@ function numberOrNull(text: string, min: number, max: number): number | null {
 
 function setDraftOf(set: TrainingSet): SetDraft {
   return {
+    loadMode: set.loadMode ?? '',
     reps: textOf(set.reps),
     weightKg: textOf(set.weightKg),
     restSec: textOf(set.restSec),
@@ -118,8 +121,9 @@ function exerciseDraftOf(exercise: TrainingExercise): ExerciseDraft {
 
 function setOfDraft(draft: SetDraft): TrainingSet {
   return {
+    ...(draft.loadMode === '' ? {} : { loadMode: draft.loadMode }),
     reps: numberOrNull(draft.reps, 0, 1000),
-    weightKg: numberOrNull(draft.weightKg, 0, 1000),
+    weightKg: draft.loadMode === 'bodyweight' ? null : numberOrNull(draft.weightKg, 0, 1000),
     durationSec: null,
     restSec: numberOrNull(draft.restSec, 0, 3600),
     rpe: numberOrNull(draft.rpe, 1, 10),
@@ -884,16 +888,18 @@ export default function TrainingForm({
                           }
                           className={NUM_INPUT}
                         />
-                        <input
-                          value={set.weightKg}
-                          inputMode="decimal"
-                          aria-label={t('training.loadLabel')}
-                          placeholder="0"
-                          onChange={(event) =>
-                            updateSet(index, setIndex, { weightKg: event.target.value })
-                          }
-                          className={NUM_INPUT}
-                        />
+                        {set.loadMode === 'bodyweight' ? <span /> : (
+                          <input
+                            value={set.weightKg}
+                            inputMode="decimal"
+                            aria-label={t(set.loadMode === 'assisted' ? 'training.assistanceLabel' : 'training.loadLabel')}
+                            placeholder="0"
+                            onChange={(event) =>
+                              updateSet(index, setIndex, { weightKg: event.target.value })
+                            }
+                            className={NUM_INPUT}
+                          />
+                        )}
                         <button
                           type="button"
                           aria-label={t('training.deleteSet')}
@@ -902,6 +908,17 @@ export default function TrainingForm({
                         >
                           ×
                         </button>
+                        <select
+                          className={`${NUM_INPUT} col-span-3`}
+                          aria-label={t('training.loadMode')}
+                          value={set.loadMode}
+                          onChange={(event) => updateSet(index, setIndex, { loadMode: event.target.value as SetDraft['loadMode'] })}
+                        >
+                          {set.loadMode === '' && <option value="">{t('training.loadUnspecified')}</option>}
+                          <option value="weighted">{t('training.loadLabel')}</option>
+                          <option value="assisted">{t('training.assistanceLabel')}</option>
+                          <option value="bodyweight">{t('training.loadBodyweight')}</option>
+                        </select>
                         <details
                           className="col-span-3"
                           open={set.restSec !== '' || set.rpe !== ''}

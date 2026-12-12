@@ -95,6 +95,7 @@ export interface AssistantQuestion {
 export interface AssistantRunOptions {
   config: AiConfig
   history: AssistantHistoryMessage[]
+  submittedImages?: import('./assistantActionBuild').SubmittedImages
   data: AssistantDataSource
   /** 只有明确点名记录和图片时，按 id 读取那一条记录。 */
   loadRecordPhoto?: (kind: RecordPhotoKind, target: { id: string; code?: string }) => Promise<import('./assistantRecordPhoto').RecordPhotoRecord | undefined>
@@ -225,7 +226,7 @@ export function buildSystemPrompt(
 - 用户说「记住……」时用 remember，把一句话收短，保留关键信息
 - 改已有记录必须用 update_* 工具原地改，保留原来的 id 和创建时间；绝对不要用「删掉再记一条」来当修改
 - 删已有记录前，先用读工具拿到它的 [code]，并核对是不是用户说的那一条
-- 记忆没有 [code]，改删时把原文一字不差地传进去（先用 list_memory 看一眼）
+- 改删记忆前先用 list_memory，传目标的稳定 id；恢复回收站记录前先用 browse_records（trash=true）核对目标
 - 写卡片前不需要反复确认措辞，直接把用户给的事实放进去`
   const photoBlock = `
 
@@ -500,7 +501,7 @@ export async function runAssistant(options: AssistantRunOptions): Promise<Assist
   /** 记忆改删只能按原文定位，所以工具和执行层都要拿到原始列表 */
   const memoryList = loadMemories()
   const ctx = { data, today, skills, memories: memoryList }
-  const actionCtx = { data, today, now: options.now, memories: memoryList }
+  const actionCtx = { data, today, now: options.now, memories: memoryList, submittedImages: options.submittedImages }
 
   let mode: 'tools' | 'json' = 'tools'
   const latestUser = [...options.history].reverse().find((item) => item.role === 'user')?.content

@@ -38,6 +38,7 @@ export function editFields(action: AssistantAction): EditField[] {
         { key: 'amount', label: 'assistant.edit.amount', kind: 'number', step: '0.01' },
       ]
     case 'intake':
+      if (action.mealId) return [{ key: 'time', label: 'assistant.edit.time', kind: 'time' }]
       return [
         { key: 'name', label: 'assistant.edit.name', kind: 'text', required: true },
         { key: 'grams', label: 'assistant.edit.grams', kind: 'number', required: true },
@@ -45,6 +46,7 @@ export function editFields(action: AssistantAction): EditField[] {
         { key: 'time', label: 'assistant.edit.time', kind: 'time' },
       ]
     case 'intakeEdit':
+      if (action.meal) return [{ key: 'time', label: 'assistant.edit.time', kind: 'time' }]
       return [
         { key: 'name', label: 'assistant.edit.name', kind: 'text' },
         { key: 'grams', label: 'assistant.edit.grams', kind: 'number' },
@@ -224,6 +226,7 @@ export function applyEdits(
       return next
     }
     case 'intake': {
+      if (action.mealId) return { ...action, time: text('time') || action.time }
       const name = text('name')
       const grams = pickNumber('grams')
       const kcal = pickNumber('kcal')
@@ -232,6 +235,7 @@ export function applyEdits(
       return { ...action, name, grams, kcal, time: text('time') || action.time }
     }
     case 'intakeEdit': {
+      if (action.meal) return { ...action, time: text('time') || action.time }
       const next = { ...action }
       const name = text('name')
       if (name !== '') next.name = name

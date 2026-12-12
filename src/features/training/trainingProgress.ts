@@ -1,5 +1,6 @@
 import type { HealthTraining, TrainingExerciseTag, TrainingSet } from '@/core/db/schema'
 import { exerciseIdentityOf } from './exerciseTags'
+import { externalLoadKgOf, externalVolumeOfSets } from './trainingMath'
 
 export interface ExerciseProgressPoint {
   dateKey: string
@@ -21,7 +22,7 @@ function progressSignature(sets: TrainingSet[]): string | null {
   const comparable = sets.filter((set) => set.reps !== null)
   return comparable.length === 0
     ? null
-    : JSON.stringify(comparable.map((set) => [set.reps, set.weightKg]))
+    : JSON.stringify(comparable.map((set) => [set.reps, set.loadMode ?? null, set.loadMode === 'bodyweight' ? null : set.weightKg]))
 }
 
 /**
@@ -51,17 +52,15 @@ export function exerciseProgressOf(
     }
     for (const [key, exercise] of names) {
       const validReps = exercise.sets.flatMap((set) => set.reps === null ? [] : [set.reps])
-      const validLoads = exercise.sets.flatMap((set) => set.weightKg === null ? [] : [set.weightKg])
-      const weightedSets = exercise.sets.filter((set) => set.reps !== null && set.weightKg !== null)
+      const validLoads = exercise.sets.map(externalLoadKgOf).filter((load) => load !== null)
+      const { volumeKg, volumeSets } = externalVolumeOfSets(exercise.sets)
       const point: ExerciseProgressPoint = {
         dateKey: training.dateKey,
         time: training.time,
         title: training.title,
         reps: validReps.length ? Math.max(...validReps) : null,
         loadKg: validLoads.length ? Math.max(...validLoads) : null,
-        volumeKg: weightedSets.length
-          ? Math.round(weightedSets.reduce((sum, set) => sum + (set.reps ?? 0) * (set.weightKg ?? 0), 0) * 10) / 10
-          : null,
+        volumeKg: volumeSets > 0 ? volumeKg : null,
         signature: progressSignature(exercise.sets),
       }
       const entry = grouped.get(key) ?? { name: exercise.name, points: [] }

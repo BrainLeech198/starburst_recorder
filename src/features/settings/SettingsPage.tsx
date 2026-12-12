@@ -1,10 +1,6 @@
 /**
- * 「设置」菜单：只管应用级的东西——主题、数据备份。
- *
- * 按"主题域"分家之后这里只剩两项：
- *   - 主题 / 数据备份 → 应用级的（这一页）
- *   - 悬浮球 / AI 模型 → 助手相关的（`/me/agent`，见 AgentMenuPage）
- * 跟「助手」那一页各管一摊，免得一页越堆越长。
+ * 「设置」菜单：语言、外观、数据、提醒和应用级偏好。
+ * 云同步与 Windows 局域网服务器放在「我的」主页，方便直接进入。
  */
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from '@/core/db/live'
@@ -133,20 +129,6 @@ export default function SettingsPage() {
           </SettingBadge>
         }
       />
-      <SettingRow
-        to="/me/settings/cloud-sync"
-        emoji="☁️"
-        title={t('settings.cloudSync')}
-        hint={t('settings.cloudSyncHint')}
-      />
-      {desktop && (
-        <SettingRow
-          to="/me/settings/local-sync-server"
-          emoji="🖧"
-          title={t('localServer.title')}
-          hint={t('settings.localServerHint')}
-        />
-      )}
       {startup.available && (
         <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
           <span aria-hidden="true" className="text-lg leading-none">🪟</span>
@@ -163,7 +145,7 @@ export default function SettingsPage() {
             onClick={() => void toggleStartup()}
             className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 ${startup.enabled ? 'bg-brand' : 'bg-surface-2 border border-line'}`}
           >
-            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${startup.enabled ? 'translate-x-[22px]' : 'translate-x-0.5'}`} />
+            <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow motion-safe:transition-transform ${startup.enabled ? 'translate-x-5' : 'translate-x-0'}`} />
           </button>
         </div>
       )}

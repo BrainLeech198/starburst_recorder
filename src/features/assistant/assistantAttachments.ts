@@ -7,7 +7,10 @@
  */
 import type { ChatContentPart } from '@/platform/desktop'
 import { translate } from '@/shared/i18n/context'
-import type { ChatAttachment } from './assistantChatStore'
+import { newId } from '@/core/utils/id'
+import type { DiaryImage } from '@/core/db/schema'
+import type { SubmittedImages } from './assistantActionBuild'
+import type { ChatAttachment, ChatMessageRecord } from './assistantChatStore'
 
 /** 一条消息最多带几个附件 */
 export const MAX_ATTACHMENTS = 3
@@ -100,6 +103,40 @@ export async function readAttachment(file: File): Promise<ChatAttachment> {
     }
   }
   throw new Error(translate('assistant.attachFailed'))
+}
+
+function isLocalImage(dataUrl: unknown): dataUrl is string {
+  return typeof dataUrl === 'string' && dataUrl.length <= MAX_DATA_URL_CHARS &&
+    /^data:image\/(?:jpeg|png|webp|gif|avif|bmp);base64,[A-Za-z0-9+/]+=*$/i.test(dataUrl)
+}
+
+export function submittedImagesFor(sessionId: string, message: ChatMessageRecord): SubmittedImages | undefined {
+  if (message.role !== 'user') return undefined
+  const images = (message.attachments ?? []).slice(0, MAX_ATTACHMENTS).flatMap((file, index) =>
+    isLocalImage(file.dataUrl) ? [{ ref: `image-${index + 1}`, name: file.name }] : [],
+  )
+  if (images.length) return { sessionId, messageId: message.id, images }
+}
+
+export function resolveSubmittedImages(source: SubmittedImages, sessionId: string, messages: ChatMessageRecord[]): string[] {
+  const unavailable = () => new Error(translate('assistant.attachmentUnavailable'))
+  const message = messages.find((item) => item.id === source.messageId && item.role === 'user')
+  if (source.sessionId !== sessionId || !message || !Array.isArray(source.images) ||
+    source.images.length === 0 || source.images.length > MAX_ATTACHMENTS ||
+    new Set(source.images.map((image) => image?.ref)).size !== source.images.length) throw unavailable()
+  return source.images.map((image) => {
+    const match = /^image-([1-3])$/.exec(image?.ref)
+    const file = match ? message.attachments?.[Number(match[1]) - 1] : undefined
+    if (!file || file.name !== image.name || !isLocalImage(file.dataUrl)) throw unavailable()
+    return file.dataUrl
+  })
+}
+
+export async function toDiaryImages(dataUrls: string[]): Promise<DiaryImage[]> {
+  return Promise.all(dataUrls.map(async (dataUrl) => {
+    const image = await loadImage(dataUrl).catch(() => { throw new Error(translate('assistant.attachmentUnavailable')) })
+    return { id: newId(), dataUrl, width: image.naturalWidth, height: image.naturalHeight }
+  }))
 }
 
 /** 文本附件拼成一段提示，接在用户原话后面 */

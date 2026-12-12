@@ -1,5 +1,38 @@
 A local-first personal recorder with built-in AI. No sign-up is required, and records stay on this device by default. Cloud sync is not available yet; AI uses your own model and API key.
 
+## 0.27.0 · 2026-12-12
+
+The assistant can now correct records you already saved: move them to another day, check in a schedule occurrence, link a meal, add chat photos, tag foods, or change a single training exercise — and undo any of it.
+
+### New
+
+- **Edit existing records from the assistant** — diaries, stamps, finance entries, intake, sleep and weigh-ins can move to a new date. The confirmation card shows both the original and target date, and an occupied target date is reported as a conflict instead of being overwritten.
+- **Targeted training edits** — change sets, weight, RPE or the exercise name by exercise ID without rebuilding the whole session; undo leaves neighbouring exercises untouched.
+- **Load modes** — a training set can be marked as weighted, assisted or bodyweight. Assistance weight is kept on the record, but assisted and bodyweight sets only count toward sets and reps, not external load volume. Legacy records are never guessed into a mode.
+- **Link intake to a meal** — new or edited intake can reference a meal and is stored with the nutrition snapshot of that moment; later meal changes do not rewrite past intake.
+- **Attach chat photos to a record** — append images explicitly picked in the current conversation to an existing diary, stamp, finance entry, food or meal. Only real local attachments are accepted; arbitrary URLs are refused.
+- **Food tags** — the assistant can add tags when creating or editing a food, and those tags are searchable afterwards. Omitting tags keeps them, passing an empty list clears them.
+- **Schedule check-in** — record text, a photo and the actual check-in time for one specific occurrence without affecting other dates, and undo will not erase check-ins elsewhere.
+- **Precise memory edits** — memories with identical text can be edited or deleted one at a time by ID; the legacy text-matching path only works on a unique match.
+- **Restore from trash** — record kinds that have a trash can be restored by kind and code; changed or conflicting targets are not reported as restored.
+- **Sync entry on the Profile page** — a new entry shows whether the app is in local mode or has sync enabled.
+
+### Improved
+
+- **Keyboard navigation for the Record menu** — arrow keys move, Enter opens, and focus returns to the triggering button on exit.
+- **Consistent ordering** — presets, stamps and training now sort identically on desktop SQLite and browser Dexie, and trashed foods merge with the same rule.
+- **Export dialog focus** — completing or cancelling an export returns focus to the button that opened it.
+- **Update checks** — fixed duplicate registration of the update plugin so one check is not handled several times.
+
+### Fixed
+
+- **A failing sub-page no longer removes navigation** — a render error stays inside the content area; the bottom navigation and back entry remain usable.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-0.27.0-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.27.0/starburst-recorder-0.27.0-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.27.0/starburst-recorder-0.27.0-setup.exe)
+- Android 10+: [starburst-recorder-0.27.0.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v0.27.0/starburst-recorder-0.27.0.apk) (release-signed) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v0.27.0/starburst-recorder-0.27.0.apk)
+
 ## 0.26.5 · 2026-12-11
 
 Assistant multi-select is easier to tap, and the full-page conversation and composer have more room.

@@ -33,6 +33,14 @@ describe('训练完成后比较', () => {
     }])
   })
 
+  it('完成后比较不把辅助重量当最大负重', () => {
+    const current = session('new', '2026-11-13', [{ reps: 10, weightKg: 50 }])
+    const set = current.exercises[0].sets[0]
+    current.exercises[0].sets[0] = { ...set, loadMode: 'assisted' }
+    expect(compareTrainingWithHistory(current, [session('old', '2026-11-10', [{ reps: 8, weightKg: 20 }])])[0])
+      .toMatchObject({ currentMaxReps: 10, currentMaxLoadKg: null, previousMaxLoadKg: 20 })
+  })
+
   it('没有记录负重时不计算负重对比', () => {
     const current = session('new', '2026-11-13', [{ reps: 10, weightKg: null }])
     const comparison = compareTrainingWithHistory(

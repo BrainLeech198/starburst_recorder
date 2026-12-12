@@ -44,19 +44,29 @@ function setsOf(trainings: HealthTraining[]): TrainingSet[] {
   )
 }
 
-/** 单次训练的容量：次数和负重都有才算，缺一个不进容量 */
-export function volumeOf(trainings: HealthTraining[]): number {
-  let total = 0
-  for (const set of setsOf(trainings)) {
-    if (set.reps === null || set.weightKg === null) continue
-    total += set.reps * set.weightKg
-  }
-  return Math.round(total * 10) / 10
+/** 辅助重量不是负重；未标记的旧组沿用原重量口径。 */
+export function externalLoadKgOf(set: TrainingSet): number | null {
+  return set.loadMode === 'assisted' || set.loadMode === 'bodyweight' ? null : set.weightKg
 }
 
-/** 只有次数与外部负重都明确填写的组才算有效容量数据。 */
+export function externalVolumeOfSets(sets: TrainingSet[]): { volumeKg: number; volumeSets: number } {
+  let total = 0
+  let volumeSets = 0
+  for (const set of sets) {
+    const load = externalLoadKgOf(set)
+    if (set.reps === null || load === null) continue
+    total += set.reps * load
+    volumeSets++
+  }
+  return { volumeKg: Math.round(total * 10) / 10, volumeSets }
+}
+
+export function volumeOf(trainings: HealthTraining[]): number {
+  return externalVolumeOfSets(setsOf(trainings)).volumeKg
+}
+
 export function volumeSetCount(trainings: HealthTraining[]): number {
-  return setsOf(alive(trainings)).filter((set) => set.reps !== null && set.weightKg !== null).length
+  return externalVolumeOfSets(setsOf(alive(trainings))).volumeSets
 }
 
 /** 单次训练的时长：整场 → 各动作时长之和 → 各组秒数换算 */

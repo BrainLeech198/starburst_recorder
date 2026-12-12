@@ -1,3 +1,4 @@
+import { isRestoreKind } from './assistantRestoreTarget'
 /**
  * 助手对话的本地存档。
  *
@@ -125,8 +126,11 @@ const MAX_MESSAGES = 60
 const MAX_ATTACHMENTS = 3
 
 const ACTION_KINDS = new Set([
+  'restoreRecord',
   'scheduleCreate',
   'scheduleEdit',
+  'scheduleCheckIn',
+  'recordPhotoAttach',
   'scheduleDelete',
   'memory',
   'finance',
@@ -235,6 +239,11 @@ function normalizeAction(raw: unknown): ChatActionState | null {
   const item = raw as Record<string, unknown>
   const action = item.action as Record<string, unknown> | undefined
   if (!action || typeof action.kind !== 'string' || !ACTION_KINDS.has(action.kind)) return null
+  if (action.kind === 'restoreRecord' && (
+    !isRestoreKind(action.recordKind) || typeof action.id !== 'string' || !action.id ||
+    typeof action.code !== 'string' || !action.code || typeof action.label !== 'string' ||
+    !Number.isFinite(action.createdAt) || !Number.isFinite(action.updatedAt) || !Number.isFinite(action.deletedAt)
+  )) return null
   const status = STATUSES.has(item.status as ChatActionStatus)
     ? (item.status as ChatActionStatus)
     : 'pending'
@@ -251,6 +260,7 @@ function normalizeAction(raw: unknown): ChatActionState | null {
           field: change.field as import('@/shared/i18n/messages/zh').MessageKey,
           before: change.before,
           after: change.after,
+          ...(typeof change.context === 'string' ? { context: change.context } : {}),
         }]
       })
     : undefined

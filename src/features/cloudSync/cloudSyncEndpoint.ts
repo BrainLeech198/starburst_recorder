@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { createCloudSyncRuntime } from './cloudSyncAuth'
 import { normalizeLocalPairingServiceOrigin } from './cloudSyncClient'
 import type { CloudSyncStateStore } from './cloudSnapshotCheckpoint'
-import { createAndroidLocalServerFetch } from '@/platform/localServerHttp'
+import { createAndroidLocalServerFetch, createDesktopLocalServerFetch } from '@/platform/localServerHttp'
 
 export const CLOUD_SYNC_ENDPOINT_KEY = 'cloud-sync-active-endpoint-v1'
 
@@ -46,11 +46,16 @@ export function createCloudSyncEndpointRuntime(
     const baseUrl = officialApi.trim()
     return baseUrl ? createCloudSyncRuntime({ baseUrl, legacyCredentialOrigin: baseUrl }) : null
   }
-  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return null
+  const fetchImpl = window.desktop?.isDesktop
+    ? createDesktopLocalServerFetch()
+    : Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
+      ? createAndroidLocalServerFetch()
+      : null
+  if (!fetchImpl) return null
   const origin = normalizeLocalPairingServiceOrigin(selection.origin)
   return createCloudSyncRuntime({
     baseUrl: origin,
     localPairingEnabled: true,
-    fetchImpl: createAndroidLocalServerFetch(),
+    fetchImpl,
   })
 }

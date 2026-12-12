@@ -1,3 +1,4 @@
+import { RESTORE_KINDS } from './assistantRestoreTarget'
 /**
  * AI 助手能查的东西。
  *
@@ -258,7 +259,7 @@ export const ASSISTANT_READ_TOOLS: AssistantToolSpec[] = [
   {
     name: 'list_memory',
     description:
-      '列出你为这个用户记住的长期信息（偏好、目标、习惯、事实）。要改或删记忆前先用它，记住原文再动手。',
+      '列出你为这个用户记住的长期信息（偏好、目标、习惯、事实）。修改或删除前先用它取得目标记忆的 ID。',
     parameters: { type: 'object', properties: {} },
   },
   {
@@ -458,7 +459,7 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
   },
   {
     name: 'add_sleep',
-    description: '记一夜睡眠，放进待确认卡片。date 是起床那天；当天已有记录时会覆盖。',
+    description: '记一夜主睡眠，date 是起床那天。每个起床日只有一条；已有则用 update_sleep 修改或补录小憩。',
     parameters: {
       type: 'object',
       properties: {
@@ -473,7 +474,7 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
   },
   {
     name: 'add_weigh',
-    description: '新增某一天的称重；那天已有称重时请用 update_weigh。需要先有身体档案。',
+    description: '新增某一天的称重。趋势和 TDEE 每天只用一条体重；已有称重请用 update_weigh。需要先有身体档案。',
     parameters: {
       type: 'object',
       properties: {
@@ -490,20 +491,22 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
       type: 'object',
       properties: {
         date: { type: 'string', description: '要修改的称重日期 YYYY-MM-DD' },
-        weightKg: { type: 'number', description: '新的体重，公斤' },
+        newDate: { type: 'string', description: '目标日期 YYYY-MM-DD，可不填；不能覆盖已有称重' },
+        weightKg: { type: 'number', description: '新的体重，公斤；只改日期时省略' },
       },
-      required: ['date', 'weightKg'],
+      required: ['date'],
     },
   },
   {
     name: 'add_intake',
     description:
-      '记一笔饮食，放进待确认卡片。优先传食物库的 foodId 和克数；食物库没有时，按食物名和克数估算热量、蛋白质、碳水、脂肪四项一起传，不要只传热量，也不要为了缺营养反复问用户。',
+      '记一笔饮食，放进待确认卡片。优先传套餐用 search_meals 取得 mealId，默认一份，可传总克数等比缩放；不要同时传 foodId、名称或营养。食物库的 foodId 和克数；食物库没有时，按食物名和克数估算热量、蛋白质、碳水、脂肪四项一起传，不要只传热量，也不要为了缺营养反复问用户。',
     parameters: {
       type: 'object',
       properties: {
         date: { type: 'string', description: '日期 YYYY-MM-DD，不填就是今天' },
         time: { type: 'string', description: '时刻 HH:MM，不填就是现在' },
+        mealId: { type: 'string', description: '套餐 ID，和 foodId 互斥' },
         foodId: { type: 'string', description: '食物库 id（先用 search_food 查）' },
         name: { type: 'string', description: '食物名；没有 foodId 时必填' },
         grams: { type: 'number', description: '吃了多少克' },
@@ -512,7 +515,6 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
         carbs: { type: 'number', description: '这一份的碳水克数；没有 foodId 时必填' },
         fat: { type: 'number', description: '这一份的脂肪克数；没有 foodId 时必填' },
       },
-      required: ['grams'],
     },
   },
   {
@@ -522,6 +524,7 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
     parameters: {
       type: 'object',
       properties: {
+        tags: { type: 'array', items: { type: 'string' }, description: '标签；省略保留，空数组清空' },
         name: { type: 'string', description: '食物名，例如「卤鸡腿」' },
         kcal: { type: 'number', description: '每 100g 热量（千卡），必填' },
         protein: { type: 'number', description: '每 100g 蛋白质克数，必填；确实不含才写 0' },
@@ -592,7 +595,7 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
   {
     name: 'add_training',
     description:
-      '记一次训练，放进待确认卡片。exercises 每个动作给 name / kind / muscle / sets；每组是 reps（次数）、weightKg（负重）、durationSec（秒）、restSec（休息秒）、rpe（1–10），没有的传 null。只记时长也可以不传 exercises。',
+      '记一次训练，放进待确认卡片。exercises 每个动作给 name / kind / muscle / sets；每组可给 reps（次数）、loadMode（负重/辅助/自重）、weightKg（负重或辅助重量）、durationSec（秒）、restSec（休息秒）、rpe（1–10）。只记时长也可以不传 exercises。',
     parameters: {
       type: 'object',
       properties: {
@@ -625,7 +628,8 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
                   type: 'object',
                   properties: {
                     reps: { type: 'number', description: '次数，没有传 null' },
-                    weightKg: { type: 'number', description: '负重 kg，没有传 null' },
+                    loadMode: { type: 'string', enum: ['weighted', 'assisted', 'bodyweight'], description: '只在已知模式时填写；分别为负重、辅助、自重' },
+                    weightKg: { type: 'number', description: '负重或辅助重量 kg；自重不填' },
                     durationSec: { type: 'number', description: '这一组秒数，没有传 null' },
                     restSec: { type: 'number', description: '休息秒数，没有传 null' },
                     rpe: { type: 'number', description: '自觉强度 1–10，没有传 null' },
@@ -666,6 +670,34 @@ const ASSISTANT_WRITE_TOOLS: AssistantToolSpec[] = [
         kcalBurned: { type: 'number', description: '消耗大卡，可不填；用户明确说了才传' },
         feeling: { type: 'number', description: '感受 1–5，可不填' },
         note: { type: 'string', description: '备注，可不填' },
+        exercisePatches: {
+          type: 'array',
+          description: '只修改指定动作和已有组。先查 training_stats，传训练 code 和动作 ID。',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: '现有动作的 ID' },
+              name: { type: 'string', description: '新动作名称，可不填' },
+              sets: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    index: { type: 'integer', description: '已有组的序号，从 1 开始' },
+                    loadMode: { type: 'string', enum: ['weighted', 'assisted', 'bodyweight'], description: '负重、辅助、自重；切换为自重时清除重量' },
+                    reps: { anyOf: [{ type: 'number' }, { type: 'null' }], description: '次数；null 清除' },
+                    weightKg: { anyOf: [{ type: 'number' }, { type: 'null' }], description: '负重或辅助重量（kg）；null 清除，自重不得传数字' },
+                    durationSec: { anyOf: [{ type: 'number' }, { type: 'null' }], description: '持续秒数；null 清除' },
+                    restSec: { anyOf: [{ type: 'number' }, { type: 'null' }], description: '休息秒数；null 清除' },
+                    rpe: { anyOf: [{ type: 'number' }, { type: 'null' }], description: '强度 1–10；null 清除' },
+                  },
+                  required: ['index'],
+                },
+              },
+            },
+            required: ['id'],
+          },
+        },
       },
     },
   },
@@ -706,15 +738,44 @@ const CODE_PARAM = {
 /** 修改与删除已有记录：同样只出卡片；删除始终需要确认 */
 const ASSISTANT_EDIT_TOOLS: AssistantToolSpec[] = [
   {
+    name: 'attach_record_photo',
+    description: '仅按用户明确要求，将本轮发送的图片追加到已有记录。食物和套餐只允许填空的单图位置。',
+    parameters: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', enum: ['diary', 'stamp', 'finance', 'food', 'meal'] },
+        code: { type: 'string', description: '目标记录短编号；套餐用 ID' },
+        attachmentRefs: { type: 'array', items: { type: 'string' }, description: '本轮本地图片引用，不传 URL' },
+      },
+      required: ['target', 'code', 'attachmentRefs'],
+    },
+  },
+  {
+    name: 'check_in_schedule',
+    description: '为已有日程补打卡。date 是日程发生日期，recordedAt 是实际打卡时间，两者可以不同。',
+    parameters: {
+      type: 'object',
+      properties: {
+        code: { type: 'string', description: '日程短编号' },
+        date: { type: 'string', description: '日程发生日期 YYYY-MM-DD' },
+        recordedAt: { type: 'string', description: '实际打卡时间，ISO 8601 格式，必须带时区；不确定则省略' },
+        note: { type: 'string', description: '本次打卡备注；省略时保留原备注' },
+        attachmentRefs: { type: 'array', items: { type: 'string' }, description: '用户明确指定随这次打卡保存的本轮图片引用；不传 URL' },
+      },
+      required: ['code', 'date'],
+    },
+  },
+  {
     name: 'update_diary',
     description: '改写一篇已有日记的正文。先用 search_diary 拿到 [code]；正文由你写或用户给。',
     parameters: {
       type: 'object',
       properties: {
         code: { type: 'string', description: '日记的短编号 [code]' },
-        content: { type: 'string', description: '新的正文' },
+        newDate: { type: 'string', description: '目标日期 YYYY-MM-DD，可不填' },
+        content: { type: 'string', description: '新的正文；只改日期时省略' },
       },
-      required: ['code', 'content'],
+      required: ['code'],
     },
   },
   {
@@ -724,6 +785,7 @@ const ASSISTANT_EDIT_TOOLS: AssistantToolSpec[] = [
       type: 'object',
       properties: {
         code: { type: 'string', description: '随记的短编号 [code]' },
+        newDate: { type: 'string', description: '目标日期 YYYY-MM-DD，可不填' },
         content: { type: 'string', description: '新的内容，可不填' },
         time: { type: 'string', description: '新的时刻 HH:MM，可不填' },
       },
@@ -738,6 +800,7 @@ const ASSISTANT_EDIT_TOOLS: AssistantToolSpec[] = [
       type: 'object',
       properties: {
         code: { type: 'string', description: '收支的短编号 [code]' },
+        newDate: { type: 'string', description: '目标日期 YYYY-MM-DD，可不填' },
         name: { type: 'string', description: '新的项目名，可不填' },
         amount: { type: 'number', description: '新的金额，可不填' },
         direction: { type: 'string', enum: ['expense', 'income'], description: '改方向时填' },
@@ -781,12 +844,14 @@ const ASSISTANT_EDIT_TOOLS: AssistantToolSpec[] = [
   {
     name: 'update_intake',
     description:
-      '原地改一笔已有摄入：时刻、食物、克数、热量、三大营养素。先用 query_day 或 intake_stats 拿到 [code]；只传要改的字段。给了 foodId 时按食物库和克数重算营养，别再用「删了重记」的方式改。',
+      '原地改一笔已有摄入：时刻、食物、克数、热量、三大营养素。先用 query_day 或 intake_stats 拿到 [code]；只传要改的字段。给了 foodId 时按套餐用 search_meals 取得 mealId，默认一份，可传总克数等比缩放；不要同时传 foodId、名称或营养。食物库和克数重算营养，别再用「删了重记」的方式改。',
     parameters: {
       type: 'object',
       properties: {
         code: { type: 'string', description: '摄入的短编号 [code]' },
+        newDate: { type: 'string', description: '目标日期 YYYY-MM-DD；只改日期不重算营养' },
         time: { type: 'string', description: '新的时刻 HH:MM，可不填' },
+        mealId: { type: 'string', description: '套餐 ID，和 foodId 互斥' },
         foodId: { type: 'string', description: '换成食物库里的另一种食物时填' },
         name: { type: 'string', description: '新的食物名，可不填' },
         grams: { type: 'number', description: '新的克数，可不填' },
@@ -805,7 +870,10 @@ const ASSISTANT_EDIT_TOOLS: AssistantToolSpec[] = [
     parameters: {
       type: 'object',
       properties: {
-        date: { type: 'string', description: '睡眠对应的起床那天 YYYY-MM-DD' },
+        date: { type: 'string', description: '睡眠对应的原起床日 YYYY-MM-DD' },
+        newDate: { type: 'string', description: '目标起床日 YYYY-MM-DD；不能覆盖已有主睡眠' },
+        napStart: { type: 'string', description: '追加小憩的开始时刻 HH:MM，与 napEnd 一起传' },
+        napEnd: { type: 'string', description: '追加小憩的结束时刻 HH:MM，与 napStart 一起传' },
         bedtime: { type: 'string', description: '新的入睡时刻 HH:MM，可不填' },
         wakeTime: { type: 'string', description: '新的起床时刻 HH:MM，可不填' },
         quality: { type: 'number', description: '新的质量 1–5，可不填' },
@@ -832,6 +900,7 @@ const ASSISTANT_EDIT_TOOLS: AssistantToolSpec[] = [
     parameters: {
       type: 'object',
       properties: {
+        tags: { type: 'array', items: { type: 'string' }, description: '标签；省略保留，空数组清空' },
         code: { type: 'string', description: '食物的短编号 [code]' },
         name: { type: 'string', description: '新的食物名，可不填' },
         kcal: { type: 'number', description: '新的每 100g 热量，可不填' },
@@ -886,11 +955,12 @@ const ASSISTANT_EDIT_TOOLS: AssistantToolSpec[] = [
   {
     name: 'update_memory',
     description:
-      '改一条已有记忆的文字或分类。先用 list_memory 看到原文，text 传原文；只传要改的字段。',
+      '改一条已有记忆的文字或分类。先用 list_memory 取得 id，精确传入。',
     parameters: {
       type: 'object',
       properties: {
-        text: { type: 'string', description: '原来的记忆文字' },
+        id: { type: 'string', description: 'list_memory 返回的稳定 ID' },
+        text: { type: 'string', description: '旧入口，只有唯一匹配才可用；优先用 id' },
         newText: { type: 'string', description: '新的文字，可不填' },
         kind: {
           type: 'string',
@@ -898,7 +968,7 @@ const ASSISTANT_EDIT_TOOLS: AssistantToolSpec[] = [
           description: '新的分类，可不填',
         },
       },
-      required: ['text'],
+      required: ['id'],
     },
   },
   {
@@ -921,14 +991,24 @@ const ASSISTANT_EDIT_TOOLS: AssistantToolSpec[] = [
     parameters: CODE_PARAM,
   },
   {
+    name: 'restore_record',
+    description: '恢复回收站里的一条记录，需用户确认。先用 browse_records（trash=true）拿到短编号；套餐用 mealId 作为 code。类别用单数。',
+    parameters: {
+      type: 'object',
+      properties: { kind: { type: 'string', enum: Object.keys(RESTORE_KINDS) }, code: { type: 'string' } },
+      required: ['kind', 'code'],
+    },
+  },
+  {
     name: 'delete_memory',
-    description: '删掉一条长期记忆。先用 list_memory 看到原文，text 传原文。',
+    description: '删掉一条长期记忆。先用 list_memory 取得 id，精确传入。',
     parameters: {
       type: 'object',
       properties: {
-        text: { type: 'string', description: '要删的记忆原文' },
+        id: { type: 'string', description: 'list_memory 返回的稳定 ID' },
+        text: { type: 'string', description: '旧入口，只有唯一匹配才可用；优先用 id' },
       },
-      required: ['text'],
+      required: ['id'],
     },
   },
 ]
@@ -1179,7 +1259,7 @@ function trainingStats(from: string, to: string, data: AssistantDataSource) {
     ...items.map(
       (item) =>
         `${item.dateKey} ${item.time} [${item.code}] ${trainingLabel(item) || item.kind}，动作：${
-          item.exercises.map((exercise) => canonicalNameOf(exercise.name)).join('、') || '（没记动作）'
+          item.exercises.map((exercise) => `${canonicalNameOf(exercise.name)} [ID: ${exercise.id}] (${exercise.sets.length} 组)`).join('、') || '（没记动作）'
         }`,
     ),
   ]
@@ -1453,8 +1533,8 @@ function listMemory(memories: AssistantMemory[]) {
   if (memories.length === 0) return '还没有记住任何东西。'
   return [
     `共 ${memories.length} 条：`,
-    ...memories.map((item) => `- 【${MEMORY_KIND_LABEL[item.kind]}】${item.text}`),
-    '改或删记忆时，text 传上面这条的完整原文。',
+    ...memories.map((item) => `- 【${MEMORY_KIND_LABEL[item.kind]}】${item.text}（id=${item.id}）`),
+    '改或删记忆时，传对应的 id，不要猜测。',
   ].join('\n')
 }
 

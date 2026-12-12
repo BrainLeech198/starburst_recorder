@@ -12,7 +12,8 @@
  * 桌面端由主进程代取（没有 CORS，也走系统代理）；浏览器和安卓走 fetch，
  * 拿不到就安静地放弃，不打扰用户。
  */
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Capacitor } from '@capacitor/core'
+import { nativeUpdate, type NativeUpdatePlugin } from '@/platform/nativeUpdate'
 import { isWebApp } from '@/platform/pwa'
 import { APP_VERSION } from '@/core/version'
 import {
@@ -405,19 +406,8 @@ export async function downloadUpdate(info: UpdateInfo): Promise<DownloadResult> 
   return { ok: true }
 }
 
-/** 安卓原生插件（见 android/.../UpdatePlugin.java）：下 APK 并拉起系统安装器 */
-interface NativeUpdatePlugin {
-  downloadAndInstall: (options: { url: string; fileName: string }) => Promise<{ ok?: boolean }>
-  addListener: (
-    event: 'progress',
-    listener: (payload: { received: number; total: number }) => void,
-  ) => Promise<{ remove: () => Promise<void> }>
-}
-
-const NativeUpdate = registerPlugin<NativeUpdatePlugin>('Update')
-
 function androidNative(): NativeUpdatePlugin | undefined {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
-    ? NativeUpdate
+    ? nativeUpdate
     : undefined
 }

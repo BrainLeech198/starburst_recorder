@@ -80,6 +80,17 @@ describe('容量与组数', () => {
     })
   })
 
+  it('辅助、自重计组和次数，不进日周外部负重容量；旧记录维持原义', () => {
+    const rows = [training({ exercises: [exercise({ sets: [
+      set({ reps: 10, weightKg: 50, loadMode: 'assisted' }),
+      set({ reps: 10, weightKg: 15, loadMode: 'bodyweight' }),
+      set({ reps: 5, weightKg: 20, loadMode: 'weighted' }),
+      set({ reps: 4, weightKg: 10 }),
+    ] })] })]
+    expect(summarizeDay(rows)).toMatchObject({ totalSets: 4, totalReps: 29, volumeKg: 140, volumeSets: 2 })
+    expect(summarizeWeek(rows, '2026-11-02', '2026-11-02')).toMatchObject({ volumeKg: 140, volumeSets: 2 })
+  })
+
   it('无负重记录时容量组数为零，不把缺失当作零公斤训练量', () => {
     const rows = [training({ exercises: [exercise({ sets: [set({ reps: 10 })] })] })]
     expect(summarizeDay(rows)).toMatchObject({ totalReps: 10, volumeKg: 0, volumeSets: 0 })
