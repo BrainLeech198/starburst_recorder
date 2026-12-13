@@ -543,3 +543,4 @@ Web Push 只覆盖网页版 / PWA。**安卓与 Windows 安装包的用户收不
 - **2026-12-13 v1.0.1**：产品提交 `35907ab` 部署到生产 Pages，地址 `https://87861b2c.starburst-recorder.pages.dev`，部署 ID `87861b2c-43ca-4294-81a0-b0868d92e843`，构建号 `mxllua9i`；正式域名首页、入口 bundle、Service Worker、manifest 与三个图标均返回 HTTP 200；推送 `/health` 返回 200，订阅接口的鉴权拒绝检查通过，未创建测试订阅。GitHub Pages 官网工作流成功，首页和更新日志显示 1.0.1。Wrangler 4.161.0。
 
 - **2026-12-13 v1.0.2**：标签 `v1.0.2`（提交 `e0c2d92`）已部署到生产 Pages，部署 ID `4c60e9b2-2e08-459e-8e32-5a9edc31a0eb`，地址 `https://4c60e9b2.starburst-recorder.pages.dev`；正式域名首页及本次构建引用的 JS 资源均 HTTP 200。`.local/verify-online.mjs` 与 `.local/probe-pwa.mjs` 在本机缺失，因此未运行自定义探针。
+- **2026-12-13 v1.0.3**：产品提交 f218f0c 已部署到生产 Pages，地址 https://6f9c03a0.starburst-recorder.pages.dev，部署 ID 6f9c03a0-24bc-485b-918a-ba0e7b67389a，Service Worker 构建号 mxlykuwe。Chrome 确认正式域名加载本版入口 bundle index-qV2t1Uk.js，推送 /health 返回 {"ok":true}。本机缺少 .local/verify-online.mjs 与 .local/probe-pwa.mjs，Service Worker 激活、缓存及推送鉴权专用探针未运行，因此不记为通过。Wrangler 4.161.0。
