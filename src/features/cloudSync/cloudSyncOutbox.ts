@@ -1,6 +1,9 @@
 import { acknowledgeLocalCloudChange, pendingLocalCloudChanges } from '@/core/db/localCloudOutbox'
 import type { CloudOutboxEntityType, CloudOutboxOperation } from '@/core/db/cloudOutbox'
-import { ASSISTANT_SESSIONS_STORAGE_KEY } from '@/features/assistant/assistantChatStore'
+import {
+  ASSISTANT_SESSIONS_STORAGE_KEY,
+  assistantChatSyncSnapshot,
+} from '@/features/assistant/assistantChatStore'
 import { PREF_KEYS } from '@/features/settings/userPrefs'
 import type { PendingCloudChange } from '@/core/db/cloudOutbox'
 
@@ -29,10 +32,21 @@ export async function readCloudSyncPendingChanges(
   if (safeLimit === 0) return []
 
   const pendingDatabase = dependencies?.pendingDatabase ?? (await import('@/features/diary/diaryRepo')).pendingCloudChanges
-  const [database, localStorageChanges] = await Promise.all([
+  const [database, preferenceChanges, assistantMarkers] = await Promise.all([
     pendingDatabase(safeLimit),
-    Promise.resolve(pendingLocalCloudChanges([...PREF_KEYS, ASSISTANT_SESSIONS_STORAGE_KEY])),
+    Promise.resolve(pendingLocalCloudChanges(PREF_KEYS)),
+    Promise.resolve(pendingLocalCloudChanges([ASSISTANT_SESSIONS_STORAGE_KEY])),
   ])
+  const assistantSnapshot = assistantMarkers.some(({ marker }) => marker.operation === 'upsert')
+    ? await assistantChatSyncSnapshot()
+    : null
+  const localStorageChanges = [
+    ...preferenceChanges,
+    ...assistantMarkers.map(({ marker }) => ({
+      marker,
+      value: marker.operation === 'delete' ? null : assistantSnapshot,
+    })),
+  ]
 
   const combined: CloudSyncPendingChange[] = [
     ...database.map(({ marker, record }) => ({

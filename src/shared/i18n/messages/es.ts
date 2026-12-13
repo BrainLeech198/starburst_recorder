@@ -1020,6 +1020,7 @@ export const es: Record<MessageKey, string> = {
   'assistant.previous': 'Anterior',
   'assistant.version': 'Versión {n}/{total}',
   'assistant.stopped': 'Generación detenida',
+  'assistant.storageWarning': 'El almacenamiento de chats no está disponible o podría estar incompleto. Exporta una copia primero; los cambios posteriores quizá no se guarden.',
   'assistant.stop': 'Detener',
   'assistant.queue': 'Encolar',
   'assistant.queueHint': 'Respondiendo: pulsa Intro para encolar',

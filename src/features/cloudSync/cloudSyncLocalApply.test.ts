@@ -35,7 +35,7 @@ function remoteChange(key: string, record: string): CloudSyncPendingChange {
 }
 
 describe('apply verified cloud localStorage changes', () => {
-  it('applies preferences and assistant sessions without echoing cloud writes to the outbox', () => {
+  it('applies preferences and assistant sessions without echoing cloud writes to the outbox', async () => {
     const storage = fakeStorage({ sb_locale: 'zh' })
     Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true })
     markLocalCloudChange('sb_locale', 'upsert', storage)
@@ -54,7 +54,7 @@ describe('apply verified cloud localStorage changes', () => {
 
     expect(plan.status).toBe('ready')
     if (plan.status !== 'ready') throw new Error('expected a valid merge plan')
-    const result = applyCloudSyncLocalStorageChanges(plan)
+    const result = await applyCloudSyncLocalStorageChanges(plan)
 
     expect(result.preferenceCount).toBe(1)
     expect(storage.getItem('sb_locale')).toBe('ja')

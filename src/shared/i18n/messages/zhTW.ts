@@ -1016,6 +1016,7 @@ export const zhTW: Record<MessageKey, string> = {
   'assistant.previous': '上一個',
   'assistant.version': '版本 {n}/{total}',
   'assistant.stopped': '已停止生成',
+  'assistant.storageWarning': '助手對話儲存異常或未能完整儲存，請先匯出對話備份；繼續操作可能無法儲存。',
   'assistant.stop': '停止',
   'assistant.queue': '排隊送出',
   'assistant.queueHint': '正在回覆，按 Enter 先放進佇列',

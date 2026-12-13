@@ -1,3 +1,23 @@
+## 1.0.3 · 2026-12-13
+
+AI 助手长对话不再受 60 条消息上限影响。对话改存 IndexedDB，旧存档会在启动时安全迁移；备份和云同步仍包含完整对话。
+
+### 改进
+
+- **延续长对话**：超过 60 条的历史刷新后仍保留；模型请求仍按上下文窗口压缩，设备存储容量仍是实际边界。
+- **存储异常提示**：会话写入失败时，助手会提示先导出备份，避免把未保存内容误认为已存档。
+
+升级会迁移旧版仍保存的消息；旧版本已经裁掉的更早消息无法恢复。
+
+### Android 更新
+
+1.0.3 沿用 1.0.0 的包名与签名，可覆盖更新 1.0.0、1.0.1 和 1.0.2 并保留应用数据。0.27.0 及更早版本请按迁移公告操作。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-1.0.3-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe)
+- Android 10 以上：[starburst-recorder-1.0.3.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk)（与 1.0.0 相同签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk)
+
 ## 1.0.0 · 2026-12-13
 
 AI 助手完整页面的底部操作区更紧凑，让对话内容能多显示一些。常用操作仍可直接使用，健康提示与 AI 说明合并成一条脚注；悬浮助手布局不变。

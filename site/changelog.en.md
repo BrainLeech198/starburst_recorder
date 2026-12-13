@@ -1,3 +1,23 @@
+## 1.0.3 · 2026-12-13
+
+Long AI assistant chats are no longer capped at 60 messages. Conversations move to IndexedDB with a safe startup migration; backups and cloud sync still include the full conversation.
+
+### Improved
+
+- **Continue long chats** — histories over 60 messages remain after reload. Requests still fit the model context window, and device storage remains the practical limit.
+- **Storage failure notice** — the assistant asks you to export a backup if a write fails, so unsaved messages are not mistaken for stored ones.
+
+The upgrade migrates messages still present in the old store. Messages already trimmed by an earlier version cannot be recovered.
+
+### Android updates
+
+Version 1.0.3 keeps the package name and signing identity from 1.0.0. It can update 1.0.0, 1.0.1, and 1.0.2 in place while retaining app data. Versions 0.27.0 and earlier should follow the migration notice.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-1.0.3-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe)
+- Android 10+: [starburst-recorder-1.0.3.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk) (same signing identity as 1.0.0) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk)
+
 ## 1.0.0 · 2026-12-13
 
 The full-page assistant uses less space for its controls, leaving more room for the conversation. Common actions remain available, and the health and AI notices now share one compact note. The floating assistant is unchanged.

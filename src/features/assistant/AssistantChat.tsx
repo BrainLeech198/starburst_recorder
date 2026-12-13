@@ -94,6 +94,7 @@ import {
   deleteChatMessages,
   deleteChatSession,
   editChatPrompt,
+  getAssistantChatStorageError,
   getChatMessages,
   getChatSessions,
   getCurrentSessionId,
@@ -279,6 +280,11 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
   )
   const { showToast } = useToast()
   const messages = useSyncExternalStore(subscribeChat, getChatMessages, getChatMessages)
+  const chatStorageError = useSyncExternalStore(
+    subscribeChat,
+    getAssistantChatStorageError,
+    () => null,
+  )
   const sessions = useSyncExternalStore(subscribeChat, getChatSessions, getChatSessions)
   const currentSessionId = useSyncExternalStore(subscribeChat, getCurrentSessionId, getCurrentSessionId)
   const runtime = useSyncExternalStore(
@@ -2040,6 +2046,11 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
           </div>
         )}
 
+        {chatStorageError !== null && chatStorageError !== undefined && (
+          <p role="alert" className="m-0 rounded-lg bg-danger/10 px-2.5 py-2 text-[11px] text-danger">
+            {t('assistant.storageWarning')}
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface px-2.5 py-2 shadow-sm transition-colors focus-within:border-brand/40">
           <input
             ref={fileRef}

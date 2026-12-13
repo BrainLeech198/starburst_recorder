@@ -1,5 +1,9 @@
 import { store } from '@/core/db'
-import { ASSISTANT_SESSIONS_STORAGE_KEY, importChatSessions } from '@/features/assistant/assistantChatStore'
+import {
+  ASSISTANT_SESSIONS_STORAGE_KEY,
+  flushAssistantChatWrites,
+  importChatSessions,
+} from '@/features/assistant/assistantChatStore'
 import type { CloudSyncMergePlan } from './cloudSyncMerge'
 import { applyCloudPrefs } from '@/features/settings/userPrefs'
 
@@ -17,7 +21,7 @@ export async function applyCloudSyncDatabaseChanges(plan: ReadyPlan) {
 }
 
 /** Apply remote preference/chat state without creating a new local outbox branch. */
-export function applyCloudSyncLocalStorageChanges(plan: ReadyPlan) {
+export async function applyCloudSyncLocalStorageChanges(plan: ReadyPlan) {
   const preferences: Record<string, string | null> = {}
   let assistantSessionsChanged = false
   for (const change of plan.localStorageChanges) {
@@ -35,5 +39,6 @@ export function applyCloudSyncLocalStorageChanges(plan: ReadyPlan) {
   const assistant = assistantSessionsChanged
     ? importChatSessions(plan.payload.chats ?? [], 'replace', { trackCloudChanges: false })
     : null
+  if (assistantSessionsChanged) await flushAssistantChatWrites()
   return { preferenceCount, assistant }
 }

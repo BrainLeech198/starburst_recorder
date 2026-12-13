@@ -1018,6 +1018,7 @@ export const ru: Record<MessageKey, string> = {
   'assistant.previous': 'Назад',
   'assistant.version': 'Версия {n}/{total}',
   'assistant.stopped': 'Генерация остановлена',
+  'assistant.storageWarning': 'Хранилище чатов недоступно или данные могут быть неполными. Сначала экспортируйте резервную копию; последующие изменения могут не сохраниться.',
   'assistant.stop': 'Остановить',
   'assistant.queue': 'В очередь',
   'assistant.queueHint': 'Идёт ответ — Enter поставит сообщение в очередь',

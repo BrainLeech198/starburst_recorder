@@ -1,6 +1,10 @@
+import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
+import { readAssistantChatDatabase } from './assistantChatDb'
 import type { ChatMessageRecord } from './assistantChatStore'
 import {
+  flushAssistantChatWrites,
+  initializeAssistantChatStore,
   assistantContextMessages,
   assistantTranscriptMessages,
   clearAllChatSessions,
@@ -237,5 +241,26 @@ describe('备份里的对话校验', () => {
     newChatSession()
     expect(getChatSessions()).toHaveLength(141)
     clearAllChatSessions()
+  })
+
+  it('单段对话超过 60 条后仍完整持久化到 IndexedDB', async () => {
+    await initializeAssistantChatStore()
+    clearAllChatSessions()
+    const messages = Array.from({ length: 75 }, (_, index) => ({
+      id: `long-${index}`,
+      role: index % 2 === 0 ? 'user' as const : 'assistant' as const,
+      content: `第 ${index + 1} 条`,
+      at: index + 1,
+    }))
+
+    updateChat(() => messages)
+    await flushAssistantChatWrites()
+
+    const stored = await readAssistantChatDatabase()
+    expect(stored?.sessions[0]?.messages).toHaveLength(75)
+    expect(stored?.sessions[0]?.messages[0]?.id).toBe('long-0')
+    expect(stored?.sessions[0]?.messages[74]?.id).toBe('long-74')
+    clearAllChatSessions()
+    await flushAssistantChatWrites()
   })
 })

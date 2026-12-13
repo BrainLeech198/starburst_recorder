@@ -100,7 +100,12 @@ import {
   recordsCount,
 } from '@/features/records/recordImport'
 import { RECORD_KINDS } from '@/features/records/recordExport'
-import { clearAllChatSessions, exportChatSessions, importChatSessions } from '@/features/assistant/assistantChatStore'
+import {
+  clearAllChatSessions,
+  exportChatSessions,
+  flushAssistantChatWrites,
+  importChatSessions,
+} from '@/features/assistant/assistantChatStore'
 import { applyPrefs, exportPrefs, prefsContainSecrets, prefsCount, splitPrefs } from './userPrefs'
 import {
   decryptBackupSections,
@@ -763,8 +768,9 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     finance: t('data.moduleDetailFinance'),
   }
 
-  function asPayload(data: BackupData): BackupPayload {
-    // AI 对话与偏好都存在 localStorage，不在数据库导出里；在备份边界一并带上
+  async function asPayload(data: BackupData): Promise<BackupPayload> {
+    // AI 对话与偏好由各自存储模块导出，不在记录数据库导出里；在备份边界一并带上
+    await flushAssistantChatWrites({ allowStorageFailure: true })
     return { ...data, chats: exportChatSessions(), ...splitPrefs(exportPrefs()) }
   }
 
@@ -779,7 +785,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     setBackupFeedback({ kind: 'progress', message: t('data.exportReading') })
     setBusy(true)
     try {
-      const payload = asPayload(await exportAllData())
+      const payload = await asPayload(await exportAllData())
       setExportData(payload)
       setExportSelected(new Set(sectionsOf(payload)))
       setExportEncryptAiKeys(prefsContainSecrets(payload.aiModels))
@@ -904,7 +910,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     setRecordFeedback({ kind: 'progress', message: t('data.exportReading') })
     setBusy(true)
     try {
-      setRecordData(await exportAllData())
+      setRecordData(await asPayload(await exportAllData()))
     } catch (caught) {
       setRecordFeedback({
         kind: 'error',
@@ -1189,7 +1195,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
     try {
       const local = await exportAllData()
       const scoped = onlySections(target.payload, ALL_SECTIONS.filter((s) => selected.has(s)))
-      const localPayload = asPayload(local)
+      const localPayload = await asPayload(local)
       let health: HealthPart | null = null
       if (selected.has('health') || selected.has('training')) {
         health = {
@@ -1309,7 +1315,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
 
       // 导入会覆盖一部分内容，先把即将被覆盖的块原样存一份快照，出事还能滚回来。
       // 对应的块本地本来就是空的，就没什么可保护的，跳过。
-      const local = asPayload(await exportAllData())
+      const local = await asPayload(await exportAllData())
       const snapshot = onlySections(
         local,
         ALL_SECTIONS.filter((section) => target.selected.has(section)),
@@ -1347,6 +1353,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
             target.mode,
           )
         : undefined
+      if (chats) await flushAssistantChatWrites()
       // 偏好同理：数据库那边写完之后才动 localStorage，坏在这一步也不会毁掉记录
       const prefs = target.selected.has('prefs')
         ? applyPrefs(target.payload.prefs ?? {}, target.mode, 'general')
@@ -1719,7 +1726,7 @@ const [clearing, setClearing] = useState<{ section: ClearSection | 'all'; safe: 
 
       {recordData && (
         <RecordExportDialog
-          data={asPayload(recordData)}
+          data={recordData}
           onClose={() => setRecordData(null)}
           onResult={(kind, message) => setRecordFeedback({ kind, message })}
         />

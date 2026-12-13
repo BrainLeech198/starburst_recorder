@@ -45,7 +45,7 @@ import { createCloudRecoveryPointBackupZip, restoreCloudRecoveryPointSafely } fr
 import { CloudSyncApplyGuardError } from '@/features/cloudSync/cloudSyncApply'
 import { ALL_SECTIONS } from '@/features/diary/diaryBackup'
 import { applyPrefs } from '@/features/settings/userPrefs'
-import { importChatSessions } from '@/features/assistant/assistantChatStore'
+import { flushAssistantChatWrites, importChatSessions } from '@/features/assistant/assistantChatStore'
 import { saveBinaryStreamFile, describeSave } from '@/platform/saveFile'
 import { desktopBridge } from '@/platform/desktop'
 import { getLocalServerTrust } from '@/platform/localServerTrust'
@@ -675,6 +675,7 @@ export default function CloudSyncPage() {
     }
     const stats = await store.replaceCloudSyncSections(sections)
     const chats = importChatSessions(payload.chats ?? [], 'replace', { trackCloudChanges: false })
+    await flushAssistantChatWrites()
     const prefs = applyPrefs(payload.prefs ?? {}, 'replace', 'general', false)
     const aiModels = applyPrefs(payload.aiModels ?? {}, 'replace', 'aiModels', false)
     return { stats, chats, prefs, aiModels, skipped: incoming.skipped }

@@ -7,7 +7,7 @@ import type { BackupPayload } from '@/features/diary/diaryBackup'
 export interface CloudBackupDataSource {
   exportDatabase: () => Promise<BackupData>
   exportPreferences: () => PrefSnapshot
-  exportAssistantSessions: () => ChatSession[]
+  exportAssistantSessions: () => ChatSession[] | Promise<ChatSession[]>
 }
 
 /** Assemble the exact full-account backup shape used by manual ZIP export. */
@@ -43,6 +43,9 @@ export async function exportCloudBackupPayload(): Promise<BackupPayload> {
   return collectCloudBackupPayload({
     exportDatabase: diaryRepo.exportAllData,
     exportPreferences: userPrefs.exportPrefs,
-    exportAssistantSessions: assistantStore.exportChatSessions,
+    exportAssistantSessions: async () => {
+      await assistantStore.flushAssistantChatWrites({ allowStorageFailure: true })
+      return assistantStore.exportChatSessions()
+    },
   })
 }

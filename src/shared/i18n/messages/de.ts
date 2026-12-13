@@ -1019,6 +1019,7 @@ export const de: Record<MessageKey, string> = {
   'assistant.previous': 'Zurück',
   'assistant.version': 'Version {n}/{total}',
   'assistant.stopped': 'Generierung gestoppt',
+  'assistant.storageWarning': 'Der Chat-Speicher ist nicht verfügbar oder möglicherweise unvollständig. Exportiere zuerst ein Backup; weitere Änderungen werden eventuell nicht gespeichert.',
   'assistant.stop': 'Stoppen',
   'assistant.queue': 'Einreihen',
   'assistant.queueHint': 'Antwort läuft – Enter reiht die Nachricht ein',

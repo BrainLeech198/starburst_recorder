@@ -1,22 +1,22 @@
-## 1.0.2 · 2026-12-13
+## 1.0.3 · 2026-12-13
 
-Training now has exercise history and management. Browse sessions by exercise, open a session to edit it, and review the exact entries in a bulk rename before confirming.
+Long AI assistant chats are no longer capped at 60 messages. Conversations now use IndexedDB, with a safe startup migration from the previous store; backups and cloud sync continue to include the full conversation.
 
-### New and improved
+### Improved
 
-- **Separate training views** — switch between today’s training and all exercises performed. Exercise cards show recent trends, and each opens the complete history with direct access to a session.
-- **Manage exercise names** — add, rename, or remove logging shortcuts. Bulk history renames preview each date, session, exercise position, set count, and load before saving.
-- **Clearer set loads** — choose added weight, bodyweight only, or assisted, with assistance identified in session details.
-- **Expanded AI photo input** — record forms and the assistant support taking or choosing photos, with a preview before sending.
+- **Continue long chats** — messages are no longer trimmed by count, and histories over 60 messages remain after reload. Requests still fit the model’s context window, and device storage remains the practical limit.
+- **More reliable local storage** — old localStorage chats migrate to IndexedDB, and the old copy is removed only after the write succeeds. Backup import/export and cloud sync wait for chat writes; storage problems are shown in the assistant.
+
+The upgrade migrates messages still present in the old store. Messages already trimmed by an earlier version cannot be recovered.
 
 ### Android updates
 
-Version 1.0.2 keeps the package name and signing identity from 1.0.0. It can update 1.0.0 or 1.0.1 in place while retaining app data. Versions 0.27.0 and earlier must follow the migration notice and verify a backup before upgrading.
+Version 1.0.3 keeps the package name and signing identity from 1.0.0. It can update 1.0.0, 1.0.1, or 1.0.2 in place while retaining app data. Versions 0.27.0 and earlier must follow the migration notice and verify a backup before upgrading.
 
 ### Downloads
 
-- Windows 10/11: [starburst-recorder-1.0.2-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.2/starburst-recorder-1.0.2-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.2/starburst-recorder-1.0.2-setup.exe)
-- Android 10+: [starburst-recorder-1.0.2.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.2/starburst-recorder-1.0.2.apk) (same signing identity as 1.0.0) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.2/starburst-recorder-1.0.2.apk)
+- Windows 10/11: [starburst-recorder-1.0.3-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe)
+- Android 10+: [starburst-recorder-1.0.3.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk) (same signing identity as 1.0.0) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk)
 
 A local-first personal recorder with built-in AI. No sign-up is required, and records stay on this device by default. Cloud sync is not available yet; AI uses your own model and API key.
 

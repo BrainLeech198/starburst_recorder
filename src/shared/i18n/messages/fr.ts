@@ -1019,6 +1019,7 @@ export const fr: Record<MessageKey, string> = {
   'assistant.previous': 'Précédent',
   'assistant.version': 'Version {n}/{total}',
   'assistant.stopped': 'Génération arrêtée',
+  'assistant.storageWarning': 'Le stockage des conversations est indisponible ou incomplet. Exportez d’abord une sauvegarde ; les changements suivants risquent de ne pas être enregistrés.',
   'assistant.stop': 'Arrêter',
   'assistant.queue': 'Mettre en file',
   'assistant.queueHint': 'Réponse en cours — Entrée met le message en file',

@@ -1,4 +1,5 @@
 import { isRestoreKind } from './assistantRestoreTarget'
+import { readAssistantChatDatabase, writeAssistantChatDatabase } from './assistantChatDb'
 /**
  * 助手对话的本地存档。
  *
@@ -6,11 +7,11 @@ import { isRestoreKind } from './assistantRestoreTarget'
  * 只存文本、工具摘要和动作卡片，不存原始记录——真正的数据还在数据库里。
  *
  * 按「会话」分组：每段会话有自己的标题和消息，可以新建、切换、删除，
- * 像常见的 AI 助手那样，不必一个对话从早聊到晚。旧的单对话存档会在第一次
- * 读取时搬成第一段会话。
+ * 像常见的 AI 助手那样，不必一个对话从早聊到晚。启动时旧的 localStorage
+ * 存档会安全迁入 IndexedDB，只有事务成功后才清理旧副本。
  *
  * 用一个小型外部 store + useSyncExternalStore：两个入口任何一边更新，
- * 另一边立刻看到。每段会话最多保留 60 条消息；会话总数不设应用层上限，实际存档仍受设备存储空间限制。
+ * 另一边立刻看到。会话消息和会话数量均不设应用层条数上限；实际存档仍受设备存储空间限制。
  */
 import type { AssistantQuestion, AssistantStep } from './assistantAgent'
 import { clearLocalCloudChange, markLocalCloudChange } from '@/core/db/localCloudOutbox'
@@ -122,7 +123,6 @@ export const ASSISTANT_SESSIONS_STORAGE_KEY = 'sb_assistant_sessions_v1'
 const SESSIONS_KEY = ASSISTANT_SESSIONS_STORAGE_KEY
 /** 老版本只有一段对话，迁移一次后删掉 */
 const LEGACY_KEY = 'sb_assistant_chat_v1'
-const MAX_MESSAGES = 60
 const MAX_ATTACHMENTS = 3
 
 const ACTION_KINDS = new Set([
@@ -180,6 +180,8 @@ function storage(): Storage | null {
     return null
   }
 }
+
+let legacyStorageValid = true
 
 function newId(prefix: string) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
@@ -348,7 +350,6 @@ function normalizeVariant(raw: unknown): ChatVariantSnapshot | null {
     ? item.continuation
         .map(normalizeMessage)
         .filter((message): message is ChatMessageRecord => message !== null)
-        .slice(-MAX_MESSAGES)
     : undefined
   return {
     content: item.content,
@@ -417,7 +418,6 @@ function normalizeMessages(raw: unknown): ChatMessageRecord[] {
   return raw
     .map(normalizeMessage)
     .filter((item): item is ChatMessageRecord => item !== null)
-    .slice(-MAX_MESSAGES)
 }
 
 function newSession(): ChatSession {
@@ -457,13 +457,13 @@ function loadLegacy(): ChatSession | null {
     const raw = store.getItem(LEGACY_KEY)
     if (!raw) return null
     const messages = normalizeMessages(JSON.parse(raw) as unknown)
-    store.removeItem(LEGACY_KEY)
     if (messages.length === 0) return null
     const session = newSession()
     session.messages = messages
     session.title = deriveTitle(messages)
     return session
   } catch {
+    legacyStorageValid = false
     return null
   }
 }
@@ -487,7 +487,8 @@ function load(): { sessions: ChatSession[]; currentId: string } {
       }
     }
   } catch {
-    // 存档坏了就当没有，重新开始
+    // 先保留损坏的旧值，避免迁移失败时顺手删掉唯一副本。
+    legacyStorageValid = false
   }
   const legacy = loadLegacy()
   if (legacy) return { sessions: [legacy], currentId: legacy.id }
@@ -497,6 +498,11 @@ function load(): { sessions: ChatSession[]; currentId: string } {
 const loaded = load()
 let sessions: ChatSession[] = loaded.sessions
 let currentId: string = loaded.currentId
+let initialized = false
+let writeQueue: Promise<void> = Promise.resolve()
+let pendingSnapshot: { sessions: ChatSession[]; currentId: string; trackCloudChanges: boolean } | null = null
+let writeTimer: ReturnType<typeof setTimeout> | null = null
+let persistenceError: unknown = null
 const listeners = new Set<() => void>()
 
 /** 保证随时有一段可用的会话；空着也先建一段，界面就不用处理 null */
@@ -511,17 +517,103 @@ function ensureCurrent() {
 }
 
 function persist(trackCloudChanges = true) {
-  const store = storage()
-  if (!store) return false
-  try {
-    if (trackCloudChanges) markLocalCloudChange(SESSIONS_KEY, 'upsert', store)
-    store.setItem(SESSIONS_KEY, JSON.stringify({ current: currentId, sessions }))
-    if (!trackCloudChanges) clearLocalCloudChange(SESSIONS_KEY, store)
-    return true
-  } catch {
-    // 配额满或隐私模式：对话不存档，但这一轮照常能用
-    return false
+  if (!initialized) {
+    try {
+      const local = storage()
+      if (!local) throw new Error('assistant_storage_unavailable')
+      local.setItem(SESSIONS_KEY, JSON.stringify({ sessions, currentId }))
+      if (trackCloudChanges) markLocalCloudChange(SESSIONS_KEY, 'upsert', local)
+      else clearLocalCloudChange(SESSIONS_KEY, local)
+      return true
+    } catch (error) {
+      persistenceError = error
+      notify()
+      return false
+    }
   }
+  // Coalesce streamed chunks before cloning: Dexie structured-clones the snapshot on put.
+  pendingSnapshot = { sessions, currentId, trackCloudChanges }
+  if (writeTimer !== null) clearTimeout(writeTimer)
+  writeTimer = setTimeout(() => {
+    writeTimer = null
+    enqueuePendingSnapshot()
+  }, 200)
+  return true
+}
+
+function enqueuePendingSnapshot() {
+  const snapshot = pendingSnapshot
+  if (!snapshot) return
+  pendingSnapshot = null
+  writeQueue = writeQueue.then(async () => {
+    const hadError = persistenceError !== null
+    await writeAssistantChatDatabase(snapshot.sessions, snapshot.currentId)
+    const local = storage()
+    if (snapshot.trackCloudChanges) markLocalCloudChange(SESSIONS_KEY, 'upsert', local)
+    else clearLocalCloudChange(SESSIONS_KEY, local)
+    persistenceError = null
+    if (hadError) notify()
+  }).catch((error: unknown) => {
+    persistenceError = error
+    notify()
+  })
+}
+
+/** 应用启动时完成 localStorage → IndexedDB 迁移，并以 IndexedDB 为会话主存储。 */
+export async function initializeAssistantChatStore() {
+  if (initialized) return
+  const local = storage()
+  const snapshot = await readAssistantChatDatabase()
+  if (snapshot) {
+    const merged = new Map(snapshot.sessions.map((session) => [session.id, session]))
+    for (const legacy of loaded.sessions) {
+      const current = merged.get(legacy.id)
+      if (!current || legacy.updatedAt > current.updatedAt) merged.set(legacy.id, legacy)
+    }
+    sessions = [...merged.values()]
+      .map(normalizeSession)
+      .filter((item): item is ChatSession => item !== null)
+    currentId = local?.getItem(SESSIONS_KEY) ? loaded.currentId : snapshot.currentId
+  } else {
+    sessions = loaded.sessions
+    currentId = loaded.currentId
+    ensureCurrent()
+    await writeAssistantChatDatabase(sessions, currentId)
+  }
+  ensureCurrent()
+  if (legacyStorageValid) {
+    local?.removeItem(SESSIONS_KEY)
+    local?.removeItem(LEGACY_KEY)
+  }
+  initialized = true
+  persistenceError = null
+  notify()
+}
+
+export function reportAssistantChatStorageError(error: unknown) {
+  persistenceError = error
+  notify()
+}
+
+/** 等待排队中的 IndexedDB 写入；备份/云同步读取快照前调用。 */
+export async function flushAssistantChatWrites(options: { allowStorageFailure?: boolean } = {}) {
+  if (writeTimer !== null) {
+    clearTimeout(writeTimer)
+    writeTimer = null
+    enqueuePendingSnapshot()
+  }
+  await writeQueue
+  if (persistenceError && options.allowStorageFailure !== true) throw persistenceError
+}
+
+/** 云同步使用当前完整会话快照，避免把大记录重新塞回 localStorage。 */
+export async function assistantChatSyncSnapshot() {
+  await flushAssistantChatWrites()
+  return JSON.stringify({ current: currentId, sessions })
+}
+
+export function getAssistantChatStorageError() {
+  return persistenceError
 }
 
 function notify() {
@@ -628,7 +720,7 @@ export function updateChat(
   if (!session) return
   const current = session.messages
   const next = typeof updater === 'function' ? updater(current) : updater
-  session.messages = next.slice(-MAX_MESSAGES)
+  session.messages = next
   session.updatedAt = Date.now()
   if (session.title === '') session.title = deriveTitle(session.messages)
   persist()
@@ -771,7 +863,7 @@ function recoverInterruptedTurns(messages: ChatMessageRecord[]): ChatMessageReco
       at += continuation.length
     }
   }
-  return recovered.slice(-MAX_MESSAGES)
+  return recovered
 }
 
 function applySnapshot(

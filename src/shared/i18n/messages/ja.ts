@@ -1018,6 +1018,7 @@ export const ja: Record<MessageKey, string> = {
   'assistant.previous': '前へ',
   'assistant.version': 'バージョン {n}/{total}',
   'assistant.stopped': '生成を停止しました',
+  'assistant.storageWarning': '会話の保存領域が利用できないか、不完全な可能性があります。先に会話をエクスポートしてください。以降の変更も保存されない可能性があります。',
   'assistant.stop': '停止',
   'assistant.queue': 'キューに追加',
   'assistant.queueHint': '返信中です。Enter でキューに追加',

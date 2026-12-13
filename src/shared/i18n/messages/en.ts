@@ -1044,6 +1044,7 @@ export const en: Record<MessageKey, string> = {
   'assistant.previous': 'Previous',
   'assistant.version': 'Version {n}/{total}',
   'assistant.stopped': 'Generation stopped',
+  'assistant.storageWarning': 'Assistant chat storage is unavailable or may be incomplete. Export a chat backup first; further changes may not be saved.',
   'assistant.stop': 'Stop',
   'assistant.queue': 'Queue',
   'assistant.queueHint': 'Replying — press Enter to queue',

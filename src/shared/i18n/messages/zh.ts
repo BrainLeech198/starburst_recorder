@@ -1018,6 +1018,7 @@ export const zh = {
   'assistant.previous': '上一个',
   'assistant.version': '版本 {n}/{total}',
   'assistant.stopped': '已停止生成',
+  'assistant.storageWarning': '助手对话存储异常或未能完整保存，请先导出对话备份；继续操作可能无法保存。',
   'assistant.stop': '停止',
   'assistant.queue': '排队发送',
   'assistant.queueHint': '正在回复，回车先放进队列',

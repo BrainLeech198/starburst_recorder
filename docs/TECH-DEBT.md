@@ -81,7 +81,7 @@ SemVer 比较在 `main.cjs:459-507` 与 [core/utils/versionCompare.ts](../src/co
 | **给一张表加一列要改 8 处、4 个文件**（schema → db 版本 → `database.cjs` 建表+ALTER+列+占位符+行映射 → `normalize.ts` 的 `pick*`） | `schema.ts:149`、`database.cjs:100-121/674-749/908-932/1335-1356/403-427`、`normalize.ts:506-537`。0.5.0 那次 `NOT NULL constraint failed` 就是这条链断的 | L，唯一值得上集中列清单/代码生成的地方 |
 | undo-toast 闭包每页手写（19 处 / 10 文件） | `WeightsPage.tsx:122-135`、`DiaryEditPage.tsx:557-591` | S |
 | `localStorage` 键三套前缀并存、无登记表（47 处 / 17 文件：`starburst.*` / `sb_*` / `sb.*`） | `LEGACY_FLAG` 在 `DataPage.tsx:169`、`sb_image_quality` 在 `imageAssets.ts` | S（要迁移读旧键） |
-| **助手会话与撤销快照存 localStorage，`persist()` 失败被 catch 后静默丢数据** | `assistantChatStore.ts:373-381`；附件 dataURL 单张上限 240 万字符（`assistantAttachments.ts:17`）；SQLite 侧完全没有会话表。**2026-11-02 已并入整库备份的「AI 对话」分区**，空会话不导出；存储仍在 localStorage，SQLite 仍无会话表 | M |
+| **助手会话与撤销快照存储空间不足时曾静默失败** | ✅ **已修（2026-12-13）**。主存储迁至独立 IndexedDB `starburst-assistant-chat`；启动先将 localStorage 旧存档安全迁移，成功后删旧副本。会话条数不设应用限制；备份/恢复与云同步读取完整快照并等待写入队列；写失败在助手界面显示告警。模型上下文仍由 token 窗口压缩。浏览器/设备物理配额仍是边界，附件 dataURL 仍有单张 240 万字符限制（`assistantAttachments.ts`）。 | S/M |
 | 巨型组件：IntakeDialog 8 步状态机 + 29 个 `useState` | `IntakeDialog.tsx:92/168-221`；`DiaryEditPage.tsx:131-178`、`DataPage.tsx:487-496` 同型 | M/L，**建议排在闸门就位之后**：它不容易出错，拆分是纯体力活 |
 
 错误边界只有根级一处（`router.tsx:61` 的 `errorElement` 挂 `'/'`），任一页 render 崩会连带整壳替换——补 per-feature errorElement 是 S。

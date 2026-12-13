@@ -181,6 +181,36 @@
         <a class="changelog__back" href="index.html#download" data-i18n="changelog.back">← 回到下载</a>
       </header>
 
+      <article class="ver" id="v1.0.3">
+        <div class="ver__head"><span class="ver__tag">1.0.3</span><span class="ver__date">2026-12-13</span></div>
+        <div class="lang-zh">
+          <p class="ver__sum">AI 助手长对话不再受 60 条消息上限影响；对话改存 IndexedDB，并安全迁移旧存档。</p>
+          <h3>改进</h3><ul>
+            <li><strong>延续长对话</strong>：超过 60 条的历史刷新后仍保留。模型请求仍按上下文窗口压缩，设备存储容量仍是实际边界。</li>
+            <li><strong>保护本地存档</strong>：旧副本仅在迁移写入成功后清理；备份和云同步包含完整对话，存储失败时显示告警。</li>
+          </ul>
+          <p>升级会迁移旧版仍保存的消息；旧版本已经裁掉的更早消息无法恢复。</p>
+          <h3>Android 更新</h3><p>1.0.3 沿用 1.0.0 的包名和签名，可覆盖更新 1.0.0、1.0.1 与 1.0.2 并保留数据。0.27.0 及更早版本请按迁移公告操作。</p>
+          <h3>下载</h3><dl>
+            <dt>Windows 10/11</dt><dd><a class="ver__dl" href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe"><code>starburst-recorder-1.0.3-setup.exe</code></a> · <a class="ver__dl" href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe">GitHub 备用</a></dd>
+            <dt>Android 10 以上</dt><dd><a class="ver__dl" href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk"><code>starburst-recorder-1.0.3.apk</code></a> · <a class="ver__dl" href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk">GitHub 备用</a></dd>
+          </dl>
+        </div>
+        <div class="lang-en">
+          <p class="ver__sum">Long assistant chats are no longer capped at 60 messages. Conversations move to IndexedDB with a safe migration from the previous store.</p>
+          <h3>Improved</h3><ul>
+            <li><strong>Continue long chats</strong> — histories over 60 messages remain after reload. Requests still fit the model context window, and device storage remains the practical limit.</li>
+            <li><strong>Protect local data</strong> — the old copy is removed only after migration succeeds; backups and cloud sync include complete conversations, and storage failures show a warning.</li>
+          </ul>
+          <p>The upgrade migrates messages still present in the old store. Messages already trimmed by an earlier version cannot be recovered.</p>
+          <h3>Android updates</h3><p>Version 1.0.3 keeps the package name and signing identity from 1.0.0. It can update 1.0.0, 1.0.1, and 1.0.2 in place while retaining data. Versions 0.27.0 and earlier should follow the migration notice.</p>
+          <h3>Downloads</h3><dl>
+            <dt>Windows 10/11</dt><dd><a class="ver__dl" href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe"><code>starburst-recorder-1.0.3-setup.exe</code></a> · <a class="ver__dl" href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3-setup.exe">GitHub fallback</a></dd>
+            <dt>Android 10+</dt><dd><a class="ver__dl" href="https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk"><code>starburst-recorder-1.0.3.apk</code></a> · <a class="ver__dl" href="https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.3/starburst-recorder-1.0.3.apk">GitHub fallback</a></dd>
+          </dl>
+        </div>
+      </article>
+
       <article class="ver" id="v1.0.2">
         <div class="ver__head"><span class="ver__tag">1.0.2</span><span class="ver__date">2026-12-13</span></div>
         <div class="lang-zh">

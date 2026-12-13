@@ -14,6 +14,10 @@ import { notifyChange } from './core/db/changes'
 import { APP_VERSION } from './core/version'
 import { isAndroid } from './features/update/updateService'
 import { logInfo } from './shared/log/log'
+import {
+  initializeAssistantChatStore,
+  reportAssistantChatStorageError,
+} from './features/assistant/assistantChatStore'
 import { isWebApp, registerServiceWorker, requestPersistentStorage } from './platform/pwa'
 import './index.css'
 
@@ -33,7 +37,8 @@ if (isWebApp()) {
   void requestPersistentStorage()
 }
 
-createRoot(document.getElementById('root')!).render(
+function renderApp() {
+  createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <I18nProvider>
       <ThemeProvider>
@@ -51,4 +56,11 @@ createRoot(document.getElementById('root')!).render(
       </ThemeProvider>
     </I18nProvider>
   </StrictMode>,
-)
+  )
+}
+
+void initializeAssistantChatStore().then(renderApp).catch((error: unknown) => {
+  reportAssistantChatStorageError(error)
+  console.error('Assistant conversation storage initialization failed', error)
+  renderApp()
+})

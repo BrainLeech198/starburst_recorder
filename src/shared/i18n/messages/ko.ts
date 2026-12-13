@@ -1017,6 +1017,7 @@ export const ko: Record<MessageKey, string> = {
   'assistant.previous': '이전',
   'assistant.version': '버전 {n}/{total}',
   'assistant.stopped': '생성을 중지했습니다',
+  'assistant.storageWarning': '대화 저장소를 사용할 수 없거나 저장 내용이 불완전할 수 있습니다. 먼저 대화를 내보내세요. 이후 변경 사항도 저장되지 않을 수 있습니다.',
   'assistant.stop': '중지',
   'assistant.queue': '대기열에 추가',
   'assistant.queueHint': '답변 중입니다. Enter를 누르면 대기열에 추가됩니다',
