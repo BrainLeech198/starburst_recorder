@@ -10,6 +10,8 @@ import { isDateKey, todayKey } from '@/core/utils/dateKey'
 import { translate } from '@/shared/i18n/context'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
+import { recordInputContent } from '@/features/ai/aiVision'
+import { MAX_REFERENCE_IMAGES } from '@/features/health/aiImages'
 import type { MessageKey } from '@/shared/i18n/messages/zh'
 import { inferExerciseCategories } from './exerciseLibrary'
 import { exerciseTagOf } from './exerciseTags'
@@ -144,15 +146,18 @@ export async function analyzeTrainingPhrase(
   phrase: string,
   today = todayKey(),
   exerciseTags: TrainingExerciseTag[] = [],
+  images: string[] = [],
 ): Promise<PhraseAnalysis> {
   const prompt = buildPhrasePrompt(today, exerciseTags)
+  const content = recordInputContent(config, phrase, images.slice(0, MAX_REFERENCE_IMAGES),
+    '请读取训练记录或截图中清楚可辨的动作与数据。多张图片重复显示同一组时只记一次。没有明确动作或活动类型时，exercises 留空；看不清的数字填 null。')
   const result = await chat({
     baseUrl: config.baseUrl.trim(),
     apiKey: config.apiKey.trim(),
     model: config.model.trim(),
     messages: [
       { role: 'system', content: prompt.system },
-      { role: 'user', content: phrase },
+      { role: 'user', content },
     ],
     temperature: 0.2,
   })

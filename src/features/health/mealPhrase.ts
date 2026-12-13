@@ -12,10 +12,11 @@ import type { HealthFood } from '@/core/db/schema'
 import type { HealthFoodBrief } from '@/core/db/store'
 import type { ChatContentPart } from '@/platform/desktop'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
+import { recordInputContent } from '@/features/ai/aiVision'
 import type { AiConfig } from '@/features/ai/aiConfig'
 import { translate } from '@/shared/i18n/context'
 import { formatNum, round2 } from './healthMath'
-import { MAX_REFERENCE_IMAGES, referenceImageParts } from './aiImages'
+import { MAX_REFERENCE_IMAGES } from './aiImages'
 
 /** 一句话里拆出来的一项 */
 export interface PhraseItem {
@@ -170,20 +171,15 @@ export async function analyzeMealPhrase(
   foods: FoodCatalogItem[],
   images: string[] = [],
 ): Promise<MealPhraseResult> {
-  const imageParts = referenceImageParts(images.slice(0, MAX_REFERENCE_IMAGES))
+  const content = recordInputContent(config, phrase, images.slice(0, MAX_REFERENCE_IMAGES),
+    '请参考照片拆出这一餐的食物。同一道菜出现在多张照片里时不要重复计入。用用户补充的份量为准；看不清是什么的食物不要编造。')
   const result = await chat({
     baseUrl: config.baseUrl.trim(),
     apiKey: config.apiKey.trim(),
     model: config.model.trim(),
     messages: [
       { role: 'system', content: systemPrompt(foods) },
-      {
-        role: 'user',
-        content:
-          imageParts.length === 0
-            ? phrase
-            : [{ type: 'text', text: phrase || '请参考这些照片拆项。' }, ...imageParts],
-      },
+      { role: 'user', content },
     ],
     temperature: 0.2,
   })

@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { parseDateKey, parseTranscript } from './aiVision'
+import { parseDateKey, parseTranscript, recordInputContent } from './aiVision'
+
+describe('recordInputContent', () => {
+  const image = 'data:image/jpeg;base64,AA=='
+
+  it('保留文字模型的原有请求格式', () => {
+    expect(recordInputContent({ vision: 'no' }, '午餐花了 25', [], '读取小票')).toBe('午餐花了 25')
+  })
+
+  it('只传图片也会发送识别指令，提供文字时将其作为补充', () => {
+    expect(recordInputContent({ vision: 'unknown' }, '', [image], '读取小票')).toEqual([
+      { type: 'text', text: '读取小票' },
+      { type: 'image_url', image_url: { url: image } },
+    ])
+    expect(recordInputContent({ vision: 'yes' }, '以实付为准', [image], '读取小票')).toEqual([
+      { type: 'text', text: '读取小票\n用户补充：以实付为准' },
+      { type: 'image_url', image_url: { url: image } },
+    ])
+  })
+
+  it('已知模型不支持图片时阻止请求', () => {
+    expect(() => recordInputContent({ vision: 'no' }, '', [image], '读取小票')).toThrow()
+  })
+})
 
 describe('parseDateKey', () => {
   it('兼容中文、斜杠、短横线三种写法', () => {

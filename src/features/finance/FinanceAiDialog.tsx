@@ -8,6 +8,7 @@ import type { FinanceDraft } from './financePhrase'
 import { analyzeFinancePhrase } from './financePhrase'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
 import AiDisclaimer from '@/features/ai/AiDisclaimer'
+import AiImageAttachments from '@/features/ai/AiImageAttachments'
 import { newCode, newId } from '@/core/utils/id'
 import { useToast } from '@/app/providers/ToastProvider'
 import { useI18n } from '@/shared/i18n/context'
@@ -31,13 +32,15 @@ export default function FinanceAiDialog({
   const { t } = useI18n()
   const { showToast } = useToast()
   const [phrase, setPhrase] = useState('')
+  const [images, setImages] = useState<string[]>([])
+  const [preparingImage, setPreparingImage] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [draft, setDraft] = useState<FinanceDraft | null>(null)
 
   async function run() {
     const text = phrase.trim()
-    if (text === '' || busy) return
+    if (busy || preparingImage || (text === '' && images.length === 0)) return
     const config = loadAiConfig()
     if (!isConfigured(config)) {
       setError(t('finance.aiNotConfigured'))
@@ -46,7 +49,7 @@ export default function FinanceAiDialog({
     setBusy(true)
     setError('')
     try {
-      const result = await analyzeFinancePhrase(config, text, defaultDate)
+      const result = await analyzeFinancePhrase(config, text, defaultDate, images[0])
       if (result.ok && result.draft) {
         setDraft(result.draft)
       } else {
@@ -127,10 +130,20 @@ export default function FinanceAiDialog({
             placeholder={t('finance.aiPlaceholder')}
             className={`${INPUT} mt-4 w-full resize-none`}
           />
+          <div className="mt-2">
+            <AiImageAttachments
+              recordInput
+              maxImages={1}
+              images={images}
+              onChange={setImages}
+              disabled={busy}
+              onPreparingChange={setPreparingImage}
+            />
+          </div>
           {error !== '' && <p className="m-0 mt-2 text-xs text-danger">{error}</p>}
           <button
             type="button"
-            disabled={busy || phrase.trim() === ''}
+            disabled={busy || preparingImage || (phrase.trim() === '' && images.length === 0)}
             onClick={() => void run()}
             className={`${SOLID_BUTTON} mt-3 w-full disabled:opacity-40`}
           >

@@ -109,11 +109,11 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 
 ### 2.2 签名配置
 
-**当前正式签名自 `1.0.0` 起已更换。** 旧版 `0.27.0` 及之前沿用旧证书，指纹见下方历史记录；`1.0.0` 起用新证书，SHA-256 为 `a243fc50d0ebcac9640165dde9fe050626199de765180da68458e8c6a6689e86`。签名文件位于本机 `.local/keys/starburst-release-next.jks`，配置为 `.local/keys/keystore-next.properties`，别名 `starburst`。这两个文件不进 Git，也不得改名、覆盖或清理。
+**Android 正式版从 `1.0.0` 起使用新的、固定的签名身份。** 已发布的 `1.0.0` APK（包名 `com.starburst.recorder`）证书 SHA-256 为 `A2:43:FC:50:D0:EB:CA:C9:64:01:65:DD:E9:FE:05:06:26:19:9D:E7:65:18:0D:A6:84:58:E8:C6:A6:68:9E:86`。所有 `1.0.0` 后续 Android 更新必须继续使用同一私钥；当前原件为 `.local/keys/starburst-release-next.jks`，配置为 `.local/keys/keystore-next.properties`，别名 `starburst`。文件不进 Git，不得改名、覆盖、清理或重生成。只有证书指纹相同才能证明签名身份连续，文件名相同不算。
 
-**活动密钥固定为 `starburst-release-next.jks`。** 本机 `starburst-release-v2.jks` 是另一把不同指纹的密钥，没有与之匹配的发布配置，也未用于 1.0.0。不得将它用于 1.0.0 后续版本的同包名更新，否则 Android 会拒绝覆盖安装。用户未明确授权切换签名且迁移计划未重新验收前，不生成或切换到其他密钥。
+**活动密钥固定为 `.local/keys/starburst-release-next.jks`。** 曾存在的 `starburst-release-v2.jks` 指纹不同、未用于 `1.0.0`，已按用户授权删除；不得恢复或改用它发布同包名更新。Android 用包名和签名证书共同判定更新身份：本节登记的证书必须与 `1.0.0` APK 相同，否则不能覆盖安装现有 `1.0.0`。
 
-当前 `android/app/build.gradle` 仍只读取 `.local/keys/keystore.properties`。在构建脚本接入新配置前，`assembleRelease` 生成的是未签名包，须在发布前用 `apksigner` 显式签名，再核对本节新指纹。不得把未签名输出改名后当正式 APK。
+当前 `android/app/build.gradle` 仍只读取 `.local/keys/keystore.properties`，不会自动读取 `keystore-next.properties`。因此按下面流程显式调用 `apksigner` 签名；不能仅因 Gradle 构建成功就认为 APK 已签名。签完必须核对 `1.0.0` 正式 APK 的证书指纹，不得把未签名输出改名后当正式 APK。
 
 - 旧配置：`.local/keys/keystore.properties`（旧版签名，**不进 git**）
 - 旧密钥库：`.local/keys/starburst-release.jks`
@@ -123,11 +123,12 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 - `.local/` 是本机数据与凭证区，可能同时含密钥、管理员密码、Token、备份归档、AI 记忆、参考资料、工具配置及可重建构建物。清理或迁移前先盘点具体路径；只删除已确认可重建的临时产物，明确排除密钥/管理员密码/Token/备份/归档/用户资料。用途不明就保留并询问用户，不得清空整个 `.local/`。
 - 签名密钥、管理员密码等长期凭证统一存放在 `.local/keys/`，保持不进 Git；不移动、不覆盖、不重置。至少两份加密备份应由用户控制，并验证恢复可用。
 - 每次开始 Android 打包前，先确认上述两个原文件均存在；文件缺失、解密失败或证书指纹不符时立即停止，不能继续产出或发布未签名包，也不能临时生成另一套密钥顶替。打包结束后再次核对原文件仍在原位置。
-- `1.0.0` 及之后使用本节上方登记的新密钥文件。执行 `assembleRelease` 后，使用配置文件中的 `storeFile`、`keyAlias`、`storePassword` 与 `keyPassword` 经环境变量传给 `apksigner sign`，输入 `app-release-unsigned.apk`，输出 `.local/artifacts/starburst-recorder-<version>.apk`。随后运行 `apksigner verify --print-certs`，必须匹配新指纹，并用 `aapt2 dump badging` 核对版本与包名。口令只从本地配置读取，不打印、不写命令参数、不进日志。
+- `1.0.0` 及之后使用本节登记的同一密钥文件。执行 `assembleRelease` 后，使用配置文件中的 `storeFile`、`keyAlias`、`storePassword` 与 `keyPassword` 经环境变量传给 `apksigner sign`，输入 `app-release-unsigned.apk`，输出 `.local/artifacts/starburst-recorder-<version>.apk`。随后运行 `apksigner verify --print-certs`，指纹必须与本节所列 `1.0.0` APK 指纹逐字节一致；用 `aapt2 dump badging` 核对包名仍为 `com.starburst.recorder` 且版本号高于当前正式版。口令只从本地配置读取，不打印、不写命令参数、不进日志。
+- `1.0.0` → `1.0.1` 覆盖更新已由用户确认测试成功，既有测试数据可读取。后续沿用 `com.starburst.recorder` 与 `1.0.0` 同一签名私钥的正式更新，不要求每版重复执行设备覆盖安装；仍须逐版核对 APK 签名指纹、包名和递增版本号。
 - `.local/keys/**` 属于禁止清理区：清理缓存、清理构建、迁移/归档项目、切换工作区或删除临时目录时，必须明确排除该目录；不得删除、移动、重命名、覆盖或重新生成其中的签名凭证与发布 Token。
 - 用户应将 `.jks` 与 `keystore.properties` 的原件分别做至少两份加密备份，保存在互相独立且由用户控制的位置；恢复后用 §2.2 的证书指纹验证。备份路径与备份口令不写入仓库或聊天。
 
-**证书指纹（公开信息，可用于核对）：**
+**历史旧证书指纹（仅用于核对 `0.27.0` 及更早 APK；不能用于 `1.0.0` 及以后）：**
 
 ```
 SHA-256: 2E:B0:97:8A:6A:BA:D4:55:B5:5A:A0:6D:C8:6D:2C:CD:73:81:6A:A6:80:59:CE:6E:42:89:C3:55:33:F9:4B:05
@@ -145,7 +146,7 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
   .local/artifacts/starburst-recorder-<version>.apk
 ```
 
-指纹必须等于 §2.2 的值。顺带确认版本：
+证书指纹必须等于 §2.2 登记的**当前 `1.0.0` 正式证书**（`A2:43:FC:50:D0:EB:CA:C9:64:01:65:DD:E9:FE:05:06:26:19:9D:E7:65:18:0D:A6:84:58:E8:C6:A6:68:9E:86`），不能拿下方历史旧证书指纹作比较。顺带确认版本：
 
 ```bash
 /d/Android/Sdk/build-tools/35.0.0/aapt2.exe dump badging <apk> | head -1
@@ -155,11 +156,11 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 
 ### 2.4 绝对不能做的事
 
-**新签名备份核验（2026-12-13）**：已制作第一份加密备份，解密后的密钥库和配置与原件逐字节一致，原件的证书指纹和私钥可用性已核验。第二份独立备份待完成。Android 旧版数据的迁移恢复演练暂缓，本次核验只覆盖签名凭证。
+**新签名备份核验（2026-12-13）**：已制作加密备份并验证解密后的密钥库和配置与原件逐字节一致。桌面备份已由用户另行收存；至少第二份独立加密备份的可恢复性仍需另行确认。Android 旧版数据迁移恢复演练暂缓，本项只覆盖签名凭证。
 
-**1.0.0 签名迁移准备（2026-12-13）**：用户已授权生成独立的新密钥。同一包名的 0.27.0 无法由新证书覆盖安装。新密钥文件为 `.local/keys/starburst-release-next.jks` 与 `.local/keys/keystore-next.properties`，证书 SHA-256 为 `A2:43:FC:50:D0:EB:CA:C9:64:01:65:DD:E9:FE:05:06:26:19:9D:E7:65:18:0D:A6:84:58:E8:C6:A6:68:9E:86`。旧版完整 ZIP 的另一安装环境恢复演练原定为发布前提；`1.0.0` 发布时用户明确验收并授权跳过，公告说明更换签名可能需要卸载、卸载会删除本地数据，用户须先完整备份并自行验证恢复。之后版本仍须在有用户数据的测试设备完成迁移演练，不能把本次豁免沿用到后续版本。应用内紧急公告通过 [官方频道](OFFICIAL-CHANNEL.md) 发布。
+**1.0.0 签名迁移记录（2026-12-13）**：`1.0.0` 已由 `starburst-release-next.jks` 签名，包名为 `com.starburst.recorder`，证书 SHA-256 为 `A2:43:FC:50:D0:EB:CA:C9:64:01:65:DD:E9:FE:05:06:26:19:9D:E7:65:18:0D:A6:84:58:E8:C6:A6:68:9E:86`。它与 `0.27.0` 及更早版本的证书不同，因此这些旧安装不能由 `1.0.0` 覆盖更新；发布公告要求用户先导出并验证数据备份，再按迁移指引安装。对于已安装 `1.0.0` 的用户，后续版本只要包名保持不变、继续使用上述同一签名私钥且 `versionCode` 递增，即可走 Android 覆盖更新，不应要求卸载。旧版数据迁移演练的发布豁免仅适用于 `1.0.0`，不改变后续覆盖更新的签名要求。应用内公告通过 [官方频道](OFFICIAL-CHANNEL.md) 发布。
 
-- **不要重新生成、替换或「升级」keystore**。换密钥后新包无法覆盖安装旧版本，用户必须先卸载，本地数据会一起没。
+- **不要重新生成、替换或「升级」正式签名 keystore**。`1.0.0` 起的任何正式更新必须沿用 `1.0.0` 的证书私钥；换钥会导致 Android 拒绝覆盖更新。不要把“卸载重装”作为绕过签名不一致的常规方案。
 - **不得删除、移动、重命名、覆盖或清理 `.local/keys/` 中的签名凭证或发布 Token**，也不得在清理、迁移、归档或切换工作区时漏掉排除规则。若原件已缺失，先停止 Android 签名发版并找回原件；未经用户确认，不得开始换包名迁移。
 - **不要把 `.jks`、`keystore.properties`、口令写进仓库、文档、提交信息或聊天记录**。
 - 需要新建密钥或口令时，**先问用户**（由用户提供 / 由用户确认生成），不要自作主张。已生成的密钥要原样保留并另行备份。

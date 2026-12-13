@@ -7,7 +7,7 @@
  * 只读用户说过的、或截图上清楚写着的数字：没读到就留空，不推测、不补造。
  * 识别结果只用于预填表单，用户核对后点保存才落库。
  */
-import type { ChatContentPart } from '@/platform/desktop'
+import { recordInputContent } from '@/features/ai/aiVision'
 import { toDateKey } from '@/core/utils/dateKey'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
@@ -151,15 +151,8 @@ export interface BodyAnalyzeResult {
 /** 把一句话和/或一张截图交给模型，拿回可预填的身体数据 */
 export async function analyzeBody(config: AiConfig, input: BodyInput): Promise<BodyAnalyzeResult> {
   const phrase = (input.phrase ?? '').trim()
-  const content: string | ChatContentPart[] = input.image
-    ? [
-        {
-          type: 'text',
-          text: phrase || '这是我的体重/体脂数据截图，请读出身体数据。',
-        },
-        { type: 'image_url', image_url: { url: input.image } },
-      ]
-    : phrase
+  const content = recordInputContent(config, phrase, input.image ? [input.image] : [],
+    '请从体重秤、围度记录或身体数据截图中读取明确显示的测量值和单位，不从人物外观推断。')
 
   const result = await chat({
     baseUrl: config.baseUrl.trim(),

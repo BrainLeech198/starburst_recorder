@@ -19,6 +19,21 @@ import type { AiConfig } from './aiConfig'
 const MAX_EDGE = 1600
 const JPEG_QUALITY = 0.82
 
+/** 保留纯文本请求格式；附图时才切换到视觉模型的输入格式。 */
+export function recordInputContent(
+  config: Pick<AiConfig, 'vision'>,
+  text: string,
+  images: string[],
+  imagePrompt: string,
+): string | ChatContentPart[] {
+  if (!images.length) return text
+  if (config.vision === 'no') throw new Error(translate('assistant.attachVisionUnsupported'))
+  return [
+    { type: 'text', text: text ? `${imagePrompt}\n用户补充：${text}` : imagePrompt },
+    ...images.map((url): ChatContentPart => ({ type: 'image_url', image_url: { url } })),
+  ]
+}
+
 /** 读出图片的原始尺寸；用完就把 objectURL 放掉 */
 export function loadImage(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

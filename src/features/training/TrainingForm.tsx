@@ -33,6 +33,7 @@ import { useToast } from '@/app/providers/ToastProvider'
 import { COMMON_EXERCISES, EXERCISE_LIBRARY, resolveExercise, searchExercises } from './exerciseLibrary'
 import { latestTraining, saveHealthTraining } from './trainingRepo'
 import { analyzeTrainingPhrase } from './trainingPhrase'
+import AiImageAttachments from '@/features/ai/AiImageAttachments'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
 import { useLiveQuery } from '@/core/db/live'
 import { healthProfile, saveHealthProfile } from '@/features/health/healthRepo'
@@ -218,6 +219,8 @@ export default function TrainingForm({
 
   // ── 一句话记 ──
   const [phrase, setPhrase] = useState('')
+  const [phraseImages, setPhraseImages] = useState<string[]>([])
+  const [preparingPhraseImages, setPreparingPhraseImages] = useState(false)
   const [phraseBusy, setPhraseBusy] = useState(false)
   const [phraseError, setPhraseError] = useState('')
 
@@ -359,7 +362,7 @@ export default function TrainingForm({
 
   async function runPhrase() {
     const text = phrase.trim()
-    if (text === '' || phraseBusy) return
+    if (phraseBusy || preparingPhraseImages || (text === '' && phraseImages.length === 0)) return
     const config = loadAiConfig()
     if (!isConfigured(config)) {
       setPhraseError(t('training.phraseFailed'))
@@ -368,7 +371,7 @@ export default function TrainingForm({
     setPhraseBusy(true)
     setPhraseError('')
     try {
-      const result = await analyzeTrainingPhrase(config, text, dateKey, aiExerciseTags)
+      const result = await analyzeTrainingPhrase(config, text, dateKey, aiExerciseTags, phraseImages)
       if (!result.ok || !result.training) {
         setPhraseError(result.error || t('training.phraseEmpty'))
         return
@@ -557,17 +560,24 @@ export default function TrainingForm({
             placeholder={t('training.phraseHint')}
             className={`${INPUT} w-full resize-none`}
           />
+          <AiImageAttachments
+            recordInput
+            images={phraseImages}
+            onChange={setPhraseImages}
+            disabled={phraseBusy}
+            onPreparingChange={setPreparingPhraseImages}
+          />
           {phraseError !== '' && <p role="alert" className="m-0 text-xs text-danger">{phraseError}</p>}
           <button
             type="button"
-            disabled={phraseBusy || phrase.trim() === ''}
+            disabled={phraseBusy || preparingPhraseImages || (phrase.trim() === '' && phraseImages.length === 0)}
             onClick={() => void runPhrase()}
             className={`${SOLID_BUTTON} w-full disabled:opacity-40`}
           >
             <Icon name="sparkles" />
             {phraseBusy ? t('training.phraseParsing') : t('training.confirm')}
           </button>
-          <button type="button" onClick={() => setMode('pick')} className={`${OUTLINE_BUTTON} w-full`}>
+          <button type="button" disabled={phraseBusy || preparingPhraseImages} onClick={() => setMode('pick')} className={`${OUTLINE_BUTTON} w-full`}>
             {t('training.phraseManual')}
           </button>
           <AiDisclaimer />

@@ -1,5 +1,24 @@
 A local-first personal recorder with built-in AI. No sign-up is required, and records stay on this device by default. Cloud sync is not available yet; AI uses your own model and API key.
 
+## 1.0.1 · 2026-12-13
+
+AI record forms can now use photos to help fill in records, and the assistant can take a photo directly as an attachment.
+
+### New
+
+- **Photo assisted records** — finance, training, intake, weight, and measurement forms can prefill from a photo. Review and edit recognized values before saving.
+- **Take a photo in the assistant** — the plus menu adds a camera option. Phones use the device camera; desktop can use an available webcam. Preview or remove a photo before sending.
+- **Clearer image input** — photos are sent only to models that support images. They are used for the current request and are not automatically saved as a record or sent.
+
+### Android updates
+
+Version 1.0.1 keeps the package name and signing identity used by 1.0.0. It can be installed over 1.0.0 while retaining app data. Version 0.27.0 and earlier use a different signing identity and cannot be installed over 1.0.0 or later; follow the backup and migration notice before upgrading those versions.
+
+### Downloads
+
+- Windows 10/11: [starburst-recorder-1.0.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.1/starburst-recorder-1.0.1-setup.exe) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.1/starburst-recorder-1.0.1-setup.exe)
+- Android 10+: [starburst-recorder-1.0.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.1/starburst-recorder-1.0.1.apk) (same signing identity as 1.0.0) · [GitHub fallback](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.1/starburst-recorder-1.0.1.apk)
+
 ## 1.0.0 · 2026-12-13
 
 The full-page assistant uses less space for its controls, leaving more room for the conversation. Common actions remain available, and the health and AI notices now share one compact note. The floating assistant is unchanged.

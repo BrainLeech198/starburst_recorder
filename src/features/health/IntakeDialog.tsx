@@ -27,6 +27,7 @@ import { newCode, newId } from '@/core/utils/id'
 import { todayKey } from '@/core/utils/dateKey'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
 import { compressImage } from '@/features/ai/aiVision'
+import AiImageAttachments from '@/features/ai/AiImageAttachments'
 import AiDisclaimer from '@/features/ai/AiDisclaimer'
 import { useToast } from '@/app/providers/ToastProvider'
 import { useI18n } from '@/shared/i18n/context'
@@ -285,6 +286,8 @@ export default function IntakeDialog({
 
   /** 「一句话记一餐」的原文与进度 */
   const [phrase, setPhrase] = useState('')
+  const [phraseImages, setPhraseImages] = useState<string[]>([])
+  const [preparingPhraseImages, setPreparingPhraseImages] = useState(false)
   const [phraseBusy, setPhraseBusy] = useState(false)
   const [phraseError, setPhraseError] = useState('')
   /** 一句话解析完、有没命中库的项时挂在这里，核对窗关掉就清空 */
@@ -894,17 +897,14 @@ export default function IntakeDialog({
     }
   }
 
-  /** 一句话 → 多项食物：命中库的直接记入，没命中的开核对窗逐条处理 */
+  /** 文字或图片 → 多项食物：命中库的加入草稿，没命中的开核对窗逐条处理 */
   async function parsePhrase() {
     const text = phrase.trim()
-    if (text === '') {
-      showToast({ message: t('intake.phraseEmpty') })
-      return
-    }
+    if (phraseBusy || preparingPhraseImages || (text === '' && phraseImages.length === 0)) return
     setPhraseBusy(true)
     setPhraseError('')
     try {
-      const result = await analyzeMealPhrase(loadAiConfig(), text, foods ?? [])
+      const result = await analyzeMealPhrase(loadAiConfig(), text, foods ?? [], phraseImages)
       if (!result.ok || result.items.length === 0) {
         setPhraseError(result.error || t('intake.phraseFailed'))
         return
@@ -914,6 +914,7 @@ export default function IntakeDialog({
         setItems((current) => [...current, ...hits.map(phraseToItem)])
       }
       setPhrase('')
+      setPhraseImages([])
       if (misses.length === 0) {
         showToast({ message: t('intake.phraseAdded', { n: hits.length }) })
         backToList()
@@ -1658,11 +1659,18 @@ export default function IntakeDialog({
                   className={`${INPUT} resize-y`}
                   disabled={phraseBusy}
                 />
+                <AiImageAttachments
+                  recordInput
+                  images={phraseImages}
+                  onChange={setPhraseImages}
+                  disabled={phraseBusy}
+                  onPreparingChange={setPreparingPhraseImages}
+                />
                 {phraseError !== '' && <ErrorNote>{phraseError}</ErrorNote>}
                 <button
                   type="button"
                   onClick={() => void parsePhrase()}
-                  disabled={phraseBusy || phrase.trim() === ''}
+                  disabled={phraseBusy || preparingPhraseImages || (phrase.trim() === '' && phraseImages.length === 0)}
                   className={`${SOLID_BUTTON} w-full`}
                 >
                   {phraseBusy ? t('intake.phraseBusy') : t('intake.phraseAdd')}

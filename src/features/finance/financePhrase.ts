@@ -1,6 +1,5 @@
 /**
- * 一句话记一笔收支：把「午饭花了 25」「打车 18 块」「发工资 8000」这类口语
- * 拆成可以直接落库的一条收支。
+ * 从一句话和/或一张票据图片提取一笔收支草稿。
  *
  * 和 mealPhrase 一样分两段：提示词与解析在纯函数里，请求走 aiClient，
  * 这样解析规则能单测，页面只负责展示。
@@ -8,6 +7,7 @@
 import type { FinanceKind } from '@/core/db/schema'
 import { chat, explainFailure, pickReply } from '@/features/ai/aiClient'
 import type { AiConfig } from '@/features/ai/aiConfig'
+import { recordInputContent } from '@/features/ai/aiVision'
 import { isDateKey, todayKey } from '@/core/utils/dateKey'
 import { FINANCE_CATEGORIES } from './financeCategories'
 
@@ -119,14 +119,17 @@ export async function analyzeFinancePhrase(
   config: AiConfig,
   phrase: string,
   today = todayKey(),
+  image?: string,
 ): Promise<FinancePhraseResult> {
+  const content = recordInputContent(config, phrase, image ? [image] : [],
+    '请根据票据提取一笔实际收支。优先读取明确的实付或到账金额，不把商品小计、折扣、找零混作实付。金额看不清或有多笔无法确定时，amount 填 null。')
   const result = await chat({
     baseUrl: config.baseUrl.trim(),
     apiKey: config.apiKey.trim(),
     model: config.model.trim(),
     messages: [
       { role: 'system', content: financePrompt(today) },
-      { role: 'user', content: phrase },
+      { role: 'user', content },
     ],
     temperature: 0.1,
   })

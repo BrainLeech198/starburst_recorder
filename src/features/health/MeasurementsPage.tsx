@@ -9,6 +9,7 @@ import { NAV_BACK_BUTTON } from '@/shared/ui/buttonStyles'
 import { healthProfile, measurementOfDay, measurementsBetween, saveHealthMeasurement } from './healthRepo'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
 import { analyzeBody } from './bodyVision'
+import AiImageAttachments from '@/features/ai/AiImageAttachments'
 
 const FIELDS = [
   { key: 'waistCm', label: 'health.waistLabel', unit: 'cm', min: 20, max: 250 },
@@ -36,6 +37,8 @@ export default function MeasurementsPage() {
   const [savedAt, setSavedAt] = useState<number | null>(null)
   /** AI 帮填：一句话 → 预填围度与体脂，核对后点保存才落库 */
   const [aiText, setAiText] = useState('')
+  const [aiImages, setAiImages] = useState<string[]>([])
+  const [preparingAiImage, setPreparingAiImage] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
   const [aiError, setAiError] = useState('')
   const current = useLiveQuery(() => measurementOfDay(dateKey), [dateKey])
@@ -88,7 +91,7 @@ export default function MeasurementsPage() {
     : null
 
   async function save() {
-    if (!isDateKey(dateKey) || hasInvalid || !hasAnyValue) return
+    if (aiBusy || preparingAiImage || !isDateKey(dateKey) || hasInvalid || !hasAnyValue) return
     const now = Date.now()
     const record = Object.fromEntries(FIELDS.map((item) => [
       item.key,
@@ -102,25 +105,22 @@ export default function MeasurementsPage() {
       deletedAt: null,
     })
     setDraft({})
+    setAiImages([])
     setSavedAt(now)
   }
 
-  /** 一句话 → 预填围度；只覆盖读到的字段，失败不动已有输入 */
+  /** 用文字或图片预填围度，只覆盖识别到的字段。 */
   async function fillFromAi() {
-    if (aiBusy) return
-    if (aiText.trim() === '') {
-      setAiError(t('health.bodyAiNeedInput'))
-      return
-    }
+    if (aiBusy || preparingAiImage || (aiText.trim() === '' && aiImages.length === 0)) return
     setAiBusy(true)
     setAiError('')
     try {
-      const result = await analyzeBody(loadAiConfig(), { phrase: aiText })
+      const result = await analyzeBody(loadAiConfig(), { phrase: aiText, image: aiImages[0] })
       if (!result.ok || !result.guess) {
         setAiError(result.error || t('health.bodyAiFailed'))
         return
       }
-      const next: Draft = { ...draft }
+      const next: Draft = {}
       for (const [key, value] of Object.entries(result.guess.measurements)) {
         next[key as MeasurementKey] = String(value)
       }
@@ -129,7 +129,7 @@ export default function MeasurementsPage() {
         setAiError(t('health.bodyAiNoMeasurement'))
         return
       }
-      setDraft(next)
+      setDraft((current) => ({ ...current, ...next }))
       setSavedAt(null)
     } catch (error) {
       setAiError((error as Error).message || t('health.bodyAiFailed'))
@@ -154,24 +154,34 @@ export default function MeasurementsPage() {
           id="measurement-date"
           type="date"
           value={dateKey}
+          disabled={aiBusy || preparingAiImage}
           onChange={(event) => {
             setDateKey(event.currentTarget.value)
             setDraft({})
+            setAiImages([])
             setSavedAt(null)
           }}
           className="mt-1 h-10 w-full rounded-xl border border-line bg-surface-2 px-3 text-sm text-fg"
         />
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-3 space-y-2">
           <input
             value={aiText}
             onChange={(event) => setAiText(event.target.value)}
             placeholder={t('health.measureAiPlaceholder')}
-            className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-surface-2 px-3 text-sm text-fg"
+            className="h-10 w-full rounded-xl border border-line bg-surface-2 px-3 text-sm text-fg"
+          />
+          <AiImageAttachments
+            recordInput
+            maxImages={1}
+            images={aiImages}
+            onChange={setAiImages}
+            disabled={aiBusy}
+            onPreparingChange={setPreparingAiImage}
           />
           <button
             type="button"
             onClick={() => void fillFromAi()}
-            disabled={aiBusy || !isConfigured(loadAiConfig())}
+            disabled={aiBusy || preparingAiImage || (aiText.trim() === '' && aiImages.length === 0) || !isConfigured(loadAiConfig())}
             className="h-10 shrink-0 rounded-xl border border-line bg-surface-2 px-3 text-xs text-fg disabled:opacity-40"
           >
             {aiBusy ? t('health.bodyAiBusy') : t('health.bodyAiRun')}
@@ -213,7 +223,7 @@ export default function MeasurementsPage() {
           <button
             type="button"
             onClick={() => void save()}
-            disabled={!isDateKey(dateKey) || hasInvalid || !hasAnyValue}
+            disabled={aiBusy || preparingAiImage || !isDateKey(dateKey) || hasInvalid || !hasAnyValue}
             className="h-10 shrink-0 rounded-xl bg-brand px-4 text-sm text-white disabled:opacity-40"
           >
             {t('health.measurementSave')}

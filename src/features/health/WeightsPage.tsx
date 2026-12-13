@@ -37,6 +37,7 @@ import { useDaySwipe } from '@/shared/ui/useDaySwipe'
 import { formatNum, round2 } from './healthMath'
 import { isConfigured, loadAiConfig } from '@/features/ai/aiConfig'
 import { analyzeBody } from './bodyVision'
+import AiImageAttachments from '@/features/ai/AiImageAttachments'
 import { exportAllData, healthProfile, saveHealthProfile } from './healthRepo'
 import type { BackupData } from './healthRepo'
 import DatePickerDialog from '@/features/diary/DatePickerDialog'
@@ -85,6 +86,8 @@ export default function WeightsPage() {
   const [weightText, setWeightText] = useState('')
   /** AI 帮填：一句话 → 预填体重，核对后点保存才落库 */
   const [aiText, setAiText] = useState('')
+  const [aiImages, setAiImages] = useState<string[]>([])
+  const [preparingAiImage, setPreparingAiImage] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
   const [aiError, setAiError] = useState('')
   const [pendingDelete, setPendingDelete] = useState(false)
@@ -126,7 +129,9 @@ export default function WeightsPage() {
   const writtenDays = new Set(weighIns.map((item) => item.dateKey))
 
   function setDayKey(next: string) {
+    if (aiBusy || preparingAiImage) return
     setFormOpen(false)
+    setAiImages([])
     setSearchParams({ date: next }, { replace: true })
   }
   const swipe = useDaySwipe(
@@ -134,17 +139,13 @@ export default function WeightsPage() {
     () => setDayKey(shiftDay(dayKey, 1)),
   )
 
-  /** 一句话 → 预填体重；只覆盖读到的数字，失败不动已有输入 */
+  /** 用文字或图片预填体重。识别失败时保留已有输入。 */
   async function fillFromAi() {
-    if (aiBusy) return
-    if (aiText.trim() === '') {
-      setAiError(t('health.bodyAiNeedInput'))
-      return
-    }
+    if (aiBusy || preparingAiImage || (aiText.trim() === '' && aiImages.length === 0)) return
     setAiBusy(true)
     setAiError('')
     try {
-      const result = await analyzeBody(loadAiConfig(), { phrase: aiText })
+      const result = await analyzeBody(loadAiConfig(), { phrase: aiText, image: aiImages[0] })
       if (!result.ok || !result.guess) {
         setAiError(result.error || t('health.bodyAiFailed'))
         return
@@ -172,6 +173,7 @@ export default function WeightsPage() {
     })
     await saveHealthProfile(withWeighIns(profile, list))
     setWeightText('')
+    setAiImages([])
     setFormOpen(false)
     showToast({ message: t('health.weighSaved', { value: formatNum(rounded) }) })
   }
@@ -463,24 +465,32 @@ export default function WeightsPage() {
           <button
             type="button"
             onClick={() => void handleSave()}
-            disabled={weightText.trim() === ''}
+            disabled={aiBusy || preparingAiImage || weightText.trim() === ''}
             className={`${SOLID_BUTTON} disabled:opacity-40`}
           >
             <Icon name="check" />
             {t('health.weightSave')}
           </button>
         </div>
-        <div className="mt-2 flex items-center gap-2">
+      <div className="mt-2 space-y-2">
           <input
             value={aiText}
             onChange={(event) => setAiText(event.target.value)}
             placeholder={t('health.weightAiPlaceholder')}
-            className={INPUT + ' min-w-0 flex-1'}
+            className={INPUT + ' w-full'}
+          />
+          <AiImageAttachments
+            recordInput
+            maxImages={1}
+            images={aiImages}
+            onChange={setAiImages}
+            disabled={aiBusy}
+            onPreparingChange={setPreparingAiImage}
           />
           <button
             type="button"
             onClick={() => void fillFromAi()}
-            disabled={aiBusy || !isConfigured(loadAiConfig())}
+            disabled={aiBusy || preparingAiImage || (aiText.trim() === '' && aiImages.length === 0) || !isConfigured(loadAiConfig())}
             className={`${BAR_BUTTON} disabled:opacity-40`}
           >
             <Icon name="sparkles" />

@@ -13,20 +13,25 @@ export default function ImageSourceDialog({
   onTakePhoto,
   onDraw,
   onClose,
+  cameraAvailable,
+  allowDocuments = false,
 }: {
   onPickFile: () => void
   onTakePhoto: () => void
   /** 日记 / 随记才提供手绘；不传就只显示选文件和拍照 */
   onDraw?: () => void
   onClose: () => void
+  cameraAvailable?: boolean
+  allowDocuments?: boolean
 }) {
   const { t } = useI18n()
-  const cameraOK = canUseCamera()
+  const cameraOK = cameraAvailable ?? canUseCamera()
+  const title = t(allowDocuments ? 'assistant.attach' : 'imageSource.title')
 
   return (
-    <Modal size="xs" label={t('imageSource.title')} onClose={onClose}>
-      <div className="text-sm font-medium text-fg">{t('imageSource.title')}</div>
-      <p className="m-0 mt-1 text-xs text-muted">{t('imageSource.hint')}</p>
+    <Modal size="xs" label={title} onClose={onClose}>
+      <div className="text-sm font-medium text-fg">{title}</div>
+      {!allowDocuments && <p className="m-0 mt-1 text-xs text-muted">{t('imageSource.hint')}</p>}
       <div className="mt-4 flex flex-col gap-2">
         <button
           type="button"

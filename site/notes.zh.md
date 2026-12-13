@@ -1,5 +1,24 @@
 本地优先的个人记录工具，内置 AI：记录默认保存在本机，无需注册；云同步尚未开放。AI 使用你自己准备的模型和 Key。
 
+## 1.0.1 · 2026-12-13
+
+AI 记录入口现在可以用图片辅助填写，AI 助手也能直接拍照添加附件。
+
+### 新增
+
+- **图片识别记录**：收支、训练、摄入、体重和围度可从图片预填记录；提交前可检查并编辑识别结果。
+- **助手直接拍照**：加号菜单增加拍照入口。手机使用设备相机，桌面端可使用可用摄像头；图片可预览、移除后再发送。
+- **更清楚的图片输入**：支持图片的模型才会收到图片；照片作为本次输入，不会自动保存成记录或发送。
+
+### Android 更新
+
+1.0.1 沿用 1.0.0 的包名与签名，可在已安装 1.0.0 的设备上覆盖更新并保留应用数据。0.27.0 及更早版本使用旧签名，不能直接覆盖安装 1.0.0 及之后版本；迁移前请按下方公告导出并验证备份。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-1.0.1-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.1/starburst-recorder-1.0.1-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.1/starburst-recorder-1.0.1-setup.exe)
+- Android 10 以上：[starburst-recorder-1.0.1.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.1/starburst-recorder-1.0.1.apk)（与 1.0.0 相同签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.1/starburst-recorder-1.0.1.apk)
+
 ## 1.0.0 · 2026-12-13
 
 AI 助手完整页面的底部操作区更紧凑，让对话内容能多显示一些。常用操作仍可直接使用，健康提示与 AI 说明合并成一条脚注；悬浮助手布局不变。

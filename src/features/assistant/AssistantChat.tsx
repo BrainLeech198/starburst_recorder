@@ -33,6 +33,8 @@ import { SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
 import { copyTextToClipboard } from '@/platform/clipboard'
 import Modal from '@/shared/ui/Modal'
+import ImageSourceDialog from '@/shared/ui/ImageSourceDialog'
+import { usePhotoCapture } from '@/shared/ui/usePhotoCapture'
 import Dropdown from '@/shared/ui/Dropdown'
 import ConfirmDialog from '@/shared/ui/ConfirmDialog'
 import { runAssistant } from './assistantAgent'
@@ -309,6 +311,12 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
   const [planMode, setPlanMode] = useState(readPlanMode)
   /** 还没发出去的附件 */
   const [drafts, setDrafts] = useState<ChatAttachment[]>([])
+  const [attachmentSourceOpen, setAttachmentSourceOpen] = useState(false)
+  const [readingAttachments, setReadingAttachments] = useState(false)
+  const photoSessionRef = useRef('')
+  const { available: cameraAvailable, takePhoto, cameraControls } = usePhotoCapture((file) => {
+    if (photoSessionRef.current === getCurrentSessionId()) void addAttachments([file])
+  })
   /** 正在预览的已加载附件 */
   const [attachmentPreview, setAttachmentPreview] = useState<ChatAttachment | null>(null)
   /** 会话列表弹窗 */
@@ -712,7 +720,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
 
   function send() {
     const text = input.trim()
-    if (text === '' && drafts.length === 0) return
+    if (readingAttachments || (text === '' && drafts.length === 0)) return
     const files = drafts
     setInput('')
     setDrafts([])
@@ -965,29 +973,44 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
     })
   }
 
-  /** 选文件：一次最多带三个，读不了就弹一句原因 */
-  async function handleFiles(event: React.ChangeEvent<HTMLInputElement>) {
-    const picked = [...(event.target.files ?? [])]
-    event.target.value = ''
-    if (picked.length === 0) return
-    const room = MAX_ATTACHMENTS - drafts.length
-    if (room <= 0) {
-      showToast({ message: t('assistant.attachLimit') })
+  function takeAttachmentPhoto() {
+    if (loadAiConfig().vision === 'no') {
+      showToast({ message: t('assistant.attachVisionUnsupported') })
       return
     }
-    for (const file of picked.slice(0, room)) {
-      if (file.type.startsWith('image/') && loadAiConfig().vision === 'no') {
-        showToast({ message: t('assistant.attachVisionUnsupported') })
-        continue
+    photoSessionRef.current = getCurrentSessionId()
+    void takePhoto()
+  }
+
+  /** 选图、选文档与拍照都进入同一条附件草稿流程。 */
+  async function addAttachments(picked: File[]) {
+    if (!mountedRef.current || picked.length === 0 || readingAttachments) return
+    const sessionId = getCurrentSessionId()
+    const isCurrent = () => mountedRef.current && getCurrentSessionId() === sessionId
+    const room = MAX_ATTACHMENTS - drafts.length
+    if (picked.length > room) showToast({ message: t('assistant.attachLimit') })
+    if (room <= 0) return
+    setReadingAttachments(true)
+    try {
+      for (const file of picked.slice(0, room)) {
+        if (!isCurrent()) break
+        if (file.type.startsWith('image/') && loadAiConfig().vision === 'no') {
+          showToast({ message: t('assistant.attachVisionUnsupported') })
+          continue
+        }
+        try {
+          const item = await readAttachment(file)
+          if (isCurrent()) {
+            setDrafts((current) =>
+              current.length >= MAX_ATTACHMENTS ? current : [...current, item],
+            )
+          }
+        } catch (error) {
+          if (isCurrent()) showToast({ message: (error as Error).message })
+        }
       }
-      try {
-        const item = await readAttachment(file)
-        setDrafts((current) =>
-          current.length >= MAX_ATTACHMENTS ? current : [...current, item],
-        )
-      } catch (error) {
-        showToast({ message: (error as Error).message })
-      }
+    } finally {
+      if (mountedRef.current) setReadingAttachments(false)
     }
   }
 
@@ -2023,7 +2046,11 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
             type="file"
             multiple
             accept="image/*,.txt,.md,.markdown,.json,.csv,.log,.yml,.yaml"
-            onChange={(event) => void handleFiles(event)}
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? [])
+              event.currentTarget.value = ''
+              void addAttachments(files)
+            }}
             className="hidden"
             aria-label={t('assistant.attach')}
           />
@@ -2095,8 +2122,8 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
           <div className="flex w-full items-center gap-2 md:contents">
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
-              disabled={drafts.length >= MAX_ATTACHMENTS}
+              onClick={() => setAttachmentSourceOpen(true)}
+              disabled={readingAttachments || drafts.length >= MAX_ATTACHMENTS}
               aria-label={t('assistant.attach')}
               title={t('assistant.attach')}
               className={CHAT_ICON}
@@ -2139,7 +2166,7 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
             <button
               type="button"
               onClick={send}
-              disabled={input.trim() === '' && drafts.length === 0}
+              disabled={readingAttachments || (input.trim() === '' && drafts.length === 0)}
               className={`${CHAT_SEND} ml-auto md:ml-0`}
             >
               {busy ? (steerMode ? t('assistant.steer') : t('assistant.queue')) : t('assistant.send')}
@@ -2174,6 +2201,16 @@ export default function AssistantChat({ compact = false }: { compact?: boolean }
         </div>
       </div>
 
+      {cameraControls}
+      {attachmentSourceOpen && (
+        <ImageSourceDialog
+          allowDocuments
+          cameraAvailable={cameraAvailable}
+          onPickFile={() => fileRef.current?.click()}
+          onTakePhoto={takeAttachmentPhoto}
+          onClose={() => setAttachmentSourceOpen(false)}
+        />
+      )}
       {sessionOpen && (
         <Modal
           size="sm"
