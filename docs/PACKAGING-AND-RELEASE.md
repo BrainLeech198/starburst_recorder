@@ -111,6 +111,8 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 
 **当前正式签名自 `1.0.0` 起已更换。** 旧版 `0.27.0` 及之前沿用旧证书，指纹见下方历史记录；`1.0.0` 起用新证书，SHA-256 为 `a243fc50d0ebcac9640165dde9fe050626199de765180da68458e8c6a6689e86`。签名文件位于本机 `.local/keys/starburst-release-next.jks`，配置为 `.local/keys/keystore-next.properties`，别名 `starburst`。这两个文件不进 Git，也不得改名、覆盖或清理。
 
+**活动密钥固定为 `starburst-release-next.jks`。** 本机 `starburst-release-v2.jks` 是另一把不同指纹的密钥，没有与之匹配的发布配置，也未用于 1.0.0。不得将它用于 1.0.0 后续版本的同包名更新，否则 Android 会拒绝覆盖安装。用户未明确授权切换签名且迁移计划未重新验收前，不生成或切换到其他密钥。
+
 当前 `android/app/build.gradle` 仍只读取 `.local/keys/keystore.properties`。在构建脚本接入新配置前，`assembleRelease` 生成的是未签名包，须在发布前用 `apksigner` 显式签名，再核对本节新指纹。不得把未签名输出改名后当正式 APK。
 
 - 旧配置：`.local/keys/keystore.properties`（旧版签名，**不进 git**）
