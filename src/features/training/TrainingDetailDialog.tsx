@@ -12,7 +12,7 @@ import { GHOST_BUTTON, ROW_DANGER, SOLID_BUTTON } from '@/shared/ui/buttonStyles
 import { Icon } from '@/shared/ui/icons'
 import { INPUT } from '@/shared/ui/inputStyles'
 import { formatDate } from '@/core/utils/dateKey'
-import { durationOf, formatDuration, formatVolume, summarizeDay, trainingLabel } from './trainingMath'
+import { durationOf, formatDuration, formatVolume, setLoadText, summarizeDay, trainingLabel } from './trainingMath'
 
 export default function TrainingDetailDialog({
   training,
@@ -76,8 +76,7 @@ export default function TrainingDetailDialog({
                 {exercise.sets.map((set, index) => (
                   <li key={index}>
                     {set.reps !== null ? `${set.reps} ${t('training.reps')}` : ''}
-                    {set.loadMode === 'assisted' && set.weightKg !== null ? ' · ' + t('training.assistanceLabel') + ' ' + set.weightKg : set.weightKg !== null ? ` × ${set.weightKg} ${t('training.weightKg')}` : ''}
-                    {set.reps === null && set.weightKg === null ? '—' : ''}
+                    {setLoadText(set, t) ? `${set.reps === null ? '' : ' · '}${setLoadText(set, t)}` : set.reps === null ? '—' : ''}
                     {set.rpe !== null ? ` @${set.rpe}` : ''}
                   </li>
                 ))}

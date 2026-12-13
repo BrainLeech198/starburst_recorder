@@ -22,7 +22,7 @@ import { useBatchSelect } from '@/shared/ui/useBatchSelect'
 import DayNav from '@/shared/ui/DayNav'
 import { useDaySwipe } from '@/shared/ui/useDaySwipe'
 import EmptyState from '@/shared/ui/EmptyState'
-import { OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
+import { GHOST_BUTTON, OUTLINE_BUTTON, SOLID_BUTTON } from '@/shared/ui/buttonStyles'
 import { Icon } from '@/shared/ui/icons'
 import DatePickerDialog from '@/features/diary/DatePickerDialog'
 import {
@@ -55,7 +55,8 @@ import TrainingForm from './TrainingForm'
 import TrainingDetailDialog from './TrainingDetailDialog'
 import AchievementPostcardDialog from '@/features/share/AchievementPostcardDialog'
 import TrainingPlanPanel from './TrainingPlanPanel'
-import TrainingProgressPanel from './TrainingProgressPanel'
+import TrainingHistory from './TrainingHistory'
+import ExerciseManager from './ExerciseManager'
 import TrainingAiReview from './TrainingAiReview'
 import TrainingTemplateDialog from './TrainingTemplateDialog'
 import { emptyProfile } from '@/features/health/healthMath'
@@ -123,6 +124,12 @@ export default function TrainingPage() {
     [form !== null, dayKey],
   )
 
+  const historyView = searchParams.get('view') === 'exercises'
+  const allTrainings = useLiveQuery(
+    () => historyView ? trainingsBetween('0001-01-01', '9999-12-31') : Promise.resolve([]),
+    [historyView],
+  )
+  const [manageOpen, setManageOpen] = useState(false)
   const [detail, setDetail] = useState<HealthTraining | null>(null)
   const [postcardTraining, setPostcardTraining] = useState<HealthTraining | null>(null)
   const [pendingDelete, setPendingDelete] = useState<HealthTraining | null>(null)
@@ -324,6 +331,28 @@ export default function TrainingPage() {
         ? formatDuration(daySummary.totalDurationMin, t)
         : t('training.volumeUnavailable')
 
+  const viewPicker = (
+    <nav className="mb-3 grid grid-cols-2 gap-2">
+      <button type="button" aria-pressed={!historyView} className="rounded-lg border border-line px-2 py-2 aria-pressed:bg-brand/15"
+        onClick={() => setSearchParams({ date: dayKey })}>
+        {t(dayKey === todayKey() ? 'training.todayView' : 'training.dayView')}
+      </button>
+      <button type="button" aria-pressed={historyView} className="rounded-lg border border-line px-2 py-2 aria-pressed:bg-brand/15"
+        onClick={() => { batch.exit(); setSearchParams({ date: dayKey, view: 'exercises' }) }}>
+        {t('training.exercisesView')}
+      </button>
+    </nav>
+  )
+
+  if (historyView) return (
+    <div className="w-full p-4">
+      {viewPicker}
+      <button type="button" className={GHOST_BUTTON} onClick={() => setManageOpen(true)}>{t('training.manageExercises')}</button>
+      <TrainingHistory trainings={allTrainings} onOpen={(training) => { setDay(training.dateKey); setDetail(training) }} />
+      {manageOpen && <ExerciseManager profile={profile} onClose={() => setManageOpen(false)} />}
+    </div>
+  )
+
   return (
     <div
       className={'w-full p-4 ' + swipe.animationClass}
@@ -331,6 +360,7 @@ export default function TrainingPage() {
       onTouchEnd={swipe.onTouchEnd}
       onAnimationEnd={swipe.onAnimationEnd}
     >
+      {!batch.active && viewPicker}
       {!batch.active && (
         <DayNav
           dayKey={dayKey}
@@ -507,9 +537,6 @@ export default function TrainingPage() {
         </section>
       )}
 
-      {!batch.active && (
-        <TrainingProgressPanel trainings={monthTrainings ?? []} />
-      )}
 
       {batch.active ? (
         <>
@@ -622,7 +649,7 @@ export default function TrainingPage() {
         <TrainingDetailDialog
           training={detail}
           onClose={() => setDetail(null)}
-          onEdit={() => setForm({ training: detail })}
+          onEdit={() => { setForm({ training: detail }); setDetail(null) }}
           onDelete={() => setPendingDelete(detail)}
           onExport={() => void handleExportTraining(detail)}
           onSharePostcard={() => {

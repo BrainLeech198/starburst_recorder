@@ -44,7 +44,15 @@ function setsOf(trainings: HealthTraining[]): TrainingSet[] {
   )
 }
 
-/** 辅助重量不是负重；未标记的旧组沿用原重量口径。 */
+export function setLoadText(set: TrainingSet, t: Translate): string {
+  if (set.loadMode === 'bodyweight') return t('training.loadBodyweight')
+  if (set.loadMode === 'assisted') {
+    return set.weightKg === null ? t('training.assistanceLabel') : `${t('training.assistanceLabel')} ${set.weightKg}`
+  }
+  return set.weightKg === null ? '' : `${set.weightKg} ${t('training.weightKg')}`
+}
+
+/** 辅助重量不算外部负重。未标记的旧组沿用原重量口径。 */
 export function externalLoadKgOf(set: TrainingSet): number | null {
   return set.loadMode === 'assisted' || set.loadMode === 'bodyweight' ? null : set.weightKg
 }

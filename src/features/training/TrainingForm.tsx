@@ -875,7 +875,7 @@ export default function TrainingForm({
                     </div>
                     <div className="mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.75rem] gap-1 text-[10px] text-muted">
                       <span className="text-center">{t('training.reps')}</span>
-                      <span className="text-center">{t('training.loadLabel')}</span>
+                      <span className="text-center">{t('training.weightKg')}</span>
                       <span />
                     </div>
                   <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
