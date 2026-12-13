@@ -1,3 +1,23 @@
+## 1.0.2 · 2026-12-13
+
+训练页新增动作历史与管理。可以按动作查看完整训练记录，打开某次训练继续修改，并预览批量改名的具体记录后再确认。
+
+### 新增与改进
+
+- **分开查看训练**：训练页提供今日训练和全部练过的动作两个入口。动作卡显示近期趋势，进入后可查看完整历史并打开对应训练。
+- **管理动作名称**：可新增、改名或移除录入快捷项。历史记录批量改名会先列出日期、训练场次、动作序号、组数与重量，确认后才逐条保存。
+- **说清每组重量**：选项改为额外负重、仅用自重和借助辅助，并在详情中标明辅助重量。
+- **完善 AI 图片输入**：记录表单和助手支持拍照或选图，并可在发送前预览图片。
+
+### Android 更新
+
+1.0.2 沿用 1.0.0 的包名与签名，可覆盖更新已安装的 1.0.0 或 1.0.1 并保留应用数据。0.27.0 及更早版本需按迁移公告备份并验证恢复。
+
+### 下载
+
+- Windows 10/11：[starburst-recorder-1.0.2-setup.exe](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.2/starburst-recorder-1.0.2-setup.exe) · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.2/starburst-recorder-1.0.2-setup.exe)
+- Android 10 以上：[starburst-recorder-1.0.2.apk](https://gitee.com/Mr_brainleech/starburst_recorder/releases/download/v1.0.2/starburst-recorder-1.0.2.apk)（与 1.0.0 相同签名） · [GitHub 备用](https://github.com/BrainLeech198/starburst_recorder/releases/download/v1.0.2/starburst-recorder-1.0.2.apk)
+
 本地优先的个人记录工具，内置 AI：记录默认保存在本机，无需注册；云同步尚未开放。AI 使用你自己准备的模型和 Key。
 
 ## 1.0.1 · 2026-12-13
