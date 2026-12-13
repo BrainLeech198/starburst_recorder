@@ -107,16 +107,21 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 
 系统默认的 Java 1.8 会让 Gradle 直接失败。
 
-### 2.2 签名配置（保持不变）
+### 2.2 签名配置
 
-- 配置：`.local/keys/keystore.properties`（本机文件，**不进 git**）
-- 密钥库：`.local/keys/starburst-release.jks`
+**当前正式签名自 `1.0.0` 起已更换。** 旧版 `0.27.0` 及之前沿用旧证书，指纹见下方历史记录；`1.0.0` 起用新证书，SHA-256 为 `a243fc50d0ebcac9640165dde9fe050626199de765180da68458e8c6a6689e86`。签名文件位于本机 `.local/keys/starburst-release-next.jks`，配置为 `.local/keys/keystore-next.properties`，别名 `starburst`。这两个文件不进 Git，也不得改名、覆盖或清理。
+
+当前 `android/app/build.gradle` 仍只读取 `.local/keys/keystore.properties`。在构建脚本接入新配置前，`assembleRelease` 生成的是未签名包，须在发布前用 `apksigner` 显式签名，再核对本节新指纹。不得把未签名输出改名后当正式 APK。
+
+- 旧配置：`.local/keys/keystore.properties`（旧版签名，**不进 git**）
+- 旧密钥库：`.local/keys/starburst-release.jks`
 - 别名：`starburst`
 - `android/app/build.gradle` 读取该文件；文件不存在时会退化成未签名包，**不要把这个「兜底」当成正常流程**
 - `.local/` 整个目录已被 `.gitignore` 忽略，密钥、口令、Token 都不会进仓库；忽略 Git 只表示不提交，不表示可以清理。
 - `.local/` 是本机数据与凭证区，可能同时含密钥、管理员密码、Token、备份归档、AI 记忆、参考资料、工具配置及可重建构建物。清理或迁移前先盘点具体路径；只删除已确认可重建的临时产物，明确排除密钥/管理员密码/Token/备份/归档/用户资料。用途不明就保留并询问用户，不得清空整个 `.local/`。
 - 签名密钥、管理员密码等长期凭证统一存放在 `.local/keys/`，保持不进 Git；不移动、不覆盖、不重置。至少两份加密备份应由用户控制，并验证恢复可用。
 - 每次开始 Android 打包前，先确认上述两个原文件均存在；文件缺失、解密失败或证书指纹不符时立即停止，不能继续产出或发布未签名包，也不能临时生成另一套密钥顶替。打包结束后再次核对原文件仍在原位置。
+- `1.0.0` 及之后使用本节上方登记的新密钥文件。执行 `assembleRelease` 后，使用配置文件中的 `storeFile`、`keyAlias`、`storePassword` 与 `keyPassword` 经环境变量传给 `apksigner sign`，输入 `app-release-unsigned.apk`，输出 `.local/artifacts/starburst-recorder-<version>.apk`。随后运行 `apksigner verify --print-certs`，必须匹配新指纹，并用 `aapt2 dump badging` 核对版本与包名。口令只从本地配置读取，不打印、不写命令参数、不进日志。
 - `.local/keys/**` 属于禁止清理区：清理缓存、清理构建、迁移/归档项目、切换工作区或删除临时目录时，必须明确排除该目录；不得删除、移动、重命名、覆盖或重新生成其中的签名凭证与发布 Token。
 - 用户应将 `.jks` 与 `keystore.properties` 的原件分别做至少两份加密备份，保存在互相独立且由用户控制的位置；恢复后用 §2.2 的证书指纹验证。备份路径与备份口令不写入仓库或聊天。
 
@@ -150,7 +155,7 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 
 **新签名备份核验（2026-12-13）**：已制作第一份加密备份，解密后的密钥库和配置与原件逐字节一致，原件的证书指纹和私钥可用性已核验。第二份独立备份待完成。Android 旧版数据的迁移恢复演练暂缓，本次核验只覆盖签名凭证。
 
-**1.0.0 签名迁移准备（2026-12-13）**：用户已授权生成独立的新密钥。同一包名的 0.27.0 无法由新证书覆盖安装。原配置和指纹继续保留用于辨认旧包。新候选文件为 `.local/keys/starburst-release-next.jks` 与 `.local/keys/keystore-next.properties`，证书 SHA-256 为 `A2:43:FC:50:D0:EB:CA:C9:64:01:65:DD:E9:FE:05:06:26:19:9D:E7:65:18:0D:A6:84:58:E8:C6:A6:68:9E:86`。须先验证完整 ZIP 能在另一安装环境恢复，再启用新的正式签名配置及对外迁移流程。应用内紧急公告使用 [官方频道](OFFICIAL-CHANNEL.md) 的公告入口。
+**1.0.0 签名迁移准备（2026-12-13）**：用户已授权生成独立的新密钥。同一包名的 0.27.0 无法由新证书覆盖安装。新密钥文件为 `.local/keys/starburst-release-next.jks` 与 `.local/keys/keystore-next.properties`，证书 SHA-256 为 `A2:43:FC:50:D0:EB:CA:C9:64:01:65:DD:E9:FE:05:06:26:19:9D:E7:65:18:0D:A6:84:58:E8:C6:A6:68:9E:86`。旧版完整 ZIP 的另一安装环境恢复演练原定为发布前提；`1.0.0` 发布时用户明确验收并授权跳过，公告说明更换签名可能需要卸载、卸载会删除本地数据，用户须先完整备份并自行验证恢复。之后版本仍须在有用户数据的测试设备完成迁移演练，不能把本次豁免沿用到后续版本。应用内紧急公告通过 [官方频道](OFFICIAL-CHANNEL.md) 发布。
 
 - **不要重新生成、替换或「升级」keystore**。换密钥后新包无法覆盖安装旧版本，用户必须先卸载，本地数据会一起没。
 - **不得删除、移动、重命名、覆盖或清理 `.local/keys/` 中的签名凭证或发布 Token**，也不得在清理、迁移、归档或切换工作区时漏掉排除规则。若原件已缺失，先停止 Android 签名发版并找回原件；未经用户确认，不得开始换包名迁移。
@@ -257,6 +262,8 @@ GitHub 普通 Release [v0.25.1](https://github.com/BrainLeech198/starburst_recor
 `npm test`（107 个文件、1,059 项）、`npm run typecheck`、`npm run lint`、`npm run build`、`npx cap sync android`、Android `assembleRelease` 与 Windows 安装包构建均通过，Windows `app.asar` 自检通过。Cloudflare Pages 正式部署地址 `https://355a1cb1.starburst-recorder.pages.dev`，部署 ID `355a1cb1-ad5c-4d7c-be1c-0de286becbf7`，构建号 `mxa67hrn`；正式域名线上验收 10/10、本地 PWA 探针 20/20，Service Worker 已激活并接管页面，推送鉴权与 `/health` 通过，测试订阅已删除。构建提示包括 npm 镜像配置项、Vite 大 chunk、Android 第三方 Kotlin 元数据版本差异、Gradle 9 弃用及 electron-builder 重复依赖，均未阻断构建。`0.25.1` 发布记录见 [`docs/PWA-IOS.md`](PWA-IOS.md) §10。
 
 `0.27.0` 正式版（2026-12-12）：标签 `v0.27.0` 指向产品提交 `2aa1439fbf0620a1efe33003b61b87d75e31c9fe`。本版合并两批已验收改动：助手可直接修正、移动与恢复记录（按动作 ID 局部改训练；日记、随记、收支、摄入、睡眠、称重改日期，目标日冲突只提示不覆盖；摄入关联套餐并按当时营养快照落库；追加本轮聊天里的本地附件；食物标签；日程指定发生日补打卡；记忆按 ID 精确改删；回收站按类型和编号恢复；训练新增负重、辅助、自重三种模式，辅助与自重不计外部负重容量），以及「记录」菜单键盘导航、导出弹窗回焦、子页面报错带走导航、更新插件重复注册的修复，和桌面 SQLite 与浏览器 Dexie 的预设、随记、训练排序及回收站食物合并规则统一。APK 为 62,176,453 字节，`versionCode=2700999`、`versionName=0.27.0`，SHA-256 `EC6CB06B78C17F9B2BCA49C084E8663958428D153BE06BFEB8EA59BBA9DC39E3`；签名证书 SHA-256 `2eb0978a6abad455b55aa06dc86d2ccd73816aa68059ce6e4289c35533f94b05` 与 §2.2 一致。Windows 安装包为 100,403,580 字节（低于 Gitee 单附件 100 MiB 限制），ProductVersion `0.27.0`，SHA-256 `6689D82660027AD0B8B2A2FF40102FF94B292E809D0BA9E4068A875D083AF502`。
+
+`1.0.0` 正式版（2026-12-13）：标签 `v1.0.0` 指向发布提交 `c7a36086aa48e3fad08a45fb212824a3e81cd813`。Windows 安装包为 100,752,914 字节，ProductVersion `1.0.0`，SHA-256 `F1AC94EDD76C0B0F9B6CD58C808D0C5585F7055F4C855AFAA514C09EBE0889F6`。Android APK 为 62,275,111 字节，`applicationId=com.starburst.recorder`、`versionCode=10000999`、`versionName=1.0.0`，SHA-256 `B3AE00A01326F8B322074094E0BCDA779DF07634579CF5BFC598082575AF49D4`，签名为 §2.2 登记的新证书；构建提示 Kotlin 元数据版本不一致，但 `assembleRelease` 成功，最终 APK 经新密钥签名且 `apksigner verify` 通过。GitHub Release [v1.0.0](https://github.com/BrainLeech198/starburst_recorder/releases/tag/v1.0.0) 与 Gitee Release [v1.0.0](https://gitee.com/Mr_brainleech/starburst_recorder/releases/tag/v1.0.0) 均含 APK 与 Windows 安装包，GitHub asset digest 与本地 SHA-256 一致，Gitee 附件均返回 HTTP 200。Gitee Release API ID `1443898`，APK 附件 ID `4119277`，Windows 附件 ID `4119281`。生产 PWA 部署到 `https://80f6a388.starburst-recorder.pages.dev`，正式域名首页、`sw.js`、manifest 与图标均 HTTP 200，线上 Service Worker 构建号 `mxko3nms` 与本地产物一致。应用内迁移公告已发布并从公开频道接口核验可见。旧版用户数据的 ZIP 跨安装恢复测试经用户明确验收后跳过，故本版没有实测恢复成功，不得将其记为已通过。GitHub Pages 工作流成功；Gitee 与 GitHub `/latest` 指向 `v1.0.0`。
 
 GitHub 普通 Release [v0.27.0](https://github.com/BrainLeech198/starburst_recorder/releases/tag/v0.27.0) 两项资产 digest 与本地 SHA-256 一致；Gitee Release（API ID `1440536`）附件 ID 为 `4107860`（Windows 安装包）与 `4107867`（APK），从 Gitee 回下载的大小与 SHA-256 均与本地一致；上一正式版 `v0.26.5` 的 Gitee 二进制附件已在新包核验后移除，Release 条目、tag 与源码归档保留；Gitee 与 GitHub `/latest` 均指向 `v0.27.0`。GitHub CI `48925152767` 与官网 Pages 工作流 `48925152686` 成功；官网首页、中英文说明与更新日志均返回 HTTP 200 并显示本版。Gitee `origin/main`、GitHub 镜像 `main` 与标签 `v0.27.0` 均指向产品提交 `2aa1439`。正式 PWA 部署与探针记录见 [`docs/PWA-IOS.md`](PWA-IOS.md) §10。
 
